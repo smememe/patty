@@ -1,0 +1,52 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>lcd-compare</title>
+<link rel="stylesheet" href="/src/styles.css">
+<script type="module">
+// Draws every sample of samples.json with the drawing of the app (src/js/lcd-draw.js), for shots.py to save.
+import { draw, FACES, SIZE } from '/src/js/lcd-draw.js';
+import { DEFAULTS, DEVICE_TEXT, ROUND_TEXT, screen } from '/src/js/lcd-state.js';
+
+const read = async url => { const image = new Image(); image.src = url; await image.decode(); return image; };
+
+/** What `measureText` says of the letters the drawing is set by: the port to Rust has to say the same. */
+function measures(ctx) {
+  const fonts = [
+    ['600 66px Fredoka', '0:19'], ['600 75.24px Fredoka', '0:19'], ['600 29.64px Fredoka', '7/4 SAT'],
+    ["800 25.08px 'M PLUS Rounded 1c'", '0月日('], ["800 18px 'M PLUS Rounded 1c'", '0日S'],
+    ['500 75.24px Inter', '0:19'], ['500 17px Inter', '0Ag'], ["500 17px 'Noto Sans JP'", '0月カ'],
+    ['400 64px DotGothic16', '0:19'], ['400 16px Misaki', '0HMあ月('], ['400 8px Misaki', '0H'], ['400 32px Misaki', 'AMP'],
+    ["600 17px system-ui, 'Hiragino Sans', sans-serif", '0Ag標…'],
+  ];
+  const out = [];
+  for (const [font, letters] of fonts) for (const c of [...letters, letters]) for (const gap of [0, 2]) {
+    ctx.font = font; ctx.letterSpacing = `${gap}px`;
+    const of = baseline => { ctx.textBaseline = baseline; const m = ctx.measureText(c); return [m.width, m.actualBoundingBoxAscent, m.actualBoundingBoxDescent, m.actualBoundingBoxLeft, m.actualBoundingBoxRight]; };
+    out.push({ font, text: c, gap, alphabetic: of('alphabetic'), middle: of('middle') });
+  }
+  ctx.letterSpacing = '0px';
+  return out;
+}
+
+window.shoot = async () => {
+  await Promise.all([
+    document.fonts.load('600 66px Fredoka', '0'), document.fonts.load("800 22px 'M PLUS Rounded 1c'", ROUND_TEXT),
+    document.fonts.load('500 17px Inter', '0'), document.fonts.load("500 17px 'Noto Sans JP'", DEVICE_TEXT),
+    document.fonts.load('400 16px DotGothic16', DEVICE_TEXT), document.fonts.load('400 16px Misaki', DEVICE_TEXT),
+  ]);
+  const samples = await (await fetch('samples.json')).json();
+  const [icon, picture, cover] = await Promise.all(['/src-tauri/icons/32x32.png', '/src/lcd-patty.png', '/src-tauri/icons/128x128@2x.png'].map(read));
+  const canvas = Object.assign(document.createElement('canvas'), { width: SIZE, height: SIZE });
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const shots = {};
+  for (const s of samples) {
+    const [y, mo, d, h, mi] = s.now;
+    const profile = s.profile ? { name: s.profile.name, image: s.profile.icon ? icon : null, ...(s.profile.dots ? { dots: s.profile.dots } : {}) } : null;
+    const state = screen({ ...DEFAULTS, ...s.settings }, new Date(y, mo - 1, d, h, mi).getTime(), { profile, image: s.image ? picture : null, cover: s.cover ? cover : null, song: s.song ?? null });
+    draw(ctx, state);
+    shots[s.name] = canvas.toDataURL('image/png');
+  }
+  return { shots, measures: measures(ctx), agent: navigator.userAgent, faces: FACES.length };
+};
+window.ready = true;
+</script>

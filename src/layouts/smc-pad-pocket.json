@@ -1,0 +1,207 @@
+{
+ "format": "padkey-layout",
+ "version": 1,
+ "id": "smc-pad-pocket",
+ "name": "SMC-PAD Pocket",
+ "maker": "M-VAVE / SINCO",
+ "note": "Notes are the factory Presets 1 (36-51). A unit set to other notes is matched with noteShift.",
+ "match": {
+  "port": "SMC-PAD Pocket-Master",
+  "portExact": [
+   "SMC-PAD Pocket"
+  ],
+  "channel": 10,
+  "byUnit": true
+ },
+ "width": 576,
+ "height": 581.5,
+ "shapes": [
+  {
+   "type": "rect",
+   "x": 24,
+   "y": 24,
+   "w": 528,
+   "h": 533.5,
+   "r": 30,
+   "style": "body"
+  }
+ ],
+ "controls": [
+  {
+   "id": "pad.1",
+   "kind": "pad",
+   "label": "Pad 1",
+   "x": 64,
+   "y": 417.8,
+   "w": 97,
+   "h": 97,
+   "r": 4,
+   "note": 36
+  },
+  {
+   "id": "pad.2",
+   "kind": "pad",
+   "label": "Pad 2",
+   "x": 181,
+   "y": 417.8,
+   "w": 97,
+   "h": 97,
+   "r": 4,
+   "note": 37
+  },
+  {
+   "id": "pad.3",
+   "kind": "pad",
+   "label": "Pad 3",
+   "x": 298,
+   "y": 417.8,
+   "w": 97,
+   "h": 97,
+   "r": 4,
+   "note": 38
+  },
+  {
+   "id": "pad.4",
+   "kind": "pad",
+   "label": "Pad 4",
+   "x": 415,
+   "y": 417.8,
+   "w": 97,
+   "h": 97,
+   "r": 4,
+   "note": 39
+  },
+  {
+   "id": "pad.5",
+   "kind": "pad",
+   "label": "Pad 5",
+   "x": 64,
+   "y": 300.8,
+   "w": 97,
+   "h": 97,
+   "r": 4,
+   "note": 40
+  },
+  {
+   "id": "pad.6",
+   "kind": "pad",
+   "label": "Pad 6",
+   "x": 181,
+   "y": 300.8,
+   "w": 97,
+   "h": 97,
+   "r": 4,
+   "note": 41
+  },
+  {
+   "id": "pad.7",
+   "kind": "pad",
+   "label": "Pad 7",
+   "x": 298,
+   "y": 300.8,
+   "w": 97,
+   "h": 97,
+   "r": 4,
+   "note": 42
+  },
+  {
+   "id": "pad.8",
+   "kind": "pad",
+   "label": "Pad 8",
+   "x": 415,
+   "y": 300.8,
+   "w": 97,
+   "h": 97,
+   "r": 4,
+   "note": 43
+  },
+  {
+   "id": "pad.9",
+   "kind": "pad",
+   "label": "Pad 9",
+   "x": 64,
+   "y": 183.8,
+   "w": 97,
+   "h": 97,
+   "r": 4,
+   "note": 44
+  },
+  {
+   "id": "pad.10",
+   "kind": "pad",
+   "label": "Pad 10",
+   "x": 181,
+   "y": 183.8,
+   "w": 97,
+   "h": 97,
+   "r": 4,
+   "note": 45
+  },
+  {
+   "id": "pad.11",
+   "kind": "pad",
+   "label": "Pad 11",
+   "x": 298,
+   "y": 183.8,
+   "w": 97,
+   "h": 97,
+   "r": 4,
+   "note": 46
+  },
+  {
+   "id": "pad.12",
+   "kind": "pad",
+   "label": "Pad 12",
+   "x": 415,
+   "y": 183.8,
+   "w": 97,
+   "h": 97,
+   "r": 4,
+   "note": 47
+  },
+  {
+   "id": "pad.13",
+   "kind": "pad",
+   "label": "Pad 13",
+   "x": 64,
+   "y": 66.8,
+   "w": 97,
+   "h": 97,
+   "r": 4,
+   "note": 48
+  },
+  {
+   "id": "pad.14",
+   "kind": "pad",
+   "label": "Pad 14",
+   "x": 181,
+   "y": 66.8,
+   "w": 97,
+   "h": 97,
+   "r": 4,
+   "note": 49
+  },
+  {
+   "id": "pad.15",
+   "kind": "pad",
+   "label": "Pad 15",
+   "x": 298,
+   "y": 66.8,
+   "w": 97,
+   "h": 97,
+   "r": 4,
+   "note": 50
+  },
+  {
+   "id": "pad.16",
+   "kind": "pad",
+   "label": "Pad 16",
+   "x": 415,
+   "y": 66.8,
+   "w": 97,
+   "h": 97,
+   "r": 4,
+   "note": 51
+  }
+ ]
+}

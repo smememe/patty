@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 報告フォーム (GitHub のアカウントは不要)
+    url: https://smememe.github.io/patty/feedback.html
+    about: 不具合の報告やご意見を送れます。返信はできません

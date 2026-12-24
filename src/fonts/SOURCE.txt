@@ -1,0 +1,20 @@
+google/fonts ff5f6bca9517e1875f133deba6cc680c1212a936 (2026-12-18 取得)
+8809dcad25318225052f88333e208c5aad4adcb7b2c934c135735ec19aa410b4  abel/Abel-Regular.ttf
+3e06841b13000975f3cc38aa84e326e601a4378a4c52d50b5e9fee3598c5d236  yellowtail/Yellowtail-Regular.ttf
+Google Fonts の css2?family=Fredoka:wght@600&text=(U+20-7E と U+2212) (2026-12-19 取得)
+5db1d53df75f07a56ca80296667fb76759daa0baa47722c38c636a7289a8a2ae  fredoka/Fredoka-ASCII.woff2
+google/fonts ofl/fredoka/Fredoka[wdth,wght].ttf (2026-12-19 取得、sha256 2ba02e68b152868aef9ba28e24b3648c7d457fe6f25c761f2c2c53fb61a73fc8) から wght=400・wdth=100 と上と同じ字を fontTools で抜き出し
+e065262f4ec70e7b83c20a46cfa2c9a86ee1c9b083ee4d2fa12a009a8e91c895  fredoka/Fredoka-ASCII-400.woff2
+Google Fonts の css2?family=M PLUS Rounded 1c:wght@800&text=(FM-1 の液晶で使う字。一覧は src/js/lcd-state.js の ROUND_TEXT) (2026-12-20 取得)
+3f183cecab7187daed736a9b6522512e9ca820c1e4db8aec779ee2b492f41cfe  mplusrounded1c/MPLUSRounded1c-ExtraBold-LCD.woff2
+Google Fonts の css2?family=Inter:wght@500&text=(U+20-7E) (2026-12-20 取得)
+e7ca7b40d928df5ccc1b71c670158bf2d6e6a1e51bed341f482940d690180ef0  inter/Inter-ASCII-500.woff2
+Google Fonts の css2?family=Noto Sans JP:wght@500&text=(U+20-7E・かな・カナと日付の漢字など。一覧は src/js/lcd-state.js の DEVICE_TEXT) (2026-12-20 取得)
+2aa74c3f5fb8c6dfe55f3e7dab4acddafc5444f0e4871d61d96a36a84ba396f5  notosansjp/NotoSansJP-500-LCD.woff2
+Google Fonts の css2?family=DotGothic16:wght@400&text=(U+20-7E・かな・カナと日付の漢字など。一覧は src/js/lcd-state.js の DEVICE_TEXT) (2026-12-20 取得)
+a99a45c292b7f1edd7edb359504cb7e3a42613b6dbd77f85cb1d20f3d0d550fc  dotgothic16/DotGothic16-LCD.woff2
+https://littlelimit.net/arc/misaki/misaki_ttf_2021-05-05.zip の misaki_gothic_2nd.ttf (2026-12-20 取得)。0・M・N・W・m・w は src/js/lcd-draw.js で描き直している
+5f0cbb8850e910ffa749d467bc41c89271388a0cbe0fe48741cf2bf0dfe3ac43  misaki/misaki_gothic_2nd.ttf
+google/fonts ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9 (2026-12-23 取得)
+5971d4a3758a922a9fedc7f6fb825a96341a2e718c45a4b2c9a6b417c8c4dbe9  abrilfatface/AbrilFatface-Regular.ttf
+a776fcb4ceb8bdf03e2967688ebdad42680de5b91a7e62c17e718ae212d14bc4  specialelite/SpecialElite-Regular.ttf

@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="ja" spellcheck="false">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WIP画像</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  @font-face {
+    font-family: 'Special Elite';
+    src: url('fonts/specialelite/SpecialElite-Regular.ttf') format('truetype');
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'Abril Fatface';
+    src: url('fonts/abrilfatface/AbrilFatface-Regular.ttf') format('truetype');
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'Abel';
+    src: url('fonts/abel/Abel-Regular.ttf') format('truetype');
+    font-display: block;
+  }
+  /* The file has only some of the Japanese characters: with them a line would be half in dots. */
+  @font-face {
+    font-family: 'DotGothic16 Latin';
+    src: url('fonts/dotgothic16/DotGothic16-LCD.woff2') format('woff2');
+    unicode-range: U+20-7E;
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'Yellowtail';
+    src: url('fonts/yellowtail/Yellowtail-Regular.ttf') format('truetype');
+    font-display: block;
+  }
+  body { display: grid; grid-template: none; place-items: center; min-height: 0; width: auto; }
+  /* The window takes its size from the picture; wip-page.js makes the picture as large as fits. */
+  .wip-modal { width: auto; max-width: none; max-height: none; }
+  html.wip-native, .wip-native body { overflow: hidden; }
+  .wip-native .wip-modal { width: 100%; height: 100%; border: 0; border-radius: 0; box-shadow: none; }
+  .wip-native .wip-body { flex: 1; min-height: 0; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+  .wip-viewport { display: contents; }
+  .wip-native .wip-viewport { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; min-width: 0; min-height: 0; }
+  .wip-native [data-tauri-drag-region] { user-select: none; }
+  /* The letters of the last row leave room under them already. */
+  .wip-body { display: grid; gap: 16px; padding: 16px 16px 8px; }
+  .wip-stage { margin-inline: auto; position: relative; touch-action: none; }
+  .wip-stage canvas { display: block; cursor: pointer; outline: 1px solid var(--md-on-surface-variant); box-shadow: 0 1px 6px rgba(61, 49, 24, .25); }
+  .wip-stage.has-image canvas { cursor: grab; }
+  .wip-stage.is-moving canvas { cursor: grabbing; }
+  .wip-stage.is-over canvas { outline: 3px solid var(--md-primary); outline-offset: 2px; }
+  /* In the main color of the tone: the empty image is also the sample of the design. */
+  .wip-empty { position: absolute; inset: 0; margin: auto; width: 152px; height: 152px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 0; border: 0; border-radius: 20px; background: transparent; color: #3D3118; font-size: 15px; font-weight: 700; line-height: 1.35; white-space: nowrap; }
+  .wip-empty[hidden] { display: none; }
+  .wip-empty::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: currentColor; opacity: 0; }
+  .wip-empty:hover::before, .wip-stage.is-over .wip-empty::before { opacity: .12; }
+  .wip-empty span { pointer-events: none; }
+  .wip-empty svg .plus { stroke-width: 6.5; }
+  .wip-empty svg { position: relative; overflow: visible; fill: none; stroke: currentColor; stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  /* Two rows that are always there, so neither the picture nor the buttons move. The narrowest, for the tall picture, is 506px. */
+  .wip-panel { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; width: 0; min-width: 100%; }
+  .wip-panel > .wip-tools { grid-column: 1; }
+  .wip-second { height: 28px; }
+  .wip-tools { display: flex; align-items: center; gap: 8px; width: 0; min-width: 100%; }
+  .wip-divider { flex: none; width: 1px; height: 20px; background: var(--md-outline); opacity: .5; }
+  .wip-clear { display: inline-grid; place-items: center; width: 40px; height: 28px; padding: 0; }
+  .wip-clear[hidden], .wip-divider:has(+ .wip-clear[hidden]) { display: none; }
+  .wip-clear:disabled { opacity: .4; cursor: default; }
+  .wip-head #close { margin-left: auto; }
+  .wip-clear svg { overflow: visible; fill: none; stroke: currentColor; stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round; }
+  .wip-head { justify-content: flex-start; gap: 10px; }
+  .wip-head .modal-title { margin-right: 0; }
+  .wip-panel .btn-filled:disabled { opacity: .45; cursor: default; }
+  /* Beside both rows. */
+  .wip-panel .wip-save { grid-area: 1 / 2 / 3 / 3; align-self: end; margin-bottom: 4px; display: inline-flex; align-items: center; gap: 2px; height: 40px; padding: 0 13px 0 18px; border-radius: 8px; font-size: 15px; white-space: nowrap; }
+  .wip-save svg { fill: currentColor; }
+  .wip-save-menu { min-width: 0; padding: 0; overflow: hidden; }
+  .wip-save-menu .menu-divider { margin: 0; }
+  .wip-save-menu .menu-item:focus-visible { outline-offset: -2px; }
+  .wip-stage.on-part canvas { cursor: move; }
+  .wip-tools[hidden] { display: none; }
+  .wip-part { position: absolute; border: 1.5px solid #fff; outline: 1px solid rgba(61, 49, 24, .7); pointer-events: none; }
+  .wip-part button { position: absolute; width: 20px; height: 20px; padding: 0; display: grid; place-items: center; border: 1px solid rgba(61, 49, 24, .7); border-radius: 50%; background: #fff; color: #3d3118; pointer-events: auto; touch-action: none; }
+  .wip-part button::before { content: ''; position: absolute; inset: -6px; border-radius: 50%; }
+  .wip-part svg { width: 10px; height: 10px; fill: currentColor; }
+  #part-remove { left: -17px; top: -17px; }
+  #part-turn { right: -17px; bottom: -17px; cursor: grab; }
+  #part-turn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+  #part-turn .head { fill: currentColor; stroke-width: 1; }
+  .wip-line { position: absolute; background: #FF3D8B; pointer-events: none; }
+  #line-x { top: 0; bottom: 0; width: 1px; }
+  #line-y { left: 0; right: 0; height: 1px; }
+  #part-text { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); box-sizing: content-box; margin: 0; padding: 0 4px; border: 0; outline: 0; background: transparent; text-align: center; line-height: 1.3; pointer-events: auto; }
+  .wip-part.is-snapped #part-turn { background: #FFD465; }
+  .wip-part.is-editing button { display: none; }
+  .wip-fonts { display: flex; gap: 4px; }
+  .wip-second button:disabled, .wip-second input:disabled { opacity: .35; cursor: default; }
+  /* The bottom of the strut is where the letters stand, whatever the font. */
+  .wip-fonts button { display: flex; justify-content: center; align-items: baseline; width: 40px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--md-on-surface); line-height: 1; }
+  .wip-fonts button::before { content: ''; width: 0; height: 19px; }
+  .wip-fonts button:enabled:hover { background: var(--fill-quiet); }
+  .wip-fonts button.on { border-color: var(--md-outline); background: #FFD465; }
+  .wip-colors { display: flex; align-items: center; gap: 9px; margin-left: 6px; }
+  .wip-colors button, .wip-colors input { box-sizing: border-box; width: 22px; height: 22px; padding: 0; border: 1px solid var(--md-outline); border-radius: 50%; }
+  .wip-colors .on { outline: 2px solid var(--md-outline); outline-offset: 2px; }
+  .wip-colors button:disabled { opacity: .35; cursor: default; }
+  .wip-colors input { appearance: none; overflow: hidden; background: conic-gradient(#f66, #fd5, #6c6, #5cf, #96f, #f66); }
+  .wip-colors input::-webkit-color-swatch-wrapper, .wip-colors input::-webkit-color-swatch { opacity: 0; }
+  .wip-add-stamp.on { background: #FFD465; }
+  .wip-add-stamp .plus { stroke-width: 2; }
+  .wip-add-stamp svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .wip-stamps { gap: 3px; }
+  .wip-stamps button { display: grid; place-items: center; flex: 0 1 44px; min-width: 0; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; }
+  .wip-stamps button:disabled { opacity: .4; cursor: default; }
+  .wip-stamps button:hover { background: var(--fill-quiet); }
+  .wip-stamps button[hidden] { display: none; }
+  .wip-stamps img { max-width: min(40px, 100%); max-height: 26px; filter: drop-shadow(0 0 1px rgba(61, 49, 24, .6)); }
+  #shapes { flex-wrap: nowrap; }
+  #shapes .chip-filter { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; }
+  .wip-add-text { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 12px 0 10px; white-space: nowrap; }
+  .wip-add-text:disabled { opacity: .4; cursor: default; }
+  .wip-add-text .letter { fill: currentColor; }
+  .wip-add-text .plus { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .wip-tastes { display: flex; flex: none; height: 32px; box-sizing: border-box; overflow: hidden; border: 1px solid var(--md-outline); border-radius: 16px; background: var(--md-surface-container-low); }
+  .wip-tastes button { display: flex; align-items: center; gap: 5px; padding: 0 12px; font-size: 13px; color: var(--md-on-surface); border: 0; border-left: 1px solid var(--md-outline); background: transparent; }
+  .wip-tastes button:first-child { padding-left: 14px; border-left: 0; }
+  .wip-tastes button:last-child { padding-right: 14px; }
+  .wip-tastes [data-taste="cute"] { font: 600 15px 'Fredoka', sans-serif; }
+  .wip-tastes [data-taste="cool"] { font: 16px 'DotGothic16', sans-serif; }
+  .wip-tastes [data-taste="cool"] > span { position: relative; top: -1px; }
+  .wip-tastes button:hover { background: var(--fill-quiet); }
+  .wip-tastes button.on { background: var(--fill); }
+  .wip-tastes button:focus-visible { outline-offset: -3px; }
+  .wip-tones { display: flex; align-items: center; margin-left: -1px; padding: 0 8px 0 1px; }
+  .wip-tones[hidden] { display: none; }
+  .wip-tones.on { background: var(--fill); }
+  .wip-tastes button:has(+ .wip-tones:not([hidden])) { padding-right: 6px; }
+  .wip-tastes .wip-tones button { display: grid; place-items: center; width: 22px; height: 30px; padding: 0; border: 0; background: transparent; }
+  .wip-tones button::before { content: ''; box-sizing: border-box; width: 14px; height: 14px; border: 1px solid var(--md-outline); border-radius: 50%; background: var(--tone); }
+  .wip-tones button:hover::before { transform: scale(1.15); }
+  .wip-tones button[aria-checked="true"]::before { outline: 2px solid var(--md-on-surface); outline-offset: 2px; }
+  .wip-shape-icon { box-sizing: border-box; border: 2px solid currentColor; border-radius: 2px; }
+  /* The picture: its box is what shows of it in the window, and the handle stays inside, however large it is. */
+  .wip-part.is-picture #part-remove { display: none; }
+  .wip-part.is-picture #part-turn { right: 4px; bottom: 4px; }
+  .wip-menu { position: absolute; z-index: 5; padding: 4px; border: 1px solid rgba(61, 49, 24, .3); border-radius: 8px; background: #fff; box-shadow: 0 4px 14px rgba(61, 49, 24, .2); }
+  .wip-menu button { display: block; width: 100%; padding: 6px 12px; border: 0; border-radius: 5px; background: transparent; color: #3d3118; font-size: 13px; text-align: left; white-space: nowrap; }
+  .wip-menu button:hover { background: var(--fill-quiet); }
+  .wip-menu button:focus { outline: none; }
+</style>
+</head>
+<body>
+  <div id="modal" class="modal wip-modal">
+    <div class="modal-head wip-head" data-tauri-drag-region>
+      <svg class="head-icon" viewBox="0 0 24 24" aria-hidden="true" data-tauri-drag-region><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle class="accent" cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+      <h2 class="modal-title" data-tauri-drag-region>WIP画像</h2>
+      <div id="shapes" class="chips" role="radiogroup" aria-label="形"></div>
+      <span class="wip-divider" aria-hidden="true" data-tauri-drag-region></span>
+      <button id="add-text" type="button" aria-controls="add-menu" class="chip-filter wip-add-text" aria-label="文字を追加" title="文字を追加" disabled><svg viewBox="0 0 34 20" width="34" height="20" aria-hidden="true"><path class="plus" d="M6 5v10M1 10h10"/><path class="letter" d="M16 1.500h16l.6 5.200h-1.200C30.800 4.200 29.800 3.200 27 3.200h-1v12c0 1.600.6 2 2.400 2.100v1.200h-8.800v-1.200c1.800-.1 2.400-.5 2.400-2.100v-12h-1c-2.800 0-3.800 1-4.400 3.500h-1.200z"/></svg></button>
+      <button id="add-stamp" type="button" class="chip-filter wip-add-text wip-add-stamp" aria-label="スタンプを追加" title="スタンプを追加" aria-controls="stamps" aria-expanded="false" disabled><svg viewBox="0 0 34 20" width="34" height="20" aria-hidden="true"><path class="plus" d="M6 5v10M1 10h10"/><path d="M33 10.500A8.500 8.500 0 1 0 25 18.500z"/><path d="M33 10.500c-5-.5-8.500 3-8 8"/></svg></button>
+      <button id="reset" type="button" class="chip-filter wip-clear" aria-label="リセット" title="リセット" aria-haspopup="menu" aria-controls="reset-menu" aria-expanded="false" disabled><svg viewBox="0 0 64 64" width="21" height="21" aria-hidden="true"><path d="M12 34a21 21 0 1 0 6.500-17L10 24"/><path d="M10 9v15h15"/></svg></button>
+      <span class="wip-divider" aria-hidden="true" data-tauri-drag-region></span>
+      <button id="clear" type="button" class="chip-filter wip-clear" aria-label="画像を消す" title="画像を消す" hidden><svg viewBox="0 0 64 64" width="23" height="23" aria-hidden="true"><path d="M32 10H14a6 6 0 0 0-6 6v34a6 6 0 0 0 6 6h34a6 6 0 0 0 6-6V33"/><path d="m10 48 13-13 9 9 7-7 13 12"/><path d="M42 6l16 16M58 6 42 22"/></svg></button>
+      <button id="close" type="button" class="icon-small" aria-label="閉じる" title="閉じる"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z"/></svg></button>
+    </div>
+    <div class="wip-body">
+      <div id="viewport" class="wip-viewport">
+        <div id="stage" class="wip-stage">
+          <canvas id="canvas"></canvas>
+          <button id="empty" type="button" class="wip-empty" aria-label="画像を選ぶ。ここに画像をドロップ"><svg viewBox="0 0 64 64" width="84" height="84" aria-hidden="true"><path d="M32 10H14a6 6 0 0 0-6 6v34a6 6 0 0 0 6 6h34a6 6 0 0 0 6-6V33"/><path d="m10 48 13-13 9 9 7-7 13 12"/><circle cx="22" cy="23" r="2.5"/><path class="plus" d="M50 3v22M39 14h22"/></svg><span>ここに画像を<br>ドロップ</span></button>
+          <div id="line-x" class="wip-line" hidden></div>
+          <div id="line-y" class="wip-line" hidden></div>
+          <div id="part" class="wip-part" hidden>
+            <input id="part-text" type="text" maxlength="200" aria-label="文字" autocomplete="off" spellcheck="false" hidden>
+            <button id="part-remove" type="button" aria-label="消す"><svg viewBox="4 4 16 16" aria-hidden="true"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z"/></svg></button>
+            <button id="part-turn" type="button" aria-label="大きさと角度"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l8 8"/><path class="head" d="M4.500 4.500h6.500L4.500 11zM19.500 19.500h-6.500l6.500-6.500z"/></svg></button>
+          </div>
+          <div id="picture-menu" class="wip-menu" role="menu" hidden><button id="picture-reset" type="button" role="menuitem">リセット</button></div>
+        </div>
+      </div>
+      <div class="wip-panel">
+        <div id="tools" class="wip-tools">
+          <div id="frames" class="wip-tastes" role="group" aria-label="テイスト"></div>
+        </div>
+        <div id="text-tools" class="wip-tools wip-second">
+          <div id="fonts" class="wip-fonts" role="radiogroup" aria-label="書体"></div>
+          <span class="wip-divider" aria-hidden="true"></span>
+          <div id="colors" class="wip-colors" role="group" aria-label="文字の色"></div>
+        </div>
+        <div id="stamps" class="wip-tools wip-second wip-stamps" role="group" aria-label="スタンプ" hidden></div>
+        <button id="save" type="button" class="btn-filled wip-save" aria-haspopup="menu" aria-expanded="false" aria-controls="save-menu" disabled>書き出し<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg></button>
+      </div>
+      <!-- Not narrowed to PNG and JPEG: WebKit would turn other pictures into a JPEG and pass them. The file itself is checked. -->
+      <input id="file" type="file" accept="image/*" hidden>
+    </div>
+  </div>
+  <div id="add-menu" class="menu compact" role="menu" aria-label="追加" hidden>
+    <button type="button" class="menu-item" role="menuitem" data-add="text">文字</button>
+    <div class="menu-divider" role="separator"></div>
+    <button type="button" class="menu-item" role="menuitem" data-add="account">アカウント名</button>
+  </div>
+  <div id="reset-menu" class="menu compact" role="menu" aria-label="リセット" hidden>
+    <button type="button" class="menu-item" role="menuitem" data-reset="first">最初の配置に戻す</button>
+    <div class="menu-divider" role="separator"></div>
+    <button type="button" class="menu-item" role="menuitem" data-reset="empty">文字とスタンプを全部消す</button>
+  </div>
+  <div id="save-menu" class="menu compact wip-save-menu" role="menu" aria-label="書き出し" hidden>
+    <button type="button" class="menu-item" role="menuitem" data-format="png">PNG</button>
+    <div class="menu-divider" role="separator"></div>
+    <button type="button" class="menu-item" role="menuitem" data-format="jpeg">JPEG</button>
+    <div class="menu-divider" role="separator"></div>
+    <button type="button" class="menu-item" role="menuitem" data-format="psd">PSD</button>
+  </div>
+  <div id="confirm-modal" class="modal-backdrop" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" hidden>
+    <div class="modal rename-modal">
+      <div class="modal-head">
+        <h2 id="confirm-title" class="modal-title">書き出していない画像</h2>
+      </div>
+      <div class="modal-body">
+        <p id="confirm-message" class="modal-lead"></p>
+        <div class="modal-actions">
+          <button id="confirm-ok" type="button" class="btn-tonal btn-danger"></button>
+          <button id="confirm-cancel" type="button" class="btn-filled">キャンセル</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script type="module" src="wip-page.js"></script>
+</body>
+</html>

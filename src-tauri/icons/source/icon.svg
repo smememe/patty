@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- App body: rounded square (#2b2930) with standard macOS icon inset -->
+  <rect x="96" y="96" width="832" height="832" rx="186" fill="#2b2930" />
+  <!-- 2x2 pads (#4a4458); bottom-left Pad 1 glows purple (#9b30ff) -->
+  <rect x="208" y="208" width="280" height="280" rx="52" fill="#4a4458" />
+  <rect x="536" y="208" width="280" height="280" rx="52" fill="#4a4458" />
+  <rect x="536" y="536" width="280" height="280" rx="52" fill="#4a4458" />
+  <rect x="208" y="536" width="280" height="280" rx="52" fill="#9b30ff" />
+</svg>

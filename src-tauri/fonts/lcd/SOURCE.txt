@@ -1,0 +1,6 @@
+src/fonts の woff2 (出所は src/fonts/SOURCE.txt) を fontTools 4.69.1 で TTF に入れ替えただけの物。字形・字の数・名前は変えていない (2026-12-21)。FM-1 の液晶を Rust で描くとき (src-tauri/src/lcd/draw.rs) に使う。ライセンスは同じ場所の *-OFL.txt。
+4ffacf95bb2d0d70651746a3df8ee4428e03f41c0c7eb30a834720bb94d95651  DotGothic16.ttf
+08f63733ac4785aefb4d389e9a9ca640d83f599c55ece244b13d3bb432737f05  Fredoka-600.ttf
+3e8152985f4bf7e592afd90eef9a531dce34708226e00f1bf1e5eedfbeee9fc9  Inter-500.ttf
+53c18a457923870b4be62d6c2be2276ebe47e5e4c50baa65c5a26ce681ad7fe5  MPLUSRounded1c-800.ttf
+e3de87490ca97fbc8e2bc46bc14cb923aba24c97b2dde83150248be91344df36  NotoSansJP-500.ttf

@@ -1,0 +1,21 @@
+Patty — はじめに
+
+■ FM-1 を使う方へ
+FM-1 は、買ったままの状態では Patty で使えません。
+先に、Patty専用改造ファームウェアの書き込みが必要です。
+
+書き込める条件と手順は、必ず次のページで確かめてください。
+https://github.com/smememe/fm1-macropad-patch/blob/main/README.ja.md
+
+ファームウェア V16 を一度でも入れた FM-1 には、書き込まないでください。
+
+■ SMC-PAD Pocket を使う方へ
+準備は要りません。USB ケーブルでつなぐだけで使えます。
+
+■ 使い方・困ったとき
+https://github.com/smememe/patty#readme
+
+■ 不具合の報告・ご意見
+https://smememe.github.io/patty/feedback.html
+
+smememe

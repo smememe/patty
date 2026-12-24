@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ja" spellcheck="false">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ディスプレイ設定</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  body { display: grid; grid-template: none; place-items: center; min-height: 0; width: auto; }
+  .lcd-modal { width: auto; max-width: none; max-height: none; }
+  /* The window is the frame. */
+  .lcd-native body { display: block; overflow: hidden; }
+  .lcd-native .lcd-modal { height: 100vh; border: 0; border-radius: 0; box-shadow: none; }
+  .lcd-body { display: grid; grid-template-columns: 350px 396px; gap: 20px; padding: 16px; align-items: start; }
+  /* The rim is wide enough for the square corners of the screen to stay clear of the round ones. */
+  .lcd-stage { position: relative; box-sizing: border-box; width: 350px; height: 350px; padding: 28px; border-radius: 28px; background: #57514E; }
+  .lcd-stage.is-over { background: var(--md-primary); }
+  .lcd-stage canvas { display: block; width: 100%; height: 100%; }
+  .lcd-empty { position: absolute; inset: 0; margin: auto; width: 128px; height: 128px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 24px; background: transparent; color: #F0F4FF; }
+  .lcd-empty:hover { color: #FFD465; }
+  .lcd-empty svg { overflow: visible; fill: none; stroke: currentColor; stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round; }
+  .lcd-light { display: flex; align-items: center; gap: 8px; margin-right: 16px; color: var(--md-primary); }
+  .lcd-head > h2 + .lcd-light { margin-left: auto; }
+  .lcd-head .lcd-either .chip-filter { height: 100%; padding: 0 11px; border: 0; border-radius: 0; }
+  .lcd-head #face .chip-filter { width: 46px; padding: 0; font: 600 15px/1 Fredoka; }
+  .lcd-head #face .chip-filter:nth-child(1) { padding-bottom: 2px; }
+  .lcd-head #face .chip-filter:nth-child(2) { font: 500 15px/1 Inter; }
+  .lcd-head #face .chip-filter:nth-child(3) { padding-top: 2px; font: 400 12px/1 Misaki; }
+  .lcd-head .chip-filter:not(.on) { background: var(--md-surface-container-low); }
+  /* The strips stand level with the two bands of the picture: 0 to 22 and 218 to 240 of 240, inside its rim. */
+  .lcd-choices { display: flex; flex-direction: column; justify-content: space-between; height: 350px; padding: 18px 0; }
+  .lcd-strip { display: flex; align-items: center; gap: 8px; height: 48px; padding: 5px 10px; border-radius: 12px; background: var(--md-surface); }
+  .lcd-tiles { display: grid; gap: 6px; }
+  #main { grid-auto-flow: column; grid-auto-columns: 1fr; }
+  #main .lcd-tile { min-width: 0; }
+  .lcd-song { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 15px; }
+  .lcd-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; height: 58px; padding: 0; border: 1px solid var(--md-outline); border-radius: 12px; background: transparent; color: var(--md-on-surface); font: inherit; font-size: 12px; line-height: 16px; white-space: nowrap; cursor: pointer; }
+  .lcd-tile svg { width: 24px; height: 24px; color: var(--md-primary); }
+  .lcd-tile:not(.on):not(:disabled):hover { background: var(--fill-quiet); }
+  .lcd-tile.on { border-color: transparent; background: var(--fill); color: var(--on-fill); }
+  .lcd-tile.on svg { color: inherit; }
+  .lcd-tile svg .accent { color: var(--accent); stroke: var(--accent); }
+  .lcd-tile:disabled { opacity: .3; cursor: default; }
+  .lcd-choices.is-off { opacity: .4; }
+  /* Keeps its place when there is nothing to choose, so that nothing below it moves. */
+  .lcd-choices section { height: 182px; }
+  .lcd-option { font-size: 12px; }
+  #main-box { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; padding: 5px; border-radius: 12px; background: var(--md-surface); }
+  #main-box[hidden] { display: none; }
+  #main-option { flex: 1; min-width: 0; }
+  #main-clear { margin-top: 2px; }
+  .lcd-row { display: flex; align-items: center; gap: 12px; height: 32px; padding-left: 5px; }
+  .lcd-option .chip-filter:not(.on) { background: var(--md-surface-container-low); }
+  .lcd-option .chip-filter { height: 28px; }
+  .lcd-pictures { display: flex; gap: 9px; padding: 11px 0 5px 7px; }
+  .lcd-picture { position: relative; width: 54px; height: 54px; }
+  .lcd-picture > button:first-child { display: grid; place-items: center; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--md-primary); cursor: pointer; }
+  .lcd-picture > .is-free { border: 1.5px dashed var(--md-outline) !important; }
+  .lcd-picture > .is-free:hover { background: var(--fill-quiet) !important; }
+  .lcd-picture > .on { outline: 3px solid var(--accent); outline-offset: 1px; }
+  .lcd-picture img { display: block; width: 100%; height: 100%; border-radius: 10px; }
+  .lcd-picture svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  .lcd-picture-clear { position: absolute; top: -7px; right: -7px; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: #57514E; color: #fff; cursor: pointer; }
+  .lcd-picture-clear:hover { background: var(--accent); }
+  .lcd-picture-clear svg { width: 9px; height: 9px; stroke-width: 4; }
+  .lcd-option .chips { align-items: center; }
+  /* One height for every capsule in this window: that of the font and the brightness in the title bar. */
+  .lcd-either { display: inline-flex; flex: none; height: 23px; box-sizing: border-box; border: 1px solid var(--md-outline); border-radius: 12px; overflow: hidden; }
+  .lcd-option .lcd-either .chip-filter { height: 100%; padding: 0 9px; border: 0; border-radius: 0; white-space: nowrap; }
+  .lcd-either .chip-filter + .chip-filter { border-left: 1px solid var(--md-outline) !important; }
+  .lcd-strip .lcd-either .chip-filter { padding: 0 7px; }
+  .lcd-pick { position: relative; flex: none; height: 28px; padding: 0 24px 0 29px; border: 1px solid transparent; border-radius: 8px; background: var(--fill); color: var(--on-fill); font: inherit; white-space: nowrap; }
+  .lcd-pick svg { position: absolute; left: 7px; top: 5px; width: 16px; height: 16px; pointer-events: none; }
+  .lcd-pick svg .accent, .lcd-menu-icon svg .accent { color: var(--accent); stroke: var(--accent); }
+  .lcd-pick::after { content: ''; position: absolute; right: 9px; top: 8px; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); pointer-events: none; }
+  .lcd-pick:hover:not(:disabled) { background: var(--fill-hover); }
+  .lcd-pick.is-none { padding-left: 9px; border-color: var(--md-outline); background: var(--md-surface-container-low); color: inherit; }
+  .lcd-pick.is-none:hover:not(:disabled) { background: var(--fill-soft); }
+  .lcd-pick:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 2px; }
+  .lcd-pick.no-ring:focus-visible { outline: none; }
+  .lcd-menu { min-width: 0; padding: 6px 0; outline: none; }
+  .lcd-menu .menu-item:focus-visible { outline: 2px solid var(--md-primary); outline-offset: -2px; }
+  .lcd-menu .menu-item { height: 24px; min-height: 0; padding-block: 0; padding-right: 16px; font-size: 13px; }
+  .lcd-menu-icon { flex: none; width: 16px; height: 16px; }
+  .lcd-menu-icon svg { display: block; width: 16px; height: 16px; }
+  .lcd-strip .chips { gap: 4px; flex-wrap: nowrap; }
+  .lcd-strip .chip-filter { padding: 0 7px; white-space: nowrap; }
+  /* The round × that takes a choice away, as beside the action types. */
+  .lcd-clear { position: relative; flex: none; margin-left: auto; width: 28px; height: 28px; }
+  .lcd-clear:hover { background: transparent; }
+  .lcd-clear::before { content: ''; position: absolute; inset: 4px; border: 1px solid var(--md-outline); border-radius: 50%; }
+  .lcd-clear:hover::before { border-color: var(--md-on-surface-variant); background: var(--fill-soft); }
+  .lcd-clear svg { position: relative; width: 12px; height: 12px; }
+</style>
+</head>
+<body>
+  <div class="modal lcd-modal">
+    <div class="modal-head lcd-head" data-tauri-drag-region>
+      <svg class="head-icon" viewBox="0 0 24 24" aria-hidden="true" data-tauri-drag-region><rect x="2.4" y="2.4" width="19.2" height="19.2" rx="3.6"/><rect class="accent" x="5" y="5" width="14" height="14" rx="1.4" stroke-width="2.2"/></svg>
+      <h2 id="title" class="modal-title" data-tauri-drag-region>ディスプレイ設定</h2>
+      <div class="lcd-light"><svg aria-hidden="true" class="lucide lucide-type" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16" /> <path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2" /> <path d="M9 20h6" /></svg><div id="face" class="lcd-either"></div></div>
+      <div class="lcd-light"><svg aria-hidden="true" class="lucide lucide-sun" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="12" r="4" /> <path d="M12 2v2" /> <path d="M12 20v2" /> <path d="m4.93 4.93 1.41 1.41" /> <path d="m17.66 17.66 1.41 1.41" /> <path d="M2 12h2" /> <path d="M20 12h2" /> <path d="m6.34 17.66-1.41 1.41" /> <path d="m19.07 4.93-1.41 1.41" /> </svg><div id="light" class="lcd-either" role="radiogroup" aria-label="ディスプレイの明るさ"></div></div>
+      <button id="close" type="button" class="icon-small" aria-label="閉じる" title="閉じる"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z"/></svg></button>
+    </div>
+    <div class="lcd-body">
+      <div>
+        <div id="stage" class="lcd-stage">
+          <canvas id="canvas" width="240" height="240"></canvas>
+          <button id="empty" type="button" class="lcd-empty" aria-label="画像を選ぶ"><svg viewBox="0 0 64 64" width="84" height="84" aria-hidden="true"><path d="M32 10H14a6 6 0 0 0-6 6v34a6 6 0 0 0 6 6h34a6 6 0 0 0 6-6V33"/><path d="m10 48 13-13 9 9 7-7 13 12"/><circle cx="22" cy="23" r="2.5"/><path d="M50 3v22M39 14h22"/></svg></button>
+        </div>
+      </div>
+      <div class="lcd-choices">
+        <div id="top" class="lcd-strip lcd-option"></div>
+        <section><div id="main" class="lcd-tiles" role="radiogroup" aria-label="中央"></div><div id="main-box"><div id="main-option" class="lcd-option"></div><button id="main-clear" type="button" class="icon-small lcd-clear" aria-label="消す" title="消す"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z"/></svg></button></div></section>
+        <div id="foot" class="lcd-strip lcd-option"></div>
+      </div>
+      <!-- Not narrowed to PNG and JPEG: WebKit would turn other pictures into a JPEG and pass them. The file itself is checked. -->
+      <input id="file" type="file" accept="image/*" hidden>
+    </div>
+  </div>
+  <div id="menu" class="menu lcd-menu" role="menu" tabindex="-1" hidden></div>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script type="module" src="lcd-page.js"></script>
+</body>
+</html>

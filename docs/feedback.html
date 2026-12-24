@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Patty への不具合の報告・ご意見</title>
+<style>
+body { margin: 0; min-height: 100vh; display: grid; place-content: center; font: 16px/1.8 system-ui, sans-serif; text-align: center; color: #333; background: #fff; }
+a { color: #0a58ca; }
+</style>
+</head>
+<body>
+<p><a id="form" href="https://docs.google.com/forms/d/e/1FAIpQLSemLSjZkV8CXCFaFjoxe-iI8qri1BvPXjfA5Nvp_cel8jNOfQ/viewform">フォームを開く</a></p>
+<script>
+// Patty opens this page with its version and the system's; both are filled in on the form.
+// To move the form, change the link above and the two numbers here.
+const FIELDS = { os: "entry.127206038", v: "entry.1806188643" };
+const link = document.getElementById("form");
+const told = new URLSearchParams(location.search);
+const form = new URL(link.href);
+for (const [name, field] of Object.entries(FIELDS)) {
+  const value = told.get(name);
+  if (value) form.searchParams.set(field, value.slice(0, 60));
+}
+if (form.search) form.searchParams.set("usp", "pp_url");
+link.href = form.href;
+location.replace(form.href);
+</script>
+</body>
+</html>

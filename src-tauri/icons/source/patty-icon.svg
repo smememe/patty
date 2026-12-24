@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="_レイヤー_2" data-name="レイヤー 2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 209.06 217.11">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: #ff7900;
+      }
+
+      .cls-2 {
+        fill: #ffc215;
+      }
+    </style>
+  </defs>
+  <g id="__ConfettiPreview__">
+    <rect class="cls-1" x="23.03" y="82.46" width="52.76" height="52.76" rx="8.62" ry="8.62" transform="translate(8.22 -3.37) rotate(4.26)"/>
+    <rect class="cls-1" x="86.03" y="87.29" width="52.76" height="52.76" rx="8.62" ry="8.62" transform="translate(8.75 -8.03) rotate(4.26)"/>
+    <rect class="cls-1" x="149.03" y="92.12" width="52.76" height="52.76" rx="8.62" ry="8.62" transform="translate(9.29 -12.7) rotate(4.26)"/>
+    <path class="cls-2" d="M28.98,119.43s99.44-31.16,163.84-67.54C249.9,19.65,144.89-26.54,57.74,19.21-2.47,50.82-5.44,92.85,4.15,115.51c5.39,12.73,24.84,3.92,24.84,3.92Z"/>
+    <path class="cls-2" d="M24.9,146.4c40.18,2.59,139.44,18.31,163.02,23.99,32.69,7.87,15.13,49.19-28.82,46.61-34.56-2.03-92.28-12.23-137.35-28.79C-.3,180.1.27,144.81,24.9,146.4Z"/>
+  </g>
+</svg>

@@ -1,0 +1,68 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Patty",
+  "version": "1.0.0",
+  "identifier": "com.smememe.patty",
+  "build": {
+    "frontendDist": "../src"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "Patty",
+        "create": false,
+        "width": 1280,
+        "height": 800,
+        "resizable": false,
+        "maximizable": false,
+        "fullscreen": false,
+        "visible": false,
+        "titleBarStyle": "Overlay",
+        "trafficLightPosition": { "x": 9, "y": 14 },
+        "hiddenTitle": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.scdn.co; worker-src 'self'; font-src 'self'; connect-src 'self' wip-save: http://wip-save.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "publisher": "smememe",
+    "copyright": "© 2026 smememe",
+    "resources": {
+      "../LICENSE": "LICENSE",
+      "../THIRD_PARTY_LICENSES.md": "THIRD_PARTY_LICENSES.md"
+    },
+    "macOS": {
+      "minimumSystemVersion": "13.0",
+      "entitlements": "entitlements.plist"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Japanese", "English"],
+        "displayLanguageSelector": false
+      }
+    },
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEMzMjJBQTU4RTIwNTVENDkKUldSSlhRWGlXS29pdzBzQUR6WU12RitabXBZZGhIT3diK0pOeGpjVzhyczhxTU5NaUF0Rm9ZSUEK",
+      "endpoints": ["https://raw.githubusercontent.com/smememe/patty/main/latest.json"],
+      "requireSignedVersion": true
+    }
+  }
+}

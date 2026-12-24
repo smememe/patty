@@ -1,0 +1,4 @@
+<!-- Patty's own icon (not from Lucide), drawn to match the Lucide grid. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M4.26 3.95C3.68 10.56 4.4 16.89 6.27 20.49M7.28 7.54C11.02 6.39 14.62 5.53 18.07 4.66M13.61 1.5C14.9 5.82 15.62 11.14 13.9 14.3C12.75 16.17 10.01 15.74 10.01 13.01C10.01 9.84 14.04 8.84 16.63 10.42C18.07 11.28 18.79 12.58 18.5 14.16M14.47 19.34C15.91 17.75 18.93 17.9 19.79 19.48C20.37 20.77 19.07 21.92 17.64 22.5" />
+</svg>

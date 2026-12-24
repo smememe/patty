@@ -1,0 +1,15 @@
+<!-- @license lucide-static v1.87.0 - ISC - redrawn by Patty -->
+<svg
+  class="lucide lucide-droplet"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 2.09L17.89 10.83A7.1 7.1 0 1 1 6.11 10.83Z" />
+</svg>
