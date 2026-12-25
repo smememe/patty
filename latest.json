@@ -1,15 +1,15 @@
 {
   "format": "padkey-latest",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "url": "https://github.com/smememe/patty/releases/latest",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSSlhRWGlXS29pdzYzR2FMZDN4VzZHQWJEcElwWXFoWGJqQ3FCVUtCMi92a0krMTJxYXhLMzJGajJDbFFQVzBxMTU2SFcvdFo0L2JqWk9JWlZDenpTWXNvckk2RmxFUkFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTI1ODgxCWZpbGU6UGF0dHlfMS4wLjBfYWFyY2g2NC5hcHAudGFyLmd6CXZlcnNpb246MS4wLjAKQksra0MzNjhRZHQycHcrZ0VxODdONU1pcHo3d0UxTWhmaUVncUZNWXhZWnBoSmpNby9DajJKMUdvRWN5TmJNSUwvM1MwSUxaaDNRTnMyMVNWSFczQlE9PQo=",
-      "url": "https://github.com/smememe/patty/releases/download/v1.0.0/Patty_1.0.0_aarch64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSSlhRWGlXS29pdzZPRVQzeHYrY241U1l3QytUZmZOYUxON3drS2VpOENSRlpmVEZnREFBdTlpSzZ0ZFh5UlNYaXFOdmFFNXhXQmRPQTJZclpqRUZMTnR3TUVOcVN6RndBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjA2NjkxCWZpbGU6UGF0dHlfMS4xLjBfYWFyY2g2NC5hcHAudGFyLmd6CXZlcnNpb246MS4xLjAKeGcyZjdPVjA2YVN2a1AwcTBjbzNxTUdYRWgrWFBRcS92b3dQOTNWTS9ER1lQTGw3bHJtYmxUendQbEhGZE52R25NNVlrTExEZTE3QUV0T3FLVzFhQmc9PQo=",
+      "url": "https://github.com/smememe/patty/releases/download/v1.1.0/Patty_1.1.0_aarch64.app.tar.gz"
     },
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSSlhRWGlXS29pdy8wdnJ4dWZmY3I5UkRRVUNaQUZqZXBFNENsbWRYWG9VQkdHL29yNVNObXJQc1ozZjV0eFVUR01QWGIxcWJycnNtQzFrSnVSVmoxZUJhTTBETXJ5MHdRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTI1ODgxCWZpbGU6UGF0dHlfMS4wLjBfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMC4wCnpYYlJ3NjNvaXVVR1R2R0V6cUtOTXNYKzRManZQR08wcEt6L2wxU2R3T01sZzFwSmU1d2lDdWpGdU9iZk1DbFlIY3Y1c0l4RWN4aHZKM0dYZXdpd0NRPT0K",
-      "url": "https://github.com/smememe/patty/releases/download/v1.0.0/Patty_1.0.0_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSSlhRWGlXS29pd3hUeldGY3VoZHphSFJUYnBoYXM1RG9tSk5zLzc1QmdHZEVZcFpKWTYzWGRMWVBzQXhaS0JOdVdTSWUxUGtXNGR0TlpYNDh6QlNUNVQ0KzR3aXVzZVFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjA2NjkxCWZpbGU6UGF0dHlfMS4xLjBfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMS4wCkVrbGJlUUg5NHMvWXFBRFRLY0FDbklPaVJCbXFFbmFKM0dsVVM3RjdDcE4xM0loUUEzN1hxdi9JNk5DRldEazhKV09kYTNwRysxcXNKWUFHVytvRkJBPT0K",
+      "url": "https://github.com/smememe/patty/releases/download/v1.1.0/Patty_1.1.0_x64-setup.exe"
     }
   }
 }
