@@ -30,6 +30,17 @@ test('Windows keeps a reload away from every window, and lets undo and copying t
   assert.equal(send('keydown', 'F5'), false);
 });
 
+test('a right click offers no reload on either system, and text fields keep copy and paste', () => {
+  const send = page();
+  for (const mac of [true, false]) {
+    blockBrowserKeys(() => mac);
+    assert.equal(send('contextmenu', '', { target: { tagName: 'svg' } }), true);
+    assert.equal(send('contextmenu', '', { target: { tagName: 'INPUT', type: 'text' } }), false);
+    assert.equal(send('contextmenu', '', { target: { tagName: 'INPUT', type: 'checkbox' } }), true);
+    assert.equal(send('contextmenu', '', { target: { tagName: 'TEXTAREA' } }), false);
+  }
+});
+
 test('modifiers released without another key are recorded together', async () => {
   const both = page();
   const recorded = recordShortcut();

@@ -1,0 +1,280 @@
+{
+  "format": "padkey-config",
+  "version": 1,
+  "longPressMs": 480,
+  "wipAccountName": "example",
+  "showInDock": true,
+  "closeHintShown": true,
+  "windowHidden": true,
+  "devices": [
+    {
+      "id": "fm1",
+      "layout": "fm1",
+      "name": "机のFM-1",
+      "shift": 0,
+      "channel": null,
+      "color": "orange-orange",
+      "unit": "unit-a"
+    },
+    {
+      "id": "smc-1",
+      "layout": "smc-pad-pocket",
+      "name": "パッド",
+      "shift": -12,
+      "channel": 3
+    }
+  ],
+  "declinedUnits": [
+    "unit-b"
+  ],
+  "declinedLayouts": [
+    "smc-pad-pocket"
+  ],
+  "profiles": [
+    {
+      "id": "common",
+      "name": "共通プロファイル",
+      "bindings": {
+        "fm1/btn.FX": {
+          "label": "ぼかし強め",
+          "iconImage": "a5cfd4c2dd07c213989d5d847000d664",
+          "highlight": "#FFD465",
+          "highlightStart": 0,
+          "highlightEnd": 3,
+          "press": {
+            "type": "key",
+            "key": "KeyC",
+            "mods": [
+              "ctrl",
+              "alt",
+              "shift",
+              "cmd"
+            ],
+            "hold": false
+          },
+          "longLabel": "取り消し",
+          "longIcon": "undo-2",
+          "longHighlight": "#F2601F",
+          "longHighlightStart": 1,
+          "longHighlightEnd": 4,
+          "longPress": {
+            "type": "key",
+            "key": "KeyZ",
+            "mods": [
+              "ctrl",
+              "alt",
+              "shift",
+              "cmd"
+            ],
+            "hold": false
+          }
+        },
+        "fm1/knob.1:ccw": {
+          "press": {
+            "type": "media",
+            "key": "volumeDown"
+          },
+          "repeat": 5
+        },
+        "fm1/knob.1:cw": {
+          "label": "音量",
+          "icon": "volume-2",
+          "press": {
+            "type": "media",
+            "key": "volumeUp"
+          },
+          "repeat": 3
+        },
+        "smc-1/test.00": {
+          "press": {
+            "type": "key",
+            "key": "KeyA",
+            "mods": [],
+            "hold": true
+          }
+        },
+        "smc-1/test.01": {
+          "press": {
+            "type": "menu",
+            "path": [
+              "レイヤー",
+              "新規レイヤー",
+              "ラスターレイヤー"
+            ]
+          }
+        },
+        "smc-1/test.02": {
+          "press": {
+            "type": "mouse",
+            "x": 12.5,
+            "y": 30.0,
+            "display": {
+              "x": 0.0,
+              "y": 0.0,
+              "w": 1920.0,
+              "h": 1080.0
+            },
+            "button": "right",
+            "clicks": 2,
+            "restore": true
+          }
+        },
+        "smc-1/test.03": {
+          "press": {
+            "type": "mouse",
+            "at": "cursor",
+            "button": "middle",
+            "clicks": 1,
+            "restore": false
+          }
+        },
+        "smc-1/test.04": {
+          "press": {
+            "type": "text",
+            "text": "おつかれさま"
+          }
+        },
+        "smc-1/test.05": {
+          "press": {
+            "type": "open",
+            "target": "/Applications/Safari.app"
+          }
+        },
+        "smc-1/test.06": {
+          "press": {
+            "type": "open",
+            "target": "C:\\Work",
+            "folder": true
+          }
+        },
+        "smc-1/test.07": {
+          "press": {
+            "type": "url",
+            "url": "https://example.com/?a=1&b=2#c"
+          }
+        },
+        "smc-1/test.08": {
+          "press": {
+            "type": "media",
+            "key": "playPause"
+          }
+        },
+        "smc-1/test.09": {
+          "press": {
+            "type": "media",
+            "key": "next"
+          }
+        },
+        "smc-1/test.10": {
+          "press": {
+            "type": "media",
+            "key": "previous"
+          }
+        },
+        "smc-1/test.11": {
+          "press": {
+            "type": "media",
+            "key": "shuffle"
+          }
+        },
+        "smc-1/test.12": {
+          "press": {
+            "type": "media",
+            "key": "mute"
+          }
+        },
+        "smc-1/test.13": {
+          "press": {
+            "type": "memo"
+          }
+        },
+        "smc-1/test.14": {
+          "press": {
+            "type": "wip"
+          }
+        },
+        "smc-1/test.15": {
+          "press": {
+            "type": "music",
+            "service": "appleMusic",
+            "kind": "playlist",
+            "id": "0123456789ABCDEF",
+            "name": "作業用",
+            "artist": ""
+          }
+        },
+        "smc-1/test.16": {
+          "press": {
+            "type": "music",
+            "service": "spotify",
+            "kind": "album",
+            "id": "0123456789abcdefABCDEF",
+            "name": "",
+            "artist": ""
+          }
+        },
+        "smc-1/test.17": {
+          "press": {
+            "type": "music",
+            "service": "spotify",
+            "id": "0123456789abcdefABCDEF",
+            "name": "曲",
+            "artist": "人"
+          }
+        },
+        "smc-1/test.18": {
+          "press": {
+            "type": "sound",
+            "id": "ode"
+          }
+        },
+        "smc-1/test.19": {
+          "press": {
+            "type": "sequence",
+            "steps": [
+              {
+                "type": "key",
+                "key": "KeyB",
+                "mods": [
+                  "ctrl",
+                  "alt",
+                  "shift",
+                  "cmd"
+                ],
+                "hold": false
+              },
+              {
+                "type": "wait",
+                "ms": 250
+              },
+              {
+                "type": "text",
+                "text": "x"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "csp",
+      "name": "クリスタ",
+      "app": "CLIP STUDIO PAINT",
+      "bindings": {
+        "fm1/btn.FX": {
+          "press": {
+            "type": "key",
+            "key": "KeyD",
+            "mods": [
+              "ctrl",
+              "alt",
+              "shift",
+              "cmd"
+            ],
+            "hold": false
+          }
+        }
+      }
+    }
+  ]
+}

@@ -629,6 +629,17 @@ fn connect(
                     return;
                 }
                 let message = decode(bytes);
+                if has_screen {
+                    match message {
+                        MidiMessage::NoteOn { note, .. } => {
+                            crate::lcd::on_key(&info.id, note, true)
+                        }
+                        MidiMessage::NoteOff { note, .. } => {
+                            crate::lcd::on_key(&info.id, note, false)
+                        }
+                        _ => {}
+                    }
+                }
                 handler(&info, &message);
                 let event = MidiEvent {
                     port_id: info.id.clone(),

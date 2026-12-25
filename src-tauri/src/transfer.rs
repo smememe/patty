@@ -16,6 +16,8 @@ pub(super) struct Preferences {
 pub(super) struct Screen {
     settings: Value,
     seen: bool,
+    #[serde(default, deserialize_with = "crate::lcd::led::Mode::read")]
+    led: crate::lcd::led::Mode,
 }
 
 fn read<T: Default + serde::de::DeserializeOwned>(dir: &Path, name: &str) -> Result<T, String> {
@@ -357,7 +359,7 @@ mod tests {
             sound_volume: 23.,
             confirm_clear: false,
         };
-        let lcd = json!({"settings":{"face":1,"top":"date","main":"picture","foot":null,"start":1,"half":false,"english":true,"week":false,"full":true,"light":2,"lit":2,"images":[url],"image":0},"seen":true});
+        let lcd = json!({"settings":{"face":1,"top":"date","main":"picture","foot":null,"start":1,"half":false,"english":true,"week":false,"full":true,"light":2,"lit":2,"images":[url],"image":0},"seen":true,"led":"bright"});
         fs::write(src.join("lcd.json"), lcd.to_string()).unwrap();
         fs::write(src.join("float.json"),json!({"on":true,"front":false,"buttons":true,"opacity":64,"devices":["fm1"],"places":{"fm1":{"x":-10.0,"top":40.0,"width":360.0}}}).to_string()).unwrap();
         fs::write(
@@ -418,6 +420,61 @@ mod tests {
             serde_json::to_value(saved).unwrap(),
             serde_json::to_value(current).unwrap()
         );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The files in `testdata/settings-1.0.0` were written by the code of 1.0.0, with every kind of action
+    /// in them. Never write them anew: users have files like these.
+    #[test]
+    fn settings_of_1_0_0_are_read_whole() {
+        let old = |text: &str| serde_json::from_str::<Value>(text).unwrap();
+        let (dir, current) = setup("from-1.0.0");
+        let files = [
+            (
+                "config.json",
+                include_str!("../testdata/settings-1.0.0/config.json"),
+            ),
+            (
+                "lcd.json",
+                include_str!("../testdata/settings-1.0.0/lcd.json"),
+            ),
+            (
+                "float.json",
+                include_str!("../testdata/settings-1.0.0/float.json"),
+            ),
+            (
+                "memo.json",
+                include_str!("../testdata/settings-1.0.0/memo.json"),
+            ),
+        ];
+        for (name, text) in files {
+            fs::write(dir.join(name), text).unwrap();
+        }
+        // Updated in place: all that was in the files is there.
+        let config = config::load(&dir.join("config.json")).unwrap();
+        assert_eq!(serde_json::to_value(&config).unwrap(), old(files[0].1));
+        let window: float::Settings = read(&dir, "float.json").unwrap();
+        assert_eq!(serde_json::to_value(window).unwrap(), old(files[2].1));
+        let memo: memo::Memo = read(&dir, "memo.json").unwrap();
+        assert_eq!(serde_json::to_value(memo).unwrap(), old(files[3].1));
+        let kept = ExportedConfig::capture(&dir, config, None).unwrap();
+        let mut screen = old(files[1].1);
+        screen["led"] = json!("off");
+        assert_eq!(serde_json::to_value(&kept.lcd).unwrap(), screen);
+
+        // A file that was exported, read into settings that are something else.
+        let export = include_str!("../testdata/settings-1.0.0/export.json");
+        let next = parse_imported_config(export, "1.0.0").unwrap();
+        let path = dir.join("config.json");
+        let preferences = next
+            .restore(&dir, &current, true, |cfg| config::save(&path, &cfg))
+            .unwrap();
+        let mut now =
+            ExportedConfig::capture(&dir, config::load(&path).unwrap(), Some(preferences)).unwrap();
+        now.bundle_icons(&dir).unwrap();
+        let mut expected = old(export);
+        expected["lcd"]["led"] = json!("off");
+        assert_eq!(serde_json::to_value(now).unwrap(), expected);
         fs::remove_dir_all(dir).unwrap();
     }
 

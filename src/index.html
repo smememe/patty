@@ -87,9 +87,14 @@
           </label>
         </section>
 
-        <section class="settings-section">
-          <div class="settings-row settings-inline">
-            <label for="long-press-sec" class="settings-label">長押しの判定時間</label>
+        <section class="settings-section settings-buttons">
+          <h3 class="settings-heading">ボタン設定</h3>
+          <label class="check settings-check">
+            <input id="settings-confirm-clear" type="checkbox" />
+            <span>アクションを消すときに毎回確認する</span>
+          </label>
+          <div class="settings-row">
+            <label for="long-press-sec">長押しの判定時間</label>
             <div class="settings-num-group">
               <div class="settings-stepper">
                 <input id="long-press-sec" class="text-input num settings-num" type="number" min="0.15" max="2.0" step="0.05" value="0.35" />
@@ -97,16 +102,18 @@
                 <button id="long-press-down" type="button" aria-label="短くする"><svg viewBox="0 0 10 6" width="8" height="5" aria-hidden="true"><path d="m1 1 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
               </div>
               <span class="unit">秒</span>
-              <button id="long-press-reset" type="button" class="btn-tonal small-btn">標準 (0.35秒)</button>
+              <button id="long-press-reset" type="button" class="btn-tonal small-btn mini-btn">標準 (0.35秒)</button>
             </div>
           </div>
-        </section>
-
-        <section class="settings-section">
-          <label class="check settings-check">
-            <input id="settings-confirm-clear" type="checkbox" />
-            <span>アクションを消すときに毎回確認する</span>
-          </label>
+          <div id="settings-led" class="settings-row" hidden>
+            <span id="led-label">LEDライト</span>
+            <div class="led-modes" role="radiogroup" aria-labelledby="led-label">
+              <label title="消灯"><input class="chip-radio" type="radio" name="led-mode" value="off" aria-label="消灯" /><span class="chip-filter"><i class="lamp is-off"></i>OFF</span></label>
+              <label title="押すと薄く"><input class="chip-radio" type="radio" name="led-mode" value="weak" aria-label="押すと薄く" /><span class="chip-filter"><i class="lamp is-weak"></i>PUSH</span></label>
+              <label title="押すと明るく"><input class="chip-radio" type="radio" name="led-mode" value="bright" aria-label="押すと明るく" /><span class="chip-filter"><i class="lamp is-bright"></i>PUSH</span></label>
+              <label title="常に点灯"><input class="chip-radio" type="radio" name="led-mode" value="always" aria-label="常に点灯" /><span class="chip-filter"><i class="lamp is-always"></i>ON</span></label>
+            </div>
+          </div>
         </section>
 
         <section class="settings-section">
@@ -117,17 +124,16 @@
         </section>
 
         <section class="settings-section">
-          <div class="settings-label">全ての設定のバックアップ</div>
-          <div class="settings-btn-row">
-            <button id="settings-export" type="button" class="btn-tonal small-btn">設定を書き出す…</button>
-            <button id="settings-import" type="button" class="btn-tonal small-btn">設定を読み込む…</button>
+          <div class="settings-row settings-backup">
+            <span class="settings-label">全ての設定のバックアップ</span>
+            <div class="settings-btn-row">
+              <button id="settings-export" type="button" class="btn-tonal small-btn mini-btn">書き出す…</button>
+              <button id="settings-import" type="button" class="btn-tonal small-btn mini-btn">読み込む…</button>
+            </div>
           </div>
-        </section>
-
-        <section class="settings-section">
           <div class="settings-row">
-            <span id="settings-version" class="settings-version">Patty v1.0.0</span>
-            <button id="settings-check-update" type="button" class="btn-tonal small-btn">アップデートを確認</button>
+            <span class="settings-version"><img src="app-icon.png" width="22" height="22" alt="" /><span id="settings-version">Patty v1.1.0</span></span>
+            <button id="settings-check-update" type="button" class="btn-tonal small-btn mini-btn">アップデートを確認</button>
           </div>
           <div id="settings-update-status" class="settings-update-status" hidden></div>
           <details id="settings-dev" class="settings-dev">
@@ -136,6 +142,7 @@
               <input id="settings-show-log" type="checkbox" />
               <span>受信ログを表示</span>
             </label>
+            <div class="settings-firmware">FM-1ファームウェア: <span id="settings-firmware">—</span></div>
           </details>
         </section>
 

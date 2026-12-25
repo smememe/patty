@@ -4,10 +4,11 @@
 //! a time, so that keys and the windows never wait for it. The device forgets its picture with its
 //! power and cannot tell that the computer went away, so everything is sent again for every
 //! connection, and it is made dark when the displays of the computer go off, before it sleeps, and
-//! before the app ends.
+//! before the app ends. The lights of its buttons go the same way.
 
 mod device;
 pub mod draw;
+pub(crate) mod led;
 
 #[cfg(target_os = "macos")]
 pub use device::music_changed;
@@ -33,6 +34,9 @@ const CMD_ROW: u8 = 0x16;
 const CMD_LIGHT: u8 = 0x17;
 /// 0, 1 and 2 are 100, 50 and 25%.
 const DIMMEST: u8 = 2;
+/// Sent as a brightness: the screen goes off at once, and comes on with any other. Firmware that
+/// cannot do that refuses it.
+const OFF: u8 = 3;
 const DONE: [u8; 8] = [0x00, 0x59, 0x00, 0x01, 0x00, 0x00, 0x00, 0xFF];
 const REFUSED: [u8; 8] = [0x00, 0x59, 0x00, 0x01, 0x00, 0x00, 0x01, 0xFE];
 /// Asks for the name and version of the firmware, as the maker's updater does. It starts nothing:
@@ -41,7 +45,7 @@ const ASK_FIRMWARE: [u8; 10] = [0xF0, 0x00, 0x32, 0x45, 0x00, 0x00, 0x00, 0x40, 
 const FIRMWARE_ASKS: usize = 2;
 /// Ours that lack something this Patty uses. Listed, not compared: 006 is newer than 051.
 /// When a newer one is recommended, those before it go here.
-const OLD_FIRMWARE: [&str; 1] = ["FM-1_051"];
+const OLD_FIRMWARE: [&str; 2] = ["FM-1_051", "FM-1_006"];
 /// The maker's V13, V14 and V15. Ours can be written over them.
 const STOCK_FIRMWARE: [&str; 3] = ["FM-1_009", "FM-1_014", "FM-1_015"];
 /// The maker's V16. Ours must not be written over it.
@@ -54,6 +58,8 @@ const QUIET: Duration = Duration::from_millis(60);
 const PROBE_WAIT: Duration = Duration::from_secs(1);
 /// The first question after connecting can go unanswered.
 const PROBES: usize = 3;
+/// How often the lights are asked for before the firmware counts as one without them.
+const LED_PROBES: usize = 3;
 const TRIES: usize = 5;
 const RETRY_WAIT: Duration = Duration::from_secs(5);
 /// How often a device that says nothing is asked again, each time after a longer wait.
@@ -226,7 +232,7 @@ impl Picture {
         static BLACK: OnceLock<Arc<Vec<u8>>> = OnceLock::new();
         Picture {
             pixels: BLACK.get_or_init(|| Arc::new(vec![0; FRAME])).clone(),
-            light: DIMMEST,
+            light: OFF,
         }
     }
 }
@@ -234,6 +240,7 @@ impl Picture {
 #[derive(Clone, Debug, PartialEq)]
 enum Job {
     Light(u8),
+    Leds(led::Rows),
     Row(usize, Vec<u8>),
 }
 
@@ -241,6 +248,7 @@ impl Job {
     fn parts(&self) -> (u8, Vec<u8>) {
         match self {
             Job::Light(value) => (CMD_LIGHT, vec![*value]),
+            Job::Leds(rows) => (led::CMD, rows.to_vec()),
             Job::Row(y, pixels) => {
                 let mut payload = vec![*y as u8, 0];
                 payload.extend_from_slice(pixels);
@@ -254,7 +262,10 @@ impl Job {
 struct Screen {
     rows: Vec<Option<Vec<u8>>>,
     light: Option<u8>,
+    leds: Option<led::Rows>,
     next: usize,
+    /// It refused to go off, so it has to be made black.
+    stays_on: bool,
 }
 
 impl Screen {
@@ -262,15 +273,31 @@ impl Screen {
         Screen {
             rows: vec![None; SIZE],
             light: None,
+            leds: None,
             next: 0,
+            stays_on: false,
         }
     }
 
-    /// The brightness first, as there may be no time for the rest. Then the next row that differs,
-    /// going on from the last one so that a picture that keeps changing still gets to its end.
-    fn job(&self, wanted: &Picture) -> Option<Job> {
-        if self.light != Some(wanted.light) {
-            return Some(Job::Light(wanted.light));
+    /// The brightness first, as there may be no time for the rest, and the lights, which answer to a
+    /// key. Then the next row that differs, going on from the last one so that a picture that keeps
+    /// changing still gets to its end. `leds` is None for a device that does not take them.
+    fn job(&self, wanted: &Picture, leds: Option<led::Rows>) -> Option<Job> {
+        let light = if wanted.light == OFF && self.stays_on {
+            DIMMEST
+        } else {
+            wanted.light
+        };
+        if self.light != Some(light) {
+            return Some(Job::Light(light));
+        }
+        if let Some(leds) = leds
+            && self.leds != Some(leds)
+        {
+            return Some(Job::Leds(leds));
+        }
+        if light == OFF {
+            return None;
         }
         (0..SIZE).map(|i| (self.next + i) % SIZE).find_map(|y| {
             let row = &wanted.pixels[y * ROW..(y + 1) * ROW];
@@ -278,9 +305,19 @@ impl Screen {
         })
     }
 
+    /// Before it is sent: when no answer comes it may have been done all the same.
+    fn forget(&mut self, job: &Job) {
+        match job {
+            Job::Light(_) => self.light = None,
+            Job::Leds(_) => self.leds = None,
+            Job::Row(y, _) => self.rows[*y] = None,
+        }
+    }
+
     fn sent(&mut self, job: Job) {
         match job {
             Job::Light(value) => self.light = Some(value),
+            Job::Leds(rows) => self.leds = Some(rows),
             Job::Row(y, pixels) => {
                 self.rows[y] = Some(pixels);
                 self.next = (y + 1) % SIZE;
@@ -310,6 +347,10 @@ struct State {
     /// Until then another answer is for a question of ours that was asked twice.
     second_answer: Option<Instant>,
     firmware: Option<String>,
+    led_mode: led::Mode,
+    held: led::Held,
+    /// Whether the connected device takes the lights of its buttons; None until it has been asked.
+    leds: Option<bool>,
 }
 
 struct Lcd {
@@ -461,6 +502,8 @@ impl Lcd {
     /// Returns when the connection is over or the device stops answering.
     fn send_all(&self, out: &mut MidiOutputConnection, connection: u64) {
         let mut screen = Screen::new();
+        // While dark there is time to ask for the lights only once.
+        let mut asked_dark = false;
         // For the log: how well the last picture went over.
         let (mut sent, mut again, mut began) = (0, 0, Instant::now());
         loop {
@@ -479,11 +522,24 @@ impl Lcd {
                     } else {
                         state.picture.clone()
                     };
-                    let job = wanted.and_then(|wanted| screen.job(&wanted));
+                    let leds = (state.leds == Some(true)).then(|| {
+                        if state.dark {
+                            led::OFF
+                        } else {
+                            led::rows(state.led_mode, state.held)
+                        }
+                    });
+                    let drawn = wanted.is_some();
+                    let job = wanted.and_then(|wanted| screen.job(&wanted, leds));
                     match job {
                         Some(job) => {
                             state.settled = false;
-                            break (job, state.dark);
+                            break (Some(job), state.dark);
+                        }
+                        // After the picture, which a device without lights would keep waiting.
+                        None if drawn && state.leds.is_none() && !(state.dark && asked_dark) => {
+                            state.settled = false;
+                            break (None, state.dark);
                         }
                         None => {
                             if sent > SIZE || again > 0 {
@@ -502,10 +558,22 @@ impl Lcd {
                     state = self.wait(state, HANDS_OFF);
                 }
             };
+            let Some(job) = job else {
+                asked_dark |= dark;
+                if self.probe_leds(out, connection, dark).is_err() {
+                    return;
+                }
+                continue;
+            };
             if sent == 0 {
                 began = Instant::now();
             }
             sent += 1;
+            if !dark {
+                // It may have been too busy the last time.
+                screen.stays_on = false;
+            }
+            screen.forget(&job);
             let (cmd, payload) = job.parts();
             let mut done = false;
             let before = again;
@@ -513,6 +581,10 @@ impl Lcd {
                 match self.ask(out, connection, cmd, &payload, REPLY_WAIT) {
                     Ok(Some(true)) => {
                         done = true;
+                        break;
+                    }
+                    Ok(Some(false)) if matches!(job, Job::Light(OFF)) => {
+                        screen.stays_on = true;
                         break;
                     }
                     Ok(_) => again += 1,
@@ -527,7 +599,9 @@ impl Lcd {
             if again > before {
                 self.let_late_answers_pass(connection);
             }
-            if !done && self.lock().dark != dark {
+            if !done
+                && (screen.stays_on && matches!(job, Job::Light(OFF)) || self.lock().dark != dark)
+            {
                 continue;
             }
             if !done {
@@ -536,6 +610,47 @@ impl Lcd {
             }
             screen.sent(job);
         }
+    }
+
+    /// Asks for all the lights to be off: only firmware that has them says it did. Its number is not
+    /// looked at, as others can use the same.
+    fn probe_leds(
+        &self,
+        out: &mut MidiOutputConnection,
+        connection: u64,
+        dark: bool,
+    ) -> Result<(), Over> {
+        let mut found = false;
+        for _ in 0..if dark { 1 } else { LED_PROBES } {
+            match self.ask(out, connection, led::CMD, &led::OFF, REPLY_WAIT)? {
+                Some(done) => {
+                    found = done;
+                    break;
+                }
+                None => self.let_late_answers_pass(connection),
+            }
+            // Asked again when there is time.
+            if self.lock().dark != dark {
+                return Ok(());
+            }
+        }
+        // One that says nothing in the dark may still have them.
+        if dark && !found {
+            return Ok(());
+        }
+        {
+            let mut state = self.lock();
+            if state.connection != connection {
+                return Err(Over);
+            }
+            state.leds = Some(found);
+        }
+        crate::diag_log(&format!("fm1_leds={found}"));
+        if let Err(e) = self.store_with(|store| store.leds = found) {
+            eprintln!("Patty: {e}");
+        }
+        self.emit("main", "led-status", ());
+        Ok(())
     }
 
     /// Waits until no more answers come, but not for long.
@@ -643,15 +758,7 @@ impl Lcd {
     }
 
     fn store_with(&self, change: impl FnOnce(&mut Store)) -> Result<(), String> {
-        let mut store = self.store();
-        let before = store.clone();
-        change(&mut store);
-        if *store == before && !store.unsaved {
-            return Ok(());
-        }
-        let saved = store.save(&self.path);
-        store.unsaved = saved.is_err();
-        saved.map_err(|e| format!("ディスプレイ設定を保存できませんでした: {e}"))
+        self.store().change(&self.path, change)
     }
 
     /// Render on changes and at the next minute boundary.
@@ -773,6 +880,12 @@ struct Store {
     /// A device that takes pictures was connected once.
     #[serde(default)]
     seen: bool,
+    /// When the lights of the buttons are on.
+    #[serde(default, deserialize_with = "led::Mode::read")]
+    led: led::Mode,
+    /// The last one had lights in its buttons that can be set.
+    #[serde(default)]
+    leds: bool,
     /// The name and the icon of the profile in use, for the window.
     #[serde(skip)]
     profile: Value,
@@ -782,12 +895,35 @@ struct Store {
     /// The file still holds what could not be read.
     #[serde(skip)]
     unread: bool,
+    /// The file is being replaced from outside: changes stay in memory.
+    #[serde(skip)]
+    held: bool,
 }
 
 impl Store {
+    fn change(&mut self, path: &Path, change: impl FnOnce(&mut Store)) -> Result<(), String> {
+        let before = self.clone();
+        change(self);
+        if *self == before && !self.unsaved {
+            return Ok(());
+        }
+        if self.held {
+            self.unsaved = true;
+            return Ok(());
+        }
+        let saved = self.save(path);
+        self.unsaved = saved.is_err();
+        saved.map_err(|e| format!("ディスプレイ設定を保存できませんでした: {e}"))
+    }
+
     fn load(path: &Path) -> Self {
         let (store, unread) = crate::memo::read_or_default::<Store>(path);
         Store { unread, ..store }
+    }
+
+    fn let_go(&mut self, path: &Path) -> Result<(), String> {
+        self.held = false;
+        self.change(path, |_| {})
     }
 
     fn save(&mut self, path: &Path) -> Result<(), String> {
@@ -799,11 +935,15 @@ impl Store {
 
 pub fn init(app: &AppHandle, dir: &Path) {
     let path = dir.join("lcd.json");
+    let store = Store::load(&path);
     let lcd = Lcd {
         app: app.clone(),
-        state: Mutex::default(),
+        state: Mutex::new(State {
+            led_mode: store.led,
+            ..Default::default()
+        }),
         changed: Condvar::new(),
-        store: Mutex::new(Store::load(&path)),
+        store: Mutex::new(store),
         path,
         board: Mutex::default(),
     };
@@ -841,6 +981,8 @@ pub fn port_opened(port: &PortInfo) {
                 state.settled = false;
                 state.asked_firmware = false;
                 state.firmware = None;
+                state.held = led::Held::default();
+                state.leds = None;
             }
         });
     }
@@ -857,6 +999,8 @@ pub fn port_closed(id: &str) {
             state.asked_firmware = false;
             state.firmware = None;
             state.hands_off = None;
+            state.held = led::Held::default();
+            state.leds = None;
             closed = true;
         }
     });
@@ -885,6 +1029,21 @@ pub fn on_sysex(id: &str, bytes: &[u8]) {
             _ => state.hands_off = Some(Instant::now() + HANDS_OFF),
         }
     });
+}
+
+/// A key of an FM-1 went down or up. Called for every one, so it only wakes the thread that sends
+/// when a light changes.
+pub fn on_key(id: &str, note: u8, down: bool) {
+    let Some(lcd) = LCD.get() else { return };
+    let mut state = lcd.lock();
+    if state.port.as_ref().is_none_or(|port| port.id != id) {
+        return;
+    }
+    let changed = !state.dark && state.held.set(note, down);
+    if changed && state.leds == Some(true) && state.led_mode != led::Mode::Off {
+        drop(state);
+        lcd.changed.notify_all();
+    }
 }
 
 /// Makes the device dark and waits until it is, but not for long.
@@ -926,6 +1085,10 @@ fn turn_dark() {
 pub fn light_up() {
     if let Some(lcd) = LCD.get() {
         lcd.update(|state| {
+            // A key let go of in the dark was not heard. Told twice when the displays come on too.
+            if state.dark {
+                state.held = led::Held::default();
+            }
             state.dark = false;
             state.settled = false;
         });
@@ -958,6 +1121,39 @@ pub(crate) fn check_size(value: &Value) -> Result<(), String> {
         return Err("ディスプレイ設定が大きすぎます".into());
     }
     Ok(())
+}
+
+/// For the settings: what the connected FM-1 answered.
+pub fn connected_firmware() -> Option<String> {
+    LCD.get()?.lock().firmware.clone()
+}
+
+/// For the settings: None when the FM-1 has no lights that can be set.
+pub fn led_mode() -> Option<led::Mode> {
+    let store = LCD.get()?.store();
+    store.leds.then_some(store.led)
+}
+
+pub fn set_led_mode(mode: led::Mode) -> Result<(), String> {
+    let lcd = LCD.get().ok_or("FM-1の準備ができていません")?;
+    lcd.update(|state| state.led_mode = mode);
+    lcd.store_with(|store| store.led = mode)
+}
+
+/// Before `lcd.json` is replaced from outside: what is in memory is not written over it any more.
+pub fn hold_saves() {
+    if let Some(lcd) = LCD.get() {
+        lcd.store().held = true;
+    }
+}
+
+/// It was not replaced after all: saves what changed meanwhile.
+pub fn resume_saves() {
+    if let Some(lcd) = LCD.get()
+        && let Err(e) = lcd.store().let_go(&lcd.path)
+    {
+        eprintln!("Patty: {e}");
+    }
 }
 
 /// Saves the settings and wakes the renderer.
@@ -1226,6 +1422,26 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[test]
+    fn choosing_the_lights_keeps_the_screen_of_1_0_0() {
+        let dir = std::env::temp_dir().join(format!("patty-lcd-100-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("lcd.json");
+        let old = include_str!("../testdata/settings-1.0.0/lcd.json");
+        std::fs::write(&path, old).unwrap();
+        let mut store = Store::load(&path);
+        assert!(!store.unread && store.seen);
+        assert_eq!((store.led, store.leds), (led::Mode::Off, false));
+        store.led = led::Mode::Always;
+        store.save(&path).unwrap();
+        let again = Store::load(&path);
+        assert_eq!(again.led, led::Mode::Always);
+        let old: Value = serde_json::from_str(old).unwrap();
+        assert_eq!(again.settings, old["settings"]);
+        assert!(again.seen);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     fn hex(text: &str) -> Vec<u8> {
         let text = text.trim();
         (0..text.len())
@@ -1281,7 +1497,8 @@ mod tests {
     #[test]
     fn only_firmware_that_needs_something_is_told_about() {
         use FirmwareNotice::*;
-        assert_eq!(firmware_notice("FM-1_006", true), None);
+        assert_eq!(firmware_notice("FM-1_213", true), None);
+        assert_eq!(firmware_notice("FM-1_006", true), Some(Old));
         assert_eq!(firmware_notice("FM-1_051", false), Some(Old));
         for stock in ["FM-1_009", "FM-1_014", "FM-1_015"] {
             assert_eq!(firmware_notice(stock, false), Some(Stock));
@@ -1311,7 +1528,7 @@ mod tests {
 
     fn send(screen: &mut Screen, wanted: &Picture) -> Vec<Job> {
         std::iter::from_fn(|| {
-            let job = screen.job(wanted)?;
+            let job = screen.job(wanted, None)?;
             screen.sent(job.clone());
             Some(job)
         })
@@ -1329,19 +1546,75 @@ mod tests {
             .iter()
             .map(|job| match job {
                 Job::Row(y, _) => *y,
-                Job::Light(_) => panic!("the brightness did not change"),
+                other => panic!("only rows changed: {other:?}"),
             })
             .collect();
         assert_eq!(rows, [3, 200]);
     }
 
     #[test]
-    fn it_gets_dim_before_it_gets_black() {
+    fn one_message_turns_it_off_and_the_picture_is_still_there_afterwards() {
         let mut screen = Screen::new();
+        send(&mut screen, &picture(0, &[10]));
+        assert_eq!(send(&mut screen, &Picture::dark()), [Job::Light(OFF)]);
+        assert_eq!(send(&mut screen, &picture(1, &[10])), [Job::Light(1)]);
+    }
+
+    #[test]
+    fn what_was_not_answered_is_sent_again() {
+        let mut screen = Screen::new();
+        let (wanted, lit) = (picture(0, &[]), Some([0x0F; 11]));
+        send(&mut screen, &wanted);
+        screen.sent(Job::Leds([0x0F; 11]));
+        assert_eq!(screen.job(&wanted, lit), None);
+        // Asked to go dark, and to show the same as before again before it answered.
+        screen.forget(&Job::Light(OFF));
+        assert_eq!(screen.job(&wanted, lit), Some(Job::Light(0)));
+        screen.sent(Job::Light(0));
+        screen.forget(&Job::Leds(led::OFF));
+        assert_eq!(screen.job(&wanted, lit), Some(Job::Leds([0x0F; 11])));
+        screen.sent(Job::Leds([0x0F; 11]));
+        screen.forget(&Job::Row(7, vec![0; ROW]));
+        assert!(matches!(screen.job(&wanted, lit), Some(Job::Row(7, _))));
+    }
+
+    #[test]
+    fn the_buttons_go_dark_too_when_it_goes_off() {
+        let mut screen = Screen::new();
+        screen.sent(Job::Light(OFF));
+        screen.sent(Job::Leds([0x0F; 11]));
+        let job = screen.job(&Picture::dark(), Some(led::OFF));
+        assert_eq!(job, Some(Job::Leds(led::OFF)));
+        screen.sent(Job::Leds(led::OFF));
+        assert_eq!(screen.job(&Picture::dark(), Some(led::OFF)), None);
+    }
+
+    #[test]
+    fn one_that_cannot_go_off_gets_dim_before_it_gets_black() {
+        let mut screen = Screen::new();
+        screen.stays_on = true;
         send(&mut screen, &picture(0, &[10]));
         let dark = send(&mut screen, &Picture::dark());
         assert_eq!(dark[0], Job::Light(DIMMEST));
         assert_eq!(dark.len(), 2);
+    }
+
+    #[test]
+    fn the_lights_go_before_the_rows_and_only_to_a_device_that_has_them() {
+        let (mut screen, wanted) = (Screen::new(), picture(0, &[]));
+        screen.sent(Job::Light(0));
+        assert!(matches!(screen.job(&wanted, None), Some(Job::Row(0, _))));
+        let lit = [0x0F; 11];
+        assert_eq!(screen.job(&wanted, Some(lit)), Some(Job::Leds(lit)));
+        screen.sent(Job::Leds(lit));
+        assert!(matches!(
+            screen.job(&wanted, Some(lit)),
+            Some(Job::Row(0, _))
+        ));
+        assert_eq!(
+            screen.job(&wanted, Some(led::OFF)),
+            Some(Job::Leds(led::OFF))
+        );
     }
 
     #[test]
@@ -1358,7 +1631,7 @@ mod tests {
                 pixels: Arc::new(pixels),
                 light: 0,
             };
-            let Some(job) = screen.job(&wanted) else {
+            let Some(job) = screen.job(&wanted, None) else {
                 break;
             };
             reached |= matches!(job, Job::Row(100, _));
@@ -1376,12 +1649,44 @@ mod tests {
         let mut store = Store {
             settings: serde_json::json!({ "main": "clock" }),
             seen: true,
+            led: led::Mode::Bright,
             ..Default::default()
         };
         store.save(&path).unwrap();
         assert_eq!(Store::load(&path), store);
         std::fs::write(&path, "{").unwrap();
         assert!(Store::load(&path).unread);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn an_answer_during_an_import_does_not_bring_the_old_settings_back() {
+        let dir = std::env::temp_dir().join(format!("patty-lcd-held-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("lcd.json");
+        let mut store = Store::default();
+        store
+            .change(&path, |s| s.settings = json!({"main": "clock"}))
+            .unwrap();
+
+        store.held = true;
+        let imported = r#"{"settings":{"main":"picture"},"led":"bright"}"#;
+        std::fs::write(&path, imported).unwrap();
+        store.change(&path, |s| s.leds = true).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), imported);
+
+        // The import failed, and put the old file back.
+        std::fs::write(&path, r#"{"settings":{"main":"clock"}}"#).unwrap();
+        store.let_go(&path).unwrap();
+        let saved = Store::load(&path);
+        assert!(saved.leds);
+        assert_eq!(saved.settings, json!({"main": "clock"}));
+
+        // Nothing changed meanwhile: nothing is written.
+        store.held = true;
+        std::fs::write(&path, imported).unwrap();
+        store.let_go(&path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), imported);
         std::fs::remove_dir_all(&dir).ok();
     }
 

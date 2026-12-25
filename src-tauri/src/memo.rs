@@ -600,6 +600,99 @@ mod win_helpers {
         out
     }
 
+    /// Around the text; dragged to resize.
+    const EDGE: i32 = 6;
+    /// Above the text; dragged to move. The cross is in it.
+    const TOP: i32 = 28;
+    const CLOSE_SIZE: i32 = 20;
+
+    /// A length at 100% in pixels of this display.
+    pub fn dpi_pixels(logical: i32, dpi: u32) -> i32 {
+        (logical * dpi as i32 + 48) / 96
+    }
+
+    /// Left, top, width and height of the text in a window of this size.
+    pub fn text_rect(width: i32, height: i32, dpi: u32) -> (i32, i32, i32, i32) {
+        let (edge, top) = (dpi_pixels(EDGE, dpi), dpi_pixels(TOP, dpi));
+        (
+            edge,
+            top,
+            (width - 2 * edge).max(1),
+            (height - top - edge).max(1),
+        )
+    }
+
+    /// Left, top, right and bottom of the cross: on the right, where Windows has it.
+    pub fn close_rect(width: i32, dpi: u32) -> (i32, i32, i32, i32) {
+        let (edge, size) = (dpi_pixels(EDGE, dpi), dpi_pixels(CLOSE_SIZE, dpi));
+        let left = (width - edge - size).max(0);
+        (left, edge, left + size, edge + size)
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Part {
+        /// Which way: -1 is left or up, 1 is right or down.
+        Edge(i32, i32),
+        Close,
+        Bar,
+        Text,
+    }
+
+    /// What of the window is at this point of it.
+    pub fn part_at(x: i32, y: i32, width: i32, height: i32, dpi: u32) -> Part {
+        let edge = dpi_pixels(EDGE, dpi);
+        let side = i32::from(x >= width - edge) - i32::from(x < edge);
+        let end = i32::from(y >= height - edge) - i32::from(y < edge);
+        let (left, top, right, bottom) = close_rect(width, dpi);
+        if (side, end) != (0, 0) {
+            Part::Edge(side, end)
+        } else if (left..right).contains(&x) && (top..bottom).contains(&y) {
+            Part::Close
+        } else if y < dpi_pixels(TOP, dpi) {
+            Part::Bar
+        } else {
+            Part::Text
+        }
+    }
+
+    /// The cross and the rounded square behind it, as rows of 0x00RRGGBB from the top.
+    /// Drawn by how much of each pixel is covered: GDI has no smooth lines or corners.
+    pub fn close_pixels(size: i32, dpi: u32, paper: u32, back: u32, ink: u32) -> Vec<u32> {
+        let scale = dpi as f32 / 96.0;
+        let middle = size as f32 / 2.0;
+        let (radius, half, thick) = (5.0 * scale, 4.0 * scale, 1.1 * scale);
+        let mix = |under: u32, over: u32, cover: f32| {
+            let part = |shift: u32| {
+                let (a, b) = ((under >> shift) & 0xFF, (over >> shift) & 0xFF);
+                ((a as f32 + (b as f32 - a as f32) * cover).round() as u32) << shift
+            };
+            part(16) | part(8) | part(0)
+        };
+        // How much of a pixel is inside, by its distance from the outline.
+        let cover = |distance: f32| (0.5 - distance).clamp(0.0, 1.0);
+        let mut pixels = Vec::with_capacity((size * size) as usize);
+        for row in 0..size {
+            for column in 0..size {
+                // From the middle, and one corner for all four: the same on every side.
+                let x = (column as f32 + 0.5 - middle).abs();
+                let y = (row as f32 + 0.5 - middle).abs();
+                let (cx, cy) = (x - (middle - radius), y - (middle - radius));
+                let square = cx.max(0.0).hypot(cy.max(0.0)) + cx.max(cy).min(0.0) - radius;
+                let along = ((x + y) / 2.0).min(half);
+                let line = (x - along).hypot(y - along) - thick / 2.0;
+                pixels.push(mix(mix(paper, back, cover(square)), ink, cover(line)));
+            }
+        }
+        pixels
+    }
+
+    /// Whole notches of the wheel, and what is left for the next turn. A fine wheel sends parts of one.
+    pub fn wheel_notches(rest: i32, delta: i32) -> (i32, i32) {
+        const NOTCH: i32 = 120;
+        let total = rest + delta;
+        (total / NOTCH, total % NOTCH)
+    }
+
     pub type WorkRect = (i32, i32, i32, i32);
 
     /// Ensures the memo window has at least a 40x40 corner inside some monitor work area;
@@ -638,7 +731,8 @@ mod win_helpers {
 #[cfg(target_os = "windows")]
 mod imp {
     use super::win_helpers::{
-        WinMemoRect, WorkRect, place_on_monitors, to_crlf, to_lf, win_ctrl_zoom,
+        MIN_H, MIN_W, Part, WinMemoRect, WorkRect, close_pixels, close_rect, dpi_pixels, part_at,
+        place_on_monitors, text_rect, to_crlf, to_lf, wheel_notches, win_ctrl_zoom,
     };
     use super::*;
     use std::cell::{Cell, RefCell};
@@ -649,32 +743,44 @@ mod imp {
 
     use tauri::{AppHandle, Manager};
     use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
-    use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+    use windows::Win32::Graphics::Dwm::{
+        DWMWA_CLOAKED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmGetWindowAttribute,
+        DwmSetWindowAttribute,
+    };
     use windows::Win32::Graphics::Gdi::{
-        CLIP_DEFAULT_PRECIS, CreateFontW, CreateSolidBrush, DEFAULT_PITCH, DEFAULT_QUALITY,
-        DeleteObject, EnumDisplayMonitors, FF_DONTCARE, FW_NORMAL, FillRect, GetMonitorInfoW,
-        HBRUSH, HDC, HFONT, HGDIOBJ, HMONITOR, MONITORINFO, OUT_DEFAULT_PRECIS, SHIFTJIS_CHARSET,
-        SetBkColor, SetTextColor,
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, CLIP_DEFAULT_PRECIS, CreateFontW,
+        CreateSolidBrush, DEFAULT_PITCH, DEFAULT_QUALITY, DIB_RGB_COLORS, DeleteObject, EndPaint,
+        EnumDisplayMonitors, FF_DONTCARE, FW_NORMAL, FillRect, GetMonitorInfoW, HBRUSH, HDC, HFONT,
+        HGDIOBJ, HMONITOR, InvalidateRect, MONITORINFO, OUT_DEFAULT_PRECIS, PAINTSTRUCT,
+        SHIFTJIS_CHARSET, SetBkColor, SetDIBitsToDevice, SetTextColor,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Controls::{
-        EM_GETSEL, EM_REPLACESEL, EM_SETLIMITTEXT, EM_SETMARGINS, EM_SETSEL,
+        EM_GETSEL, EM_LINESCROLL, EM_REPLACESEL, EM_SCROLL, EM_SETLIMITTEXT, EM_SETMARGINS,
+        EM_SETSEL, WM_MOUSELEAVE,
     };
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, SetFocus, VK_CONTROL, VK_MENU};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetKeyState, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT,
+        TrackMouseEvent, VK_CONTROL, VK_MENU,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
         CallWindowProcW, CreateWindowExW, DefWindowProcW, EC_LEFTMARGIN, EC_RIGHTMARGIN, EN_CHANGE,
         ES_AUTOVSCROLL, ES_MULTILINE, ES_WANTRETURN, GW_HWNDNEXT, GWL_EXSTYLE, GWLP_WNDPROC,
         GetClassNameW, GetClientRect, GetForegroundWindow, GetWindow, GetWindowLongPtrW,
-        GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-        HWND_TOPMOST, IDC_ARROW, IsIconic, IsWindow, IsWindowVisible, LoadCursorW,
-        MONITORINFOF_PRIMARY, MoveWindow, RegisterClassExW, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE,
-        SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
-        SetWindowPos, SetWindowTextW, ShowWindow, WA_INACTIVE, WM_ACTIVATE, WM_CHAR, WM_CLOSE,
-        WM_COMMAND, WM_CTLCOLOREDIT, WM_DPICHANGED, WM_ERASEBKGND, WM_EXITSIZEMOVE,
-        WM_IME_ENDCOMPOSITION, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_SETFOCUS, WM_SETFONT,
-        WM_SIZE, WNDCLASSEXW, WNDPROC, WS_CAPTION, WS_CHILD, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-        WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE, WS_VSCROLL,
+        GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, HTBOTTOM,
+        HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT,
+        HTTOPRIGHT, HWND_TOPMOST, IDC_ARROW, IsIconic, IsWindow, IsWindowVisible, LoadCursorW,
+        MINMAXINFO, MONITORINFOF_PRIMARY, MoveWindow, RegisterClassExW, SB_PAGEDOWN, SB_PAGEUP,
+        SPI_GETWHEELSCROLLLINES, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
+        SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
+        ShowWindow, SystemParametersInfoW, WA_INACTIVE, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CHAR,
+        WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_DPICHANGED, WM_ERASEBKGND, WM_EXITSIZEMOVE,
+        WM_GETMINMAXINFO, WM_IME_ENDCOMPOSITION, WM_IME_STARTCOMPOSITION, WM_KEYDOWN,
+        WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCHITTEST,
+        WM_PAINT, WM_SETFOCUS, WM_SETFONT, WM_SIZE, WNDCLASSEXW, WNDPROC, WS_CAPTION, WS_CHILD,
+        WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME,
+        WS_VISIBLE,
     };
     use windows::core::{BOOL, PCWSTR};
 
@@ -684,6 +790,11 @@ mod imp {
     const PAPER_COLOR: COLORREF = COLORREF(0x00EE_FCFF);
     /// `#3D3118` in Win32 COLORREF (`0x00BBGGRR`).
     const TEXT_COLOR: COLORREF = COLORREF(0x0018_313D);
+    // For the cross, as 0xRRGGBB. The orange is the accent of the app (styles.css).
+    const PAPER: u32 = 0xFF_FCEE;
+    const INK: u32 = 0x3D_3118;
+    const HOVER: u32 = 0xF2_601F;
+    const PRESSED: u32 = 0xD2_4E12;
 
     struct Ctx {
         app: AppHandle,
@@ -711,6 +822,10 @@ mod imp {
         static ORIG_EDIT_PROC: Cell<isize> = const { Cell::new(0) };
         static SUPPRESS_CHANGE: Cell<bool> = const { Cell::new(false) };
         static IME_COMPOSING: Cell<bool> = const { Cell::new(false) };
+        static WHEEL_REST: Cell<i32> = const { Cell::new(0) };
+        /// While the button of the mouse that went down on the cross is held: whether it is still over it.
+        static CLOSING: Cell<Option<bool>> = const { Cell::new(None) };
+        static OVER_CLOSE: Cell<bool> = const { Cell::new(false) };
     }
 
     fn wide(s: &str) -> Vec<u16> {
@@ -867,6 +982,162 @@ mod imp {
         if dpi == 0 { 96 } else { dpi }
     }
 
+    fn client_size(hwnd: HWND) -> (i32, i32) {
+        let mut rc = RECT::default();
+        let _ = unsafe { GetClientRect(hwnd, &mut rc) };
+        (rc.right, rc.bottom)
+    }
+
+    fn lay_out(hwnd: HWND) {
+        let Some(edit) = UI.with_borrow(|slot| slot.as_ref().map(|u| u.edit)) else {
+            return;
+        };
+        let (width, height) = client_size(hwnd);
+        let (x, y, w, h) = text_rect(width, height, window_dpi(hwnd));
+        unsafe {
+            let _ = MoveWindow(edit, x, y, w, h, true);
+            // The cross moves with the right side.
+            let _ = InvalidateRect(Some(hwnd), None, true);
+        }
+    }
+
+    /// The point of a mouse message. Signed: it can be left of or above the window or the first display.
+    fn point_of(lparam: LPARAM) -> (i32, i32) {
+        (
+            i32::from(lparam.0 as i16),
+            i32::from((lparam.0 >> 16) as i16),
+        )
+    }
+
+    fn on_close(hwnd: HWND, lparam: LPARAM) -> bool {
+        let (x, y) = point_of(lparam);
+        let (width, height) = client_size(hwnd);
+        part_at(x, y, width, height, window_dpi(hwnd)) == Part::Close
+    }
+
+    fn redraw_close(hwnd: HWND) {
+        let (left, top, right, bottom) = close_rect(client_size(hwnd).0, window_dpi(hwnd));
+        let rect = RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let _ = unsafe { InvalidateRect(Some(hwnd), Some(&rect), false) };
+    }
+
+    fn set_closing(hwnd: HWND, closing: Option<bool>) {
+        if CLOSING.replace(closing) != closing {
+            redraw_close(hwnd);
+        }
+    }
+
+    fn set_over_close(hwnd: HWND, over: bool) {
+        if OVER_CLOSE.replace(over) == over {
+            return;
+        }
+        redraw_close(hwnd);
+        if over {
+            // Asks to hear when the pointer leaves: around the cross is the part that moves the window.
+            let mut track = TRACKMOUSEEVENT {
+                cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: hwnd,
+                dwHoverTime: 0,
+            };
+            let _ = unsafe { TrackMouseEvent(&mut track) };
+        }
+    }
+
+    /// What the mouse does at this point of the screen: Windows moves and resizes by it.
+    fn hit_test(hwnd: HWND, lparam: LPARAM) -> u32 {
+        let mut rc = RECT::default();
+        if unsafe { GetWindowRect(hwnd, &mut rc) }.is_err() {
+            return HTCLIENT;
+        }
+        let (x, y) = point_of(lparam);
+        let (width, height) = (rc.right - rc.left, rc.bottom - rc.top);
+        match part_at(x - rc.left, y - rc.top, width, height, window_dpi(hwnd)) {
+            Part::Edge(-1, -1) => HTTOPLEFT,
+            Part::Edge(1, -1) => HTTOPRIGHT,
+            Part::Edge(-1, 1) => HTBOTTOMLEFT,
+            Part::Edge(1, 1) => HTBOTTOMRIGHT,
+            Part::Edge(0, -1) => HTTOP,
+            Part::Edge(0, _) => HTBOTTOM,
+            Part::Edge(-1, _) => HTLEFT,
+            Part::Edge(..) => HTRIGHT,
+            Part::Bar => HTCAPTION,
+            Part::Close | Part::Text => HTCLIENT,
+        }
+    }
+
+    /// Only a cross. With the pointer on it, on an orange square.
+    fn paint_close(hwnd: HWND, hdc: HDC) {
+        let dpi = window_dpi(hwnd);
+        let (left, top, right, _) = close_rect(client_size(hwnd).0, dpi);
+        let size = right - left;
+        let (back, ink) = match (CLOSING.get(), OVER_CLOSE.get()) {
+            (Some(true), _) => (PRESSED, PAPER),
+            (None, true) => (HOVER, PAPER),
+            _ => (PAPER, INK),
+        };
+        let pixels = close_pixels(size, dpi, PAPER, back, ink);
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: size,
+                biHeight: -size, // from the top
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        unsafe {
+            SetDIBitsToDevice(
+                hdc,
+                left,
+                top,
+                size as u32,
+                size as u32,
+                0,
+                0,
+                0,
+                size as u32,
+                pixels.as_ptr().cast(),
+                &info,
+                DIB_RGB_COLORS,
+            )
+        };
+    }
+
+    /// Without a scroll bar the edit control does not follow the wheel.
+    fn scroll(edit: HWND, wparam: WPARAM) {
+        let delta = i32::from((wparam.0 >> 16) as i16);
+        let (notches, rest) = wheel_notches(WHEEL_REST.get(), delta);
+        WHEEL_REST.set(rest);
+        let mut lines = 3u32;
+        let _ = unsafe {
+            SystemParametersInfoW(
+                SPI_GETWHEELSCROLLLINES,
+                0,
+                Some((&mut lines as *mut u32).cast()),
+                Default::default(),
+            )
+        };
+        if lines == u32::MAX {
+            // Set to a screen at a time.
+            let page = if notches > 0 { SB_PAGEUP } else { SB_PAGEDOWN };
+            for _ in 0..notches.unsigned_abs() {
+                unsafe { SendMessageW(edit, EM_SCROLL, Some(WPARAM(page.0 as usize)), None) };
+            }
+        } else if notches != 0 {
+            let down = -(notches as isize) * lines as isize;
+            unsafe { SendMessageW(edit, EM_LINESCROLL, Some(WPARAM(0)), Some(LPARAM(down))) };
+        }
+    }
+
     /// Where the caret is in the edit control, in UTF-16 units.
     fn caret(edit: HWND) -> usize {
         let (mut start, mut end) = (0u32, 0u32);
@@ -930,7 +1201,8 @@ mod imp {
     }
 
     fn apply_margins(hwnd: HWND, edit: HWND) {
-        let px = ((10.0 * f64::from(window_dpi(hwnd)) / 96.0).round() as usize).clamp(4, 40);
+        // The edge of the window is beside it.
+        let px = dpi_pixels(4, window_dpi(hwnd)) as usize;
         let lparam = ((px & 0xffff) << 16) | (px & 0xffff);
         unsafe {
             SendMessageW(
@@ -1054,7 +1326,8 @@ mod imp {
         let hinst = unsafe { GetModuleHandleW(None) }
             .map(|m| HINSTANCE(m.0))
             .unwrap_or_default();
-        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME;
+        // Not seen (WM_NCCALCSIZE), but with them Windows gives it a shadow and lets it be resized.
+        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN;
         let ex_style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
         let hwnd = unsafe {
             CreateWindowExW(
@@ -1073,13 +1346,19 @@ mod imp {
             )
         }
         .ok()?;
+        // Windows 10 does not know it and leaves the corners square.
+        let _ = unsafe {
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                std::ptr::from_ref(&DWMWCP_ROUND).cast(),
+                std::mem::size_of_val(&DWMWCP_ROUND) as u32,
+            )
+        };
 
-        let mut client = RECT::default();
-        let _ = unsafe { GetClientRect(hwnd, &mut client) };
         let edit_class = wide("EDIT");
         let edit_style = WS_CHILD
             | WS_VISIBLE
-            | WS_VSCROLL
             | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(
                 (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32,
             );
@@ -1091,8 +1370,8 @@ mod imp {
                 edit_style,
                 0,
                 0,
-                (client.right - client.left).max(1),
-                (client.bottom - client.top).max(1),
+                1,
+                1,
                 Some(hwnd),
                 None,
                 Some(hinst),
@@ -1171,9 +1450,11 @@ mod imp {
                 let Some(opened) = open_window(c, &snapshot) else {
                     return;
                 };
+                let hwnd = opened.hwnd;
                 UI.with_borrow_mut(|slot| {
                     *slot = Some(opened);
                 });
+                lay_out(hwnd);
             }
             let handles = UI.with_borrow_mut(|slot| {
                 let ui = slot.as_mut()?;
@@ -1222,6 +1503,10 @@ mod imp {
     ) -> LRESULT {
         let orig = ORIG_EDIT_PROC.get();
         match msg {
+            WM_MOUSEWHEEL => {
+                scroll(hwnd, wparam);
+                return LRESULT(0);
+            }
             WM_KEYDOWN => {
                 let ctrl = unsafe { GetKeyState(i32::from(VK_CONTROL.0)) } < 0;
                 let alt = unsafe { GetKeyState(i32::from(VK_MENU.0)) } < 0;
@@ -1282,22 +1567,61 @@ mod imp {
         lparam: LPARAM,
     ) -> LRESULT {
         match msg {
+            // The whole window is ours to draw: no title bar, no frame.
+            WM_NCCALCSIZE => LRESULT(0),
+            WM_NCHITTEST => LRESULT(hit_test(hwnd, lparam) as isize),
+            WM_GETMINMAXINFO => {
+                // Without a title bar Windows would let it shrink to nothing.
+                if let Some(info) = unsafe { (lparam.0 as *mut MINMAXINFO).as_mut() } {
+                    let dpi = window_dpi(hwnd);
+                    info.ptMinTrackSize.x = dpi_pixels(MIN_W, dpi);
+                    info.ptMinTrackSize.y = dpi_pixels(MIN_H, dpi);
+                }
+                LRESULT(0)
+            }
             WM_SIZE => {
-                let edit = UI.with_borrow(|slot| slot.as_ref().map(|u| u.edit));
-                if let Some(edit) = edit {
-                    let mut rc = RECT::default();
-                    if unsafe { GetClientRect(hwnd, &mut rc) }.is_ok() {
-                        let _ = unsafe {
-                            MoveWindow(
-                                edit,
-                                0,
-                                0,
-                                (rc.right - rc.left).max(1),
-                                (rc.bottom - rc.top).max(1),
-                                true,
-                            )
-                        };
-                    }
+                lay_out(hwnd);
+                LRESULT(0)
+            }
+            WM_PAINT => {
+                let mut ps = PAINTSTRUCT::default();
+                let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
+                paint_close(hwnd, hdc);
+                let _ = unsafe { EndPaint(hwnd, &ps) };
+                LRESULT(0)
+            }
+            WM_LBUTTONDOWN if on_close(hwnd, lparam) => {
+                unsafe { SetCapture(hwnd) };
+                set_closing(hwnd, Some(true));
+                LRESULT(0)
+            }
+            WM_MOUSEMOVE => {
+                let over = on_close(hwnd, lparam);
+                set_over_close(hwnd, over);
+                if CLOSING.get().is_some() {
+                    set_closing(hwnd, Some(over));
+                }
+                LRESULT(0)
+            }
+            WM_MOUSELEAVE => {
+                set_over_close(hwnd, false);
+                LRESULT(0)
+            }
+            WM_LBUTTONUP if CLOSING.get().is_some() => {
+                set_closing(hwnd, None);
+                let _ = unsafe { ReleaseCapture() };
+                if on_close(hwnd, lparam) {
+                    let _ = set_on(false);
+                }
+                LRESULT(0)
+            }
+            WM_CAPTURECHANGED => {
+                set_closing(hwnd, None);
+                LRESULT(0)
+            }
+            WM_MOUSEWHEEL => {
+                if let Some(edit) = UI.with_borrow(|slot| slot.as_ref().map(|u| u.edit)) {
+                    scroll(edit, wparam);
                 }
                 LRESULT(0)
             }
@@ -1350,6 +1674,7 @@ mod imp {
                     if let Some((h, edit)) = handles {
                         apply_font(h, edit, size);
                         apply_margins(h, edit);
+                        lay_out(h);
                     }
                 }
                 LRESULT(0)
@@ -1543,6 +1868,7 @@ fn report_save(app: &tauri::AppHandle, saved: Result<(), String>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::win_helpers::{Part, close_pixels, close_rect, part_at, text_rect, wheel_notches};
     use super::win_helpers::{WinMemoRect, place_on_monitors, to_crlf, to_lf, win_ctrl_zoom};
     use super::*;
 
@@ -1685,5 +2011,61 @@ mod tests {
         assert_eq!(rescued.width, 360);
         assert_eq!(rescued.height, 260);
         assert!(rescued.x >= 0 && rescued.y >= 0);
+    }
+
+    #[test]
+    fn windows_memo_without_a_title_bar() {
+        // (dpi, width, height): 100% and 150%.
+        for (dpi, w, h) in [(96, 360, 260), (144, 540, 390)] {
+            let s = |n: i32| n * dpi as i32 / 96;
+            let at = |x, y| part_at(x, y, w, h, dpi);
+            let (left, top, right, bottom) = close_rect(w, dpi);
+            assert_eq!((right, top), (w - s(6), s(6)));
+            assert_eq!(at(left, top), Part::Close);
+            assert_eq!(at(right - 1, bottom - 1), Part::Close);
+            assert_eq!(at(left - 1, top), Part::Bar);
+            assert_eq!(at(right, top), Part::Edge(1, 0));
+            assert_eq!(at(w - 1, 0), Part::Edge(1, -1));
+            assert_eq!(at(0, h - 1), Part::Edge(-1, 1));
+            assert_eq!(at(w / 2, 0), Part::Edge(0, -1));
+            assert_eq!(at(w / 2, s(28) - 1), Part::Bar);
+            // The text begins where the bar ends, and reaches the edges.
+            let (x, y, tw, th) = text_rect(w, h, dpi);
+            assert_eq!(at(x, y), Part::Text);
+            assert_eq!(at(x + tw - 1, y + th - 1), Part::Text);
+            assert_eq!(at(x + tw, y), Part::Edge(1, 0));
+            assert_eq!(at(x, y + th), Part::Edge(0, 1));
+        }
+        // Too small for the text: still a size Windows takes.
+        assert_eq!(text_rect(4, 4, 96), (6, 28, 1, 1));
+    }
+
+    #[test]
+    fn the_cross_is_in_the_middle_of_its_square() {
+        const PAPER: u32 = 0xFF_FCEE;
+        const BACK: u32 = 0xF2_601F;
+        for (size, dpi) in [(20, 96), (25, 120), (30, 144), (40, 192)] {
+            let p = close_pixels(size, dpi, PAPER, BACK, 0);
+            let at = |x: i32, y: i32| p[(y * size + x) as usize];
+            for y in 0..size {
+                for x in 0..size {
+                    assert_eq!(at(x, y), at(size - 1 - x, y));
+                    assert_eq!(at(x, y), at(y, x));
+                }
+            }
+            assert_eq!(at(0, 0), PAPER);
+            assert_eq!(at(size / 2, 1), BACK);
+            // The lines meet in the middle.
+            assert_ne!(at(size / 2, size / 2), BACK);
+        }
+    }
+
+    #[test]
+    fn a_fine_wheel_adds_up_to_notches() {
+        assert_eq!(wheel_notches(0, 120), (1, 0));
+        assert_eq!(wheel_notches(0, -240), (-2, 0));
+        assert_eq!(wheel_notches(0, 50), (0, 50));
+        assert_eq!(wheel_notches(50, 80), (1, 10));
+        assert_eq!(wheel_notches(10, -50), (0, -40));
     }
 }

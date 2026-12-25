@@ -124,3 +124,43 @@ test('a shortcut leaves a failed edit of something else in the same action', asy
   assert.equal(await edits.retry(run), true);
   assert.equal(hold, true);
 });
+
+test('a title typed after emptying title and icon failed is not emptied by it', async () => {
+  const edits = createUnsavedEdits();
+  let title = 'old';
+  edits.failed('k', edits.mark(), async () => { title = ''; }, { part: ['title', 'icon'], whole: true });
+  title = 'new';
+  edits.saved('k', edits.mark(), { part: 'title', whole: true });
+  assert.equal(await edits.retry(run), true);
+  assert.equal(title, 'new');
+});
+
+test('emptying title and icon replaces a failed edit of either', async () => {
+  const edits = createUnsavedEdits();
+  let icon = null;
+  edits.failed('k', edits.mark(), async () => { icon = 'pen'; }, { part: 'long.icon', whole: true });
+  edits.saved('k', edits.mark(), { part: ['long.title', 'long.icon'], whole: true });
+  assert.equal(await edits.retry(run), true);
+  assert.equal(icon, null);
+});
+
+test('a title that failed does not come back once emptying it failed too and an icon was chosen', async () => {
+  for (const at of ['', 'long.']) {
+    const edits = createUnsavedEdits();
+    let title = 'A';
+    edits.failed('k', edits.mark(), async () => { title = 'B'; }, { part: `${at}title`, whole: true });
+    edits.failed('k', edits.mark(), async () => { title = ''; }, { part: [`${at}title`, `${at}icon`], whole: true });
+    edits.saved('k', edits.mark(), { part: `${at}icon`, whole: true });
+    assert.equal(await edits.retry(run), true);
+    assert.notEqual(title, 'B');
+  }
+});
+
+test('a title that fails after emptying did leaves the icon to be emptied', async () => {
+  const edits = createUnsavedEdits();
+  const file = { title: 'A', icon: 'pen' };
+  edits.failed('k', edits.mark(), async () => { file.title = ''; file.icon = null; }, { part: ['title', 'icon'], whole: true });
+  edits.failed('k', edits.mark(), async () => { file.title = 'C'; }, { part: 'title', whole: true });
+  assert.equal(await edits.retry(run), true);
+  assert.deepEqual(file, { title: 'C', icon: null });
+});

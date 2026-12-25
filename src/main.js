@@ -25,7 +25,7 @@ import {
 } from './js/seals.js';
 import { watchModals } from './js/modal-focus.js';
 import { startTutorial, tutorialSteps } from './js/tutorial.js';
-import { copyProfileBindings, findProfileForApp } from './js/profile-source.js';
+import { copyProfileBindings, copySources, findProfileForApp } from './js/profile-source.js';
 import { readVolume, soundPlayer } from './js/sounds.js';
 import { firmwareNotice, staysClosed } from './js/firmware-notice.js';
 import { blockBrowserKeys } from './js/browser-keys.js';
@@ -140,12 +140,12 @@ const backend = tauri ? {
       if (layout) config.declinedLayouts = [...(config.declinedLayouts ?? []), layout];
       return structuredClone(config);
     },
-    getAppSettings: async () => ({ deviceUnits: true, autostart: mockAutostart, showInDock: !!config.showInDock, isMacos: true, isJisKeyboard: (await navigator.keyboard?.getLayoutMap?.())?.get('BracketLeft') === '@', version: '1.0.0' }),
+    getAppSettings: async () => ({ deviceUnits: true, autostart: mockAutostart, showInDock: !!config.showInDock, isMacos: true, isJisKeyboard: (await navigator.keyboard?.getLayoutMap?.())?.get('BracketLeft') === '@', version: '1.1.0' }),
     setAutostart: async on => { mockAutostart = !!on; return mockAutostart; },
     setShowInDock: async on => { config.showInDock = !!on; return structuredClone(config); },
     setWipAccountName: async name => { config.wipAccountName = name; return structuredClone(config); },
     setLongPressMs: async ms => { config.longPressMs = ms; return structuredClone(config); },
-    checkUpdate: async () => ({ current: '1.0.0', latest: 'v1.0.0', hasUpdate: false, url: 'https://github.com/smememe/patty/releases' }),
+    checkUpdate: async () => ({ current: '1.1.0', latest: 'v1.1.0', hasUpdate: false, url: 'https://github.com/smememe/patty/releases' }),
     openReleaseUrl: async url => { window.open(url, '_blank', 'noopener'); },
     accessibility: async prompt => { if (prompt) mockTrusted = true; return mockTrusted; },
     ports: async () => [],
@@ -798,6 +798,7 @@ function renderStage() {
   const svg = renderLayout(layout, key => displayText(`${inst.id}/${key}`), {
     deviceTheme,
     largeIcons: true,
+    largeText: true,
     highlightSurface: deviceTheme
       ? { tap: deviceTheme.key, long: deviceTheme.key, knob: deviceTheme.body }
       : undefined,
@@ -1719,7 +1720,17 @@ function slotEditor(key, n, isKnob) {
       highlight: b.highlight,
       highlightStart: b.highlightStart,
       highlightEnd: b.highlightEnd,
+      hasIcon: !!(b.icon || b.iconImage),
       onSave: saveTapTitle,
+      onEmpty: () => saveHere(() => ({
+        ...latestBindingFor(),
+        label: undefined,
+        highlight: undefined,
+        highlightStart: undefined,
+        highlightEnd: undefined,
+        icon: undefined,
+        iconImage: undefined,
+      }), null, { part: ['title', 'icon'], whole: true, canUndo: true }),
     });
     const { button, picker } = iconPicker(b.icon, b.iconImage, (v, opts) => saveHere(() => ({
       ...latestBindingFor(),
@@ -1773,6 +1784,16 @@ function slotEditor(key, n, isKnob) {
       highlightStart: b.longHighlightStart,
       highlightEnd: b.longHighlightEnd,
       disabled: longDisabled,
+      hasIcon: !!(b.longIcon || b.longIconImage),
+      onEmpty: () => saveHere(() => ({
+        ...latestBindingFor(),
+        longLabel: undefined,
+        longHighlight: undefined,
+        longHighlightStart: undefined,
+        longHighlightEnd: undefined,
+        longIcon: undefined,
+        longIconImage: undefined,
+      }), null, { part: ['long.title', 'long.icon'], whole: true, canUndo: true }),
       onSave: (v, opts) => {
         const draftKey = `${profileId}\0${key}|long`;
         const token = {
@@ -2316,7 +2337,9 @@ function titleField({
   highlightStart,
   highlightEnd,
   disabled = false,
+  hasIcon = false,
   onSave,
+  onEmpty,
 }) {
   const field = document.createElement('div');
   field.className = 'field title-field';
@@ -2335,7 +2358,23 @@ function titleField({
   input.value = value ?? '';
   input.disabled = disabled;
 
-  wrap.append(backdrop, input);
+  // Its room is kept while there is nothing to empty, so that the text does not move.
+  const empty = iconButton(ICON_CLOSE, '表示名とアイコンを消す', async () => {
+    // What was just typed is saved first, in the field of an action too: left there, the cursor would take ⌘Z.
+    leaveTypedField();
+    flushPending({ includeComposing: true });
+    closeAll();
+    input.blur();
+    await enqueueBindingSave.flushAll();
+    await onEmpty();
+  });
+  empty.type = 'button';
+  empty.classList.add('title-empty');
+  // The field would save and may be drawn anew before the click arrives.
+  empty.addEventListener('mousedown', e => e.preventDefault());
+  const syncEmpty = () => { empty.disabled = disabled || !(input.value || hasIcon); };
+
+  wrap.append(backdrop, input, empty);
   field.append(lbl, wrap);
   lbl.addEventListener('click', () => { if (!disabled) input.focus(); });
 
@@ -2353,6 +2392,7 @@ function titleField({
   let disposed = false;
 
   const renderBackdrop = () => {
+    syncEmpty();
     const validRange = hlBg ? resolveHighlightRange(input.value, hlRange?.start, hlRange?.end, hlBg) : null;
     backdrop.replaceChildren();
     if (!validRange) {
@@ -2784,10 +2824,11 @@ function save(key, bindingOrFn, targetProfile = state.profile, clearDraftKey = n
     const before = ownBindingsAt(targetProfile, [key]);
     const after = { [key]: empty ? null : clean };
     const next = await backend.setBinding(key, after[key], targetProfile);
-    // The × of an action or of the long press can be taken back; any other edit ends what could be.
+    // The × of an action, of the long press or of a title can be taken back; any other edit ends what could be.
     const longGone = options?.part === 'long' && !!before[key] && hasLongPress(before[key]);
-    if (dropsAction(before[key], after[key]) || longGone) recordBindingUndo(targetProfile, before, after);
-    else if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) undo.clear();
+    const changed = JSON.stringify(before[key]) !== JSON.stringify(after[key]);
+    if (dropsAction(before[key], after[key]) || longGone || (changed && options?.canUndo && before[key])) recordBindingUndo(targetProfile, before, after);
+    else if (changed) undo.clear();
     state.config = next;
     // A draft made while this was being saved is newer than what was saved.
     if (clearDraftKey && state.drafts.get(clearDraftKey) === draft) state.drafts.delete(clearDraftKey);
@@ -2873,7 +2914,7 @@ function askProfileSource(appLabel, icon = null) {
   const form = $('#profile-source-form');
   const blank = form.elements.source[0];
   const list = $('#profile-source-existing');
-  const choices = profilesForDisplay().filter(p => p.id !== 'common');
+  const choices = copySources(profilesForDisplay());
   // Nothing to copy from: there is nothing to ask.
   if (!choices.length) return Promise.resolve('');
   list.replaceChildren(...choices.map((p, n) => {
@@ -4003,7 +4044,7 @@ async function setupFloat() {
           return printDisplayEntry(binding, actionText, id => (id ? icons[id] ?? null : null), { textOnly: isKnobKey(key) });
         },
       };
-      const svg = buildCheatsheetDeviceSvg({ entry, bodyColor: SCREEN_BODY_COLOR, idPrefix: 'float-', largeIcons: true });
+      const svg = buildCheatsheetDeviceSvg({ entry, bodyColor: SCREEN_BODY_COLOR, idPrefix: 'float-', largeIcons: true, largeText: true });
       const theme = resolveDeviceTheme(layout.id, device.color);
       const { widthPx, heightPx } = deviceExportPixels(layout, FLOAT_LONG_EDGE_PX, theme);
       return {
@@ -4343,6 +4384,40 @@ async function main() {
     }
   };
 
+  /** Offered only for an FM-1 whose firmware has them. */
+  const syncLeds = async () => {
+    try {
+      const mode = tauri ? await tauri.core.invoke('led_mode') : 'off';
+      $('#settings-led').hidden = !mode;
+      for (const radio of document.querySelectorAll('[name="led-mode"]')) radio.checked = radio.value === mode;
+    } catch (e) {
+      log(`LEDライトを読めませんでした: ${e}`, 'error');
+    }
+  };
+  tauri?.event.listen('led-status', syncLeds);
+
+  /** What the connected FM-1 answered; a dash without one. */
+  const syncFirmware = async () => {
+    try {
+      $('#settings-firmware').textContent = (tauri && await tauri.core.invoke('fm1_firmware')) || '—';
+    } catch (e) {
+      log(`ファームウェアのバージョンを読めませんでした: ${e}`, 'error');
+    }
+  };
+  tauri?.event.listen('lcd-status', syncFirmware);
+  // One after another: at the same time the device could end up with one and the file with another.
+  let ledSaved = Promise.resolve();
+  $('.led-modes').addEventListener('change', e => {
+    const mode = e.target.value;
+    ledSaved = ledSaved.then(async () => {
+      try {
+        await tauri?.core.invoke('set_led_mode', { mode });
+      } catch (err) {
+        toast(`LEDライトを保存できませんでした: ${err}`);
+      }
+    });
+  });
+
   const showSettingsModal = show => {
     if (show) stopRecording();
     const modal = $('#settings-modal');
@@ -4351,6 +4426,8 @@ async function main() {
       closeMenu();
       $('#settings-dev').open = !$('#logbox').hidden; // folded, but not over something that is on
       syncSettingsModal();
+      syncLeds();
+      syncFirmware();
     }
     modal.hidden = !show;
   };

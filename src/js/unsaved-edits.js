@@ -14,7 +14,8 @@ export function createUnsavedEdits() {
 
   const saved = (key, madeAt, { part, whole = false, sets } = {}) => {
     const replaces = e => whole || (sets !== undefined && sets === e.sets);
-    const covers = e => part === undefined || part === e.part || (e.part !== undefined && part === e.part.split('.')[0]);
+    const covers = e => part === undefined
+      || [part].flat().some(p => [e.part ?? []].flat().some(q => p === q || p === q.split('.')[0]));
     edits = edits.filter(e => e.key !== key || !covers(e) || e.madeAt >= madeAt || (!replaces(e) && e.failedAt >= madeAt));
   };
   const retryAll = async run => {
@@ -39,8 +40,13 @@ export function createUnsavedEdits() {
   return {
     /** Call when an edit is made; pass the result to `failed` or `saved`. */
     mark: () => ++clock,
-    /** `part` is what the edit changes: 'title', or 'long.title' for a part of 'long'. */
+    /** `part` is what the edit changes: 'title', or 'long.title' for a part of 'long'; a list for more than one. */
     failed(key, madeAt, write, { part, whole = false, sets } = {}) {
+      // One that sets all that an older one did takes its place now: written later in part by
+      // another edit, it would leave the older one to come back.
+      const parts = [part ?? []].flat();
+      const within = e => e.part !== undefined && [e.part].flat().every(q => parts.some(p => p === q || p === q.split('.')[0]));
+      if (whole) edits = edits.filter(e => e.key !== key || e.madeAt >= madeAt || !within(e));
       edits.push({ key, madeAt, failedAt: clock, write, part, whole, sets });
     },
     saved,

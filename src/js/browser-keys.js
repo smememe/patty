@@ -1,4 +1,5 @@
 import { isImeKey } from './keys.js';
+import { typesText } from './undo.js';
 
 const CODE_OF = { '=': 'Equal', '+': 'Equal', '-': 'Minus', 0: 'Digit0' };
 
@@ -13,6 +14,7 @@ function codeOf(e) {
  * an app with a fixed window, so they are swallowed here. The shortcut recorder listens in the capture
  * phase and stops the event first, so recording Ctrl+P etc. still works; editing keys (copy, paste…)
  * are not touched. Every window needs it: a reload of the WIP page would lose the picture.
+ * On macOS too, the menu of a right click offers a reload: only text fields keep theirs, for copy and paste.
  */
 export function blockBrowserKeys(isMacos) {
   const CTRL_KEYS = new Set(['KeyP', 'KeyF', 'KeyG', 'KeyR', 'KeyU', 'KeyJ', 'KeyH', 'Equal', 'Minus', 'Digit0', 'NumpadAdd', 'NumpadSubtract', 'Numpad0']);
@@ -26,6 +28,9 @@ export function blockBrowserKeys(isMacos) {
       || PLAIN_KEYS.has(code)
       || (e.altKey && (code === 'ArrowLeft' || code === 'ArrowRight'));
     if (block) e.preventDefault();
+  });
+  window.addEventListener('contextmenu', e => {
+    if (!typesText(e.target)) e.preventDefault();
   });
   // Ctrl + mouse wheel would zoom the whole window.
   window.addEventListener('wheel', e => {

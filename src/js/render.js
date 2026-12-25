@@ -557,7 +557,25 @@ function computeLineHlSpan(units, start, end) {
  *
  * `opts.segmenter`: optional `(text: string) => string[] | null` override for testing
  * (pass `null` to simulate environments without `Intl.Segmenter`).
+ * `opts.largest`: the largest text that fits, on as many lines as that takes. Words stay whole down to
+ * WHOLE_WORDS_MIN; below that one is split instead.
  */
+const WHOLE_WORDS_MIN = 9.5;
+/** Of a name on a device drawing. A large pad has room for more, but that is harder to read at a glance. */
+const LARGEST_NAME = 15;
+/** Lowers the icon and the name of a key, so that a short name does not leave all the room below it. */
+const EVEN_ROW_DROP = 5;
+const LARGEST_PAD_NAME = 17;
+
+/** Like the default, but a name can also be broken after a `_`. The same text is asked for at every size. */
+function segmenterForLargest() {
+  const known = new Map();
+  return text => {
+    if (!known.has(text)) known.set(text, defaultJaWordSegmenter(text)?.flatMap(s => s.split(/(?<=_)(?=[^_])/)) ?? null);
+    return known.get(text);
+  };
+}
+
 export function wrapTextLines(text, maxWidth, size, maxLines, minSize = 7, boxH = Infinity, opts = {}) {
   // A saved text can be thousands of characters long. What lies past one line more than can ever fit only costs time.
   const s = clipToWidth(text, minSize, maxWidth * (Math.max(1, maxLines) + 1));
@@ -567,13 +585,14 @@ export function wrapTextLines(text, maxWidth, size, maxLines, minSize = 7, boxH 
   const oneLineMin = opts.proportionalOneLineMin
     ? Math.max(minSize, 9, Math.min(size, Math.round(size * 0.75)))
     : Math.max(minSize, 9);
-  const segFn = Object.hasOwn(opts, 'segmenter') ? opts.segmenter : defaultJaWordSegmenter;
+  const largest = Boolean(opts.largest);
+  const segFn = Object.hasOwn(opts, 'segmenter') ? opts.segmenter : largest ? segmenterForLargest() : defaultJaWordSegmenter;
   const hlRange = opts.highlightRange && opts.highlightRange.end > opts.highlightRange.start
     ? opts.highlightRange
     : null;
 
   // 1) Prefer a single line at >= oneLineMin if it fits in width and height (spaces stay intact).
-  for (let z = size; z >= oneLineMin; z -= 1) {
+  for (let z = size; z >= (largest ? size : oneLineMin); z -= 1) {
     if (textWidth(s, z) <= maxWidth && z * lineHeightFactor <= boxH) {
       return { lines: [s], size: z, truncated: false, hlSpans: [hlRange] };
     }
@@ -674,7 +693,9 @@ export function wrapTextLines(text, maxWidth, size, maxLines, minSize = 7, boxH 
         }
         if (hlStr) {
           const markStart = hlRange.start === charStart + relStart && units.length > 0;
-          if (!pushPieces(units, [hlStr], z, allowSplitOversized, true, markStart, hasSpaceBefore && !spaceUsed, sepBefore)) return null;
+          const whole = !largest || textWidth(hlStr, z) <= maxWidth;
+          const pieces = whole ? [hlStr] : buildWordChunks(hlStr, segFn) ?? [hlStr];
+          if (!pushPieces(units, pieces, z, allowSplitOversized, true, markStart, hasSpaceBefore && !spaceUsed, sepBefore)) return null;
           spaceUsed = true;
         }
         if (afterStr) {
@@ -692,30 +713,35 @@ export function wrapTextLines(text, maxWidth, size, maxLines, minSize = 7, boxH 
   // 2) Manual-space-only pass first (when spaces exist), then intact word chunks, then char-split oversized chunks.
   const hasSpaces = effectiveSections.length > 1;
   const passes = hasSpaces ? ['space-only', 'word-intact', 'word-split'] : ['word-intact', 'word-split'];
-  for (const mode of passes) {
-    for (let z = size; z >= minSize; z -= 1) {
-      let units;
-      if (mode === 'space-only') {
-        if (effectiveSections.some(sec => textWidth(sec.text, z) > maxWidth)) continue;
-        // Skip space-only if a highlight range starts inside a section without a space before it
-        // (allow space-only only when highlight does not cross a section or starts cleanly).
-        if (hlRange && effectiveSections.some(sec => hlRange.start > sec.charStart && hlRange.start < sec.charEnd)) continue;
-        units = effectiveSections.map((sec, si) => ({
-          text: sec.text,
-          joinBefore: si > 0 ? sec.sepBefore : '',
-          isSpaceBreak: si > 0,
-          isHighlight: Boolean(hlRange && hlRange.start <= sec.charStart && hlRange.end >= sec.charEnd),
-          isHighlightStart: Boolean(hlRange && hlRange.start === sec.charStart && si > 0),
-        }));
-      } else {
-        units = buildUnitsForSize(z, mode === 'word-split');
-      }
-      if (!units) continue;
-      const minL = z < oneLineMin ? 1 : 2;
-      const found = findOptimalWrap(units, z, maxWidth, minL, maxLines, boxH, lineHeightFactor, totalChars);
-      if (found) {
-        return { lines: found.lines, size: z, truncated: false, hlSpans: found.hlSpans };
-      }
+  const sizes = (min, step) => Array.from({ length: Math.floor((size - min) / step) + 1 }, (_, i) => size - i * step);
+  const tries = largest
+    ? [
+        ...sizes(WHOLE_WORDS_MIN, 0.5).flatMap(z => passes.slice(0, -1).map(mode => [mode, z])),
+        ...sizes(minSize, 0.5).map(z => ['word-split', z]),
+      ]
+    : passes.flatMap(mode => sizes(minSize, 1).map(z => [mode, z]));
+  for (const [mode, z] of tries) {
+    let units;
+    if (mode === 'space-only') {
+      if (effectiveSections.some(sec => textWidth(sec.text, z) > maxWidth)) continue;
+      // Skip space-only if a highlight range starts inside a section without a space before it
+      // (allow space-only only when highlight does not cross a section or starts cleanly).
+      if (hlRange && effectiveSections.some(sec => hlRange.start > sec.charStart && hlRange.start < sec.charEnd)) continue;
+      units = effectiveSections.map((sec, si) => ({
+        text: sec.text,
+        joinBefore: si > 0 ? sec.sepBefore : '',
+        isSpaceBreak: si > 0,
+        isHighlight: Boolean(hlRange && hlRange.start <= sec.charStart && hlRange.end >= sec.charEnd),
+        isHighlightStart: Boolean(hlRange && hlRange.start === sec.charStart && si > 0),
+      }));
+    } else {
+      units = buildUnitsForSize(z, mode === 'word-split');
+    }
+    if (!units) continue;
+    const minL = largest || z < oneLineMin ? 1 : 2;
+    const found = findOptimalWrap(units, z, maxWidth, minL, maxLines, boxH, lineHeightFactor, totalChars);
+    if (found) {
+      return { lines: found.lines, size: z, truncated: false, hlSpans: found.hlSpans };
     }
   }
 
@@ -793,22 +819,42 @@ export function wrapTextLines(text, maxWidth, size, maxLines, minSize = 7, boxH 
   return { lines, size: z, truncated: false, hlSpans };
 }
 
-function appendWrappedLines(g, cx, boxTop, boxH, s, maxWidth, size, cls, minSize = 7, maxLinesCap = 4, hlRange = null, hlStyle = null, baseSize = size) {
+/** Whether every line, centred in the control `c` with corners of radius `r`, keeps off its round ends. */
+function staysInside({ lines, size }, top, { c, r }) {
+  const gap = 2;
+  return lines.every((line, i) => {
+    const middle = top + (i + 0.5) * size * 1.18 - c.y;
+    const nearest = Math.min(middle - size * 0.42, c.h - middle - size * 0.42);
+    const into = Math.max(0, r - nearest);
+    const half = c.w / 2 - r + Math.sqrt(Math.max(0, r * r - into * into));
+    return textWidth(line, size) / 2 + gap <= half;
+  });
+}
+
+function appendWrappedLines(g, cx, boxTop, boxH, s, maxWidth, size, cls, minSize = 7, maxLinesCap = 4, hlRange = null, hlStyle = null, { baseSize = size, largest = false, shape = null, atTop = false } = {}) {
   const maxLines = Math.max(1, Math.min(maxLinesCap, Math.floor(boxH / (minSize * 1.18))));
   const wrapAt = z => wrapTextLines(s, maxWidth, z, maxLines, minSize, boxH, {
     proportionalOneLineMin: true,
     highlightRange: hlRange,
+    largest,
   });
   // Grow from baseSize towards size only while the title keeps its number of lines.
   let w = wrapAt(size);
-  if (size > baseSize && w.lines.length > 1) {
+  if (!largest && size > baseSize && w.lines.length > 1) {
     const base = wrapAt(baseSize);
     for (let z = size - 1; z > baseSize && w.lines.length > base.lines.length; z--) w = wrapAt(z);
     if (w.lines.length > base.lines.length) w = base;
   }
+  const topOf = v => boxTop + (atTop ? 0 : (boxH - v.lines.length * v.size * 1.18) / 2);
+  if (shape) {
+    for (let v = w; v.size >= WHOLE_WORDS_MIN - 1; v = wrapAt(v.size - 0.5)) {
+      if (!staysInside(v, topOf(v), shape)) continue;
+      w = v;
+      break;
+    }
+  }
   const lh = w.size * 1.18;
-  const totalH = w.lines.length * lh;
-  const startY = boxTop + (boxH - totalH) / 2 + lh / 2;
+  const startY = topOf(w) + lh / 2;
   w.lines.forEach((line, i) => {
     appendHighlightedLine(
       g,
@@ -857,14 +903,15 @@ export function imageIconNode(dataUrl, cx, cy, size) {
  * @param {(key: string) => (string|{tap?: string|null, long?: string|null}|null)} assigned
  *   text (or {tap, long} when a long press is assigned)
  *   to show for a control id, or `${id}:cw` / `${id}:ccw` for knob directions; null when nothing is assigned.
- * @param {{hideUnassignedCaptions?: boolean, idPrefix?: string, wrapLongText?: boolean, monochromeImages?: boolean, largeIcons?: boolean}} [options]
+ * @param {{hideUnassignedCaptions?: boolean, idPrefix?: string, wrapLongText?: boolean, largeText?: boolean, monochromeImages?: boolean, largeIcons?: boolean}} [options]
  *   largeIcons: bigger icons for reading on screen; print keeps the smaller ones
  */
 export function renderLayout(layout, assigned, options = {}) {
   const {
     hideUnassignedCaptions = false,
     idPrefix = '',
-    wrapLongText = false,
+    largeText = false,
+    wrapLongText = largeText,
     monochromeImages = false,
     monochromeHighlight = false,
     highlightSurface = { tap: '#050505', long: '#2B2930', knob: '#1C1A20' },
@@ -1106,6 +1153,7 @@ export function renderLayout(layout, assigned, options = {}) {
       const hasValidLongVisual = Boolean((longIcon && Object.hasOwn(ICONS, longIcon)) || isImageDataUrl(longIconImage));
       const hasLong = Boolean(long || hasValidLongVisual);
       const r = (c.kind === 'pad' && deviceTheme?.padRadius != null) ? deviceTheme.padRadius : (c.r ?? 0);
+      const shape = largeText ? { c, r } : null;
 
       if (hasLong) {
         g.classList.add('assigned', 'has-long');
@@ -1145,11 +1193,11 @@ export function renderLayout(layout, assigned, options = {}) {
         g.append(el('rect', { x: c.x, y: c.y, width: c.w, height: c.h, rx: r, class: 'face-border' }));
 
         const isKey = c.kind === 'key';
-        const maxW = c.w - (isKey ? 10 : 6);
+        const maxW = c.w - (isKey ? 10 : largeText && big ? 16 : 6);
         const tapY = c.y + c.h * (isKey ? 0.30 : 0.26);
         const longY = c.y + c.h * (isKey ? 0.70 : 0.74);
         // Without an icon the title takes the room the icon would have used.
-        const textOnlySize = big ? 20 : 13;
+        const textOnlySize = largeText ? (big ? LARGEST_PAD_NAME : LARGEST_NAME) : big ? 20 : 13;
         const tapBase = big ? 16 : 11;
         const longBase = big ? 14 : 10;
 
@@ -1161,7 +1209,7 @@ export function renderLayout(layout, assigned, options = {}) {
           return !big && halfH >= 36 ? Math.max(legacy, Math.min(c.w * 0.4, 16)) : legacy;
         };
         const hm = big ? 3 : 2;
-        const nameSize = big ? 13 : 9;
+        const nameSize = big ? 13 : largeText ? 12 : 9;
         const nameH = nameSize * 1.2;
         const sidePad = isKey ? 5.5 : hm + 1;
         const halfImg = title => Math.max(6, Math.min(c.w - 2 * sidePad, halfH - 2 * hm - (title || big ? nameH + 1 : 0)));
@@ -1241,10 +1289,10 @@ export function renderLayout(layout, assigned, options = {}) {
               if (tap) {
                 const textTop = c.y + padY + iconSize + gap;
                 const textH = Math.max(8, halfH - (textTop - c.y) - 2);
-                appendWrappedLines(g, cx, textTop, textH, tap, maxW, nameSize, 'assign', 7, 4, tapHlRange, tapHlStyle);
+                appendWrappedLines(g, cx, textTop, textH, tap, maxW, nameSize, 'assign', 7, 4, tapHlRange, tapHlStyle, { baseSize: nameSize, largest: largeText, shape, atTop: largeText && isKey });
               }
             } else if (tap) {
-              appendWrappedLines(g, cx, c.y + padY, Math.max(8, halfH - padY * 2), tap, maxW, textOnlySize, 'assign', 7, 4, tapHlRange, tapHlStyle, tapBase);
+              appendWrappedLines(g, cx, c.y + padY, Math.max(8, halfH - padY * 2), tap, maxW, textOnlySize, 'assign', 7, 4, tapHlRange, tapHlStyle, { baseSize: tapBase, largest: largeText, shape });
             }
           } else {
             const tapIcon = makeVisual(icon, iconImage, cx, tap ? blockTop + iconSize / 2 : tapIconY, iconSize, tapNoAction);
@@ -1269,7 +1317,7 @@ export function renderLayout(layout, assigned, options = {}) {
                   isKey ? Math.min(halfImg(long), long ? 24 : 28) : halfImg(long),
                 )
               : halfIconSize(long, legacyLongSize);
-            const lNameSize = big ? 13 : 9;
+            const lNameSize = nameSize;
             const lGap = 1;
             const lBlockTop = midY + (halfH - (lIconSize + lGap + lNameSize * 1.2)) / 2;
             const lIcon = makeVisual(
@@ -1288,7 +1336,7 @@ export function renderLayout(layout, assigned, options = {}) {
               if (wrapLongText) {
                 const textTop = midY + (lImg ? hm : 3) + lIconSize + lGap;
                 const textH = Math.max(8, halfH - (textTop - midY) - 2);
-                appendWrappedLines(g, cx, textTop, textH, long, maxW, lNameSize, 'assign long', 7, 4, longHlRange, longHlStyle);
+                appendWrappedLines(g, cx, textTop, textH, long, maxW, lNameSize, 'assign long', 7, 4, longHlRange, longHlStyle, { baseSize: lNameSize, largest: largeText, shape, atTop: largeText && isKey });
               } else {
                 appendFitted(g, cx, lBlockTop + lIconSize + lGap + lNameSize * 0.6, long, maxW, lNameSize, 'assign long', 7, longHlRange, longHlStyle);
               }
@@ -1319,7 +1367,7 @@ export function renderLayout(layout, assigned, options = {}) {
           }
         } else if (long) {
           if (wrapLongText) {
-            appendWrappedLines(g, cx, midY + 3, Math.max(8, halfH - 6), long, maxW, textOnlySize, 'assign long', 7, 4, longHlRange, longHlStyle, longBase);
+            appendWrappedLines(g, cx, midY + 3, Math.max(8, halfH - 6), long, maxW, textOnlySize, 'assign long', 7, 4, longHlRange, longHlStyle, { baseSize: longBase, largest: largeText, shape });
           } else {
             appendFitted(g, cx, longY, long, maxW, textOnlySize, 'assign long', 7, longHlRange, longHlStyle);
           }
@@ -1339,8 +1387,9 @@ export function renderLayout(layout, assigned, options = {}) {
         // With a title, the title keeps the same size as without an icon (at the bottom,
         // broken into two lines when it is too long for one) and the icon takes the room
         // left above it.
-        const textSize = big ? 18 : 12;
-        const maxTW = c.w - 6;
+        const textSize = big ? (largeText ? LARGEST_PAD_NAME : 18) : 12;
+        const isKey = c.kind === 'key';
+        const maxTW = c.w - (largeText && !isKey ? (big ? 16 : 4) : 6);
         const pad = c.h * 0.1;
         const chars = tap ? [...tap] : [];
         const twoLines = Boolean(tap) && fit(tap, maxTW, textSize).text !== tap && chars.length >= 2;
@@ -1357,33 +1406,38 @@ export function renderLayout(layout, assigned, options = {}) {
           : big || (twoLines && c.h < 70)
             ? legacyIconSize
             : Math.max(legacyIconSize, Math.min(c.w * 0.45, iconRoom, 20));
+        // A low button has no room for more than the one line.
+        const wrapTitle = wrapLongText && !(largeText && !twoLines && c.h < 40);
         const img = isImageDataUrl(iconImage);
         const imgM = big ? 9 : 3;
         const imgSide = big ? 9 : 5.5;
         let wrapH = 0;
         const block = img || big;
-        if (block && tap && wrapLongText) {
+        if (block && tap && wrapTitle) {
           const estMaxLines = big ? 3 : 2;
           const estBoxH = big && !img ? Math.max(c.h * 0.5, c.h - legacyIconSize - gap - 8) : c.h * 0.5;
           const wl = wrapTextLines(tap, maxTW, textSize, estMaxLines, 7, estBoxH, {
             proportionalOneLineMin: true,
             highlightRange: tapHlRange,
+            largest: largeText,
           });
           wrapH = wl.lines.length * wl.size * 1.18;
           if (big) wrapH = Math.max(wrapH, textSize * 1.2);
         }
         // Pads never exceed the image size above a one-line title (~56px on 97px pads).
         const padCap = big ? c.h - 2 * imgM - textSize * 1.2 - 1 : Infinity;
-        const imgRoom = Math.min(padCap, tap ? c.h - 2 * imgM - (wrapLongText ? wrapH : textH) - 1 : c.h - 2 * imgM);
+        const imgRoom = Math.min(padCap, tap ? c.h - 2 * imgM - (wrapTitle ? wrapH : textH) - 1 : c.h - 2 * imgM);
         const iconSize = img
           ? Math.max(legacyIconSize, Math.min(c.w - 2 * imgSide, tap ? imgRoom : Math.min(imgRoom, c.h - 2 * imgSide)))
           : largeIcons ? largeIconSize : legacyIconSize;
         const imgGap = img ? 1 : gap;
-        const wrapTop = block ? c.y + (c.h - iconSize - imgGap - wrapH) / 2 : c.y + Math.max(4, pad);
+        // The keys of a row have their icons, and the names right below them, at the same height.
+        const evenRow = largeText && isKey && !block;
+        const wrapTop = block ? c.y + (c.h - iconSize - imgGap - wrapH) / 2 : c.y + Math.max(4, pad) + (evenRow ? EVEN_ROW_DROP : 0);
         const blockTop = c.y + (c.h - (tap ? iconSize + imgGap + textH : iconSize)) / 2;
         const iconY = blockTop + iconSize / 2;
         const lastY = blockTop + iconSize + imgGap + textH - lineSize * 0.6;
-        const ic = makeVisual(icon, iconImage, cx, wrapLongText && tap ? wrapTop + iconSize / 2 : iconY, iconSize, tapNoAction);
+        const ic = makeVisual(icon, iconImage, cx, wrapTitle && tap ? wrapTop + iconSize / 2 : iconY, iconSize, tapNoAction);
         const sliceRange = (range, start, end) => {
           if (!range) return null;
           const s = Math.max(range.start, start) - start;
@@ -1397,10 +1451,10 @@ export function renderLayout(layout, assigned, options = {}) {
         if (ic) {
           // Icon in the upper part, the title below it.
           g.append(ic);
-          if (wrapLongText && tap) {
+          if (wrapTitle && tap) {
             const textTop = wrapTop + iconSize + imgGap;
             const boxH = block ? wrapH + 0.5 : Math.max(10, c.h - (textTop - c.y) - 4);
-            appendWrappedLines(g, cx, textTop, boxH, tap, maxTW, textSize, 'assign', 7, 4, tapHlRange, tapHlStyle);
+            appendWrappedLines(g, cx, textTop, boxH, tap, maxTW, textSize, 'assign', 7, 4, tapHlRange, tapHlStyle, { baseSize: textSize, largest: largeText, shape, atTop: evenRow });
           } else if (twoLines) {
             const half = splitTwoLineIdx(chars, tapHlRange);
             appendFitted(g, cx, lastY - lh, chars.slice(0, half).join(''), maxTW, lineSize, 'assign', 9, sliceRange(tapHlRange, 0, half), tapHlStyle, tap);
@@ -1410,9 +1464,9 @@ export function renderLayout(layout, assigned, options = {}) {
           }
         } else if (tap) {
           // Larger than a title under an icon: it has the whole button to itself.
-          const size = big ? 24 : 15, maxW = c.w - 6;
+          const size = big ? (largeText ? LARGEST_PAD_NAME : 24) : LARGEST_NAME, maxW = maxTW;
           if (wrapLongText) {
-            appendWrappedLines(g, cx, c.y + 4, Math.max(10, c.h - 8), tap, maxW, size, 'assign', 7, 4, tapHlRange, tapHlStyle, big ? 18 : 12);
+            appendWrappedLines(g, cx, c.y + 4, Math.max(10, c.h - 8), tap, maxW, size, 'assign', 7, 4, tapHlRange, tapHlStyle, { baseSize: big ? 18 : 12, largest: largeText, shape });
           } else {
             const one = fit(tap, maxW, size);
             const chars = [...tap];

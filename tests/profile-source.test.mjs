@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyProfileBindings, findProfileForApp } from '../src/js/profile-source.js';
+import { copyProfileBindings, copySources, findProfileForApp } from '../src/js/profile-source.js';
 
 const key = { type: 'key', key: 'KeyP', mods: ['cmd'], hold: false };
 const menu = { type: 'menu', path: ['ファイル', '保存'] };
@@ -17,6 +17,17 @@ test('matches the target app, using the profile name only for profiles without a
   assert.equal(findProfileForApp(profiles, 'Notes.App'), undefined);
   assert.equal(findProfileForApp(profiles, '標準'), undefined);
   assert.equal(findProfileForApp(profiles, '/'), undefined);
+});
+
+test('offers the common profile as a source only once it has something', () => {
+  const app = { id: 'app:finder', name: 'Finder', bindings: {} };
+  const common = bindings => ({ id: 'common', name: '標準', bindings });
+  const filled = common({ 'fm1/btn.HOME': { press: key } });
+  assert.deepEqual(copySources([app, filled]), [app, filled]);
+  assert.deepEqual(copySources([filled]), [filled]);
+  assert.deepEqual(copySources([common({})]), []);
+  assert.deepEqual(copySources([common({ 'fm1/btn.HOME': {} })]), []);
+  assert.deepEqual(copySources([app, { id: 'common', name: '標準' }]), [app]);
 });
 
 test('a blank profile starts without bindings', () => {

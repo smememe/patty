@@ -9,6 +9,11 @@ export function findProfileForApp(profiles, appName) {
   return profiles.find(p => p.id !== 'common' && normalizeAppId(p.app ?? p.name) === target);
 }
 
+/** What a new profile can be copied from, in the order given. An empty 標準 is left out: a copy of it is a blank one. */
+export function copySources(profiles) {
+  return profiles.filter(p => p.id !== 'common' || Object.values(p.bindings ?? {}).some(b => !isBindingEmpty(b)));
+}
+
 function withoutMenu(action) {
   if (action.type === 'menu') return null;
   if (action.type !== 'sequence') return action;

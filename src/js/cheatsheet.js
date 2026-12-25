@@ -453,6 +453,7 @@ export function buildCheatsheetDeviceSvg({
   bodyColor = null,
   idPrefix = 'device-0-',
   largeIcons = false,
+  largeText = false,
 }) {
   const screenTheme = cheatsheetTheme(bodyColor, entry);
   const bounds = deviceBodyBounds(entry.layout, 2, screenTheme);
@@ -480,6 +481,7 @@ export function buildCheatsheetDeviceSvg({
         highlightSurface: { tap: screenTheme.key, long: screenTheme.key, knob: screenTheme.body },
         idPrefix,
         largeIcons,
+        largeText,
       }
     : {
         hideUnassignedCaptions: true,
@@ -488,6 +490,7 @@ export function buildCheatsheetDeviceSvg({
         highlightSurface: { tap: '#FFFFFF', long: '#EFEFEF', knob: MONO_PALETTE.bodyFill },
         idPrefix,
         largeIcons,
+        largeText,
       });
   deviceSvg.setAttribute('x', String(bounds.x));
   deviceSvg.setAttribute('y', String(bounds.y));

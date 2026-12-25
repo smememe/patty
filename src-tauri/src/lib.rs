@@ -403,6 +403,21 @@ async fn lcd_preview(
     .map(tauri::ipc::Response::new)
 }
 
+#[tauri::command]
+fn fm1_firmware() -> Option<String> {
+    lcd::connected_firmware()
+}
+
+#[tauri::command]
+fn led_mode() -> Option<lcd::led::Mode> {
+    lcd::led_mode()
+}
+
+#[tauri::command(async)]
+fn set_led_mode(mode: lcd::led::Mode) -> Result<(), String> {
+    lcd::set_led_mode(mode)
+}
+
 /// The latest device picture for the main window.
 #[tauri::command]
 async fn lcd_board() -> Result<lcd::Board, String> {
@@ -1316,10 +1331,15 @@ fn import_config_from_path(
     }
     let (dir, config) = settings_now(shared)?;
     let keep_current = !shared.load_failed();
-    let current = ExportedConfig::capture_or_default(&dir, config, Some(preferences))?;
-    let restored = next.restore(&dir, &current, keep_current, |config| {
-        shared.replace_config(config).map(|_| ())
-    })?;
+    // A device that answers during this has its answer saved. After it Patty starts again.
+    lcd::hold_saves();
+    let restored = ExportedConfig::capture_or_default(&dir, config, Some(preferences))
+        .and_then(|current| {
+            next.restore(&dir, &current, keep_current, |config| {
+                shared.replace_config(config).map(|_| ())
+            })
+        })
+        .inspect_err(|_| lcd::resume_saves())?;
     memo::forget_edits();
     float_cache::clear(&dir.join("float-cache"));
     Ok(restored)
@@ -3438,6 +3458,9 @@ pub fn run() {
                 lcd_view,
                 set_lcd_settings,
                 lcd_board,
+                fm1_firmware,
+                led_mode,
+                set_led_mode,
                 open_firmware_page,
                 lcd_preview,
                 lcd_preview_images,

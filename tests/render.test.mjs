@@ -991,3 +991,72 @@ test('a very long text is wrapped quickly and cut with an ellipsis', () => {
   assert.equal(out.truncated, true);
   assert.ok(out.lines.length <= 4 && out.lines.at(-1).endsWith('…'));
 });
+
+describe('largeText: names on the device drawing', () => {
+  let prevDocument;
+  before(() => { prevDocument = globalThis.document; globalThis.document = fakeDocument; });
+  after(() => { globalThis.document = prevDocument; });
+
+  const texts = (control, entry, options) => {
+    const g = findControl(renderLayout(makeLayout([control]), () => entry, { largeIcons: true, ...options }), control.id);
+    return g.children.filter(c => c.tag === 'text' && hasClass(c, 'assign'))
+      .map(c => ({ text: c.textContent, size: Number(c.getAttribute('font-size')), long: hasClass(c, 'long') }));
+  };
+  const key = { id: 'k', kind: 'key', x: 0, y: 0, w: 50, h: 102, r: 25, label: '1' };
+  const low = { id: 'b', kind: 'button', x: 0, y: 0, w: 64, h: 30, label: 'B' };
+
+  test('both halves of a split key take more lines to be larger', () => {
+    const entry = { tap: '⬆線1px', long: '⬇線1px' };
+    const before = texts(key, entry, {});
+    const after = texts(key, entry, { largeText: true });
+    assert.deepEqual(after.map(t => t.text), ['⬆線', '1px', '⬇線', '1px']);
+    assert.ok(Math.min(...after.map(t => t.size)) > Math.max(...before.map(t => t.size)));
+    assert.deepEqual(after.map(t => t.long), [false, false, true, true]);
+  });
+
+  test('a name is broken after a _ and never cut inside a word that fits', () => {
+    const lines = texts(key, { tap: 'レイヤカラー_リセット', icon: 'layers' }, { largeText: true });
+    assert.deepEqual(lines.map(t => t.text), ['レイヤ', 'カラー_', 'リセット']);
+  });
+
+  test('a low button with an icon keeps its one line as large as before', () => {
+    const entry = { tap: '太く', icon: 'pencil' };
+    assert.deepEqual(texts(low, entry, { largeText: true }), texts(low, entry, {}));
+  });
+
+  test('the icons of the keys, and the names below them, start at the same height', () => {
+    const starts = ['Enter', 'グレー⇔トーン', 'レイヤカラー_リセット'].map(tap => {
+      const g = findControl(renderLayout(makeLayout([key]), () => ({ tap, icon: 'layers' }), { largeIcons: true, largeText: true }), 'k');
+      const icon = findIcon(g), first = findAssignTexts(g)[0];
+      const below = num(first, 'y') - Number(first.getAttribute('font-size')) * 0.59 - num(icon, 'y') - num(icon, 'height');
+      return { icon: num(icon, 'y'), below };
+    });
+    for (const s of starts) {
+      assertClose(s.icon, starts[0].icon);
+      assertClose(s.below, 2, 0.01);
+    }
+  });
+
+  test('a name near the round end of a key keeps off it', () => {
+    const g = findControl(renderLayout(makeLayout([key]), () => ({ tap: 'トーン領域表示', icon: 'grip', long: 'トーンずらす', longIcon: 'grip' }), { largeIcons: true, largeText: true }), 'k');
+    for (const line of findAssignTexts(g)) {
+      const size = Number(line.getAttribute('font-size'));
+      const nearest = Math.min(num(line, 'y'), key.h - num(line, 'y')) - size * 0.42;
+      const into = Math.max(0, key.r - nearest);
+      assert.ok(textWidth(line.textContent, size) / 2 < Math.sqrt(key.r ** 2 - into ** 2), line.textContent);
+    }
+  });
+
+  test('on a large pad a name has a largest size', () => {
+    const pad = { id: 'p', kind: 'pad', x: 0, y: 0, w: 97, h: 97, label: 'Pad 1' };
+    for (const entry of [{ tap: '⮕線1px' }, { tap: '太く', icon: 'pencil' }, { tap: '上', long: '下' }]) {
+      for (const line of texts(pad, entry, { largeText: true })) assert.equal(line.size, 17, line.text);
+    }
+  });
+
+  test('a very long name stays inside, on four lines at most', () => {
+    const lines = texts(key, { tap: 'とても長い名前'.repeat(40) }, { largeText: true });
+    assert.ok(lines.length <= 4 && lines.at(-1).text.endsWith('…'));
+    for (const line of lines) assert.ok(textWidth(line.text, line.size) <= key.w - 6);
+  });
+});

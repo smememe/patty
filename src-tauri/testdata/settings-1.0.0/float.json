@@ -1,0 +1,16 @@
+{
+  "on": true,
+  "front": false,
+  "buttons": true,
+  "opacity": 64,
+  "devices": [
+    "fm1"
+  ],
+  "places": {
+    "fm1": {
+      "x": -10.0,
+      "top": 40.0,
+      "width": 360.0
+    }
+  }
+}

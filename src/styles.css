@@ -359,12 +359,16 @@ body.list-open .icon-btn.list-toggle { margin: 0 6px; }
 .title-row .icon-pick-btn:focus-visible { position: relative; z-index: 2; }
 .title-row .title-input-wrap, .title-row .title-input-wrap > input { border-radius: 0 6px 6px 0; }
 .title-input-wrap { position: relative; border-radius: 6px; background: var(--md-surface-container-lowest); }
-.field .title-input-wrap > input { position: relative; z-index: 1; width: 100%; padding: 0 8px; background: transparent; color: var(--md-on-surface); -webkit-text-fill-color: var(--md-on-surface); }
+.field .title-input-wrap > input { position: relative; z-index: 1; width: 100%; padding: 0 28px 0 8px; background: transparent; color: var(--md-on-surface); -webkit-text-fill-color: var(--md-on-surface); }
 .field .title-input-wrap.has-hl:not(.is-composing) > input { color: transparent; -webkit-text-fill-color: transparent; caret-color: var(--md-on-surface); }
 .field .title-input-wrap.has-hl:not(.is-composing) > input::selection { background: rgba(154, 198, 255, .36); color: transparent; -webkit-text-fill-color: transparent; }
-.title-hl-backdrop { position: absolute; inset: 0; z-index: 0; display: flex; align-items: center; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; font: inherit; color: var(--md-on-surface); white-space: pre; overflow: hidden; pointer-events: none; }
+.title-hl-backdrop { position: absolute; inset: 0; z-index: 0; display: flex; align-items: center; padding: 0 28px 0 8px; border: 1px solid transparent; border-radius: 6px; font: inherit; color: var(--md-on-surface); white-space: pre; overflow: hidden; pointer-events: none; }
 .title-input-wrap.is-composing .title-hl-backdrop { color: transparent; }
 .title-input-wrap.is-composing .title-hl-mark { color: transparent !important; opacity: .35; }
+.title-input-wrap > .title-empty { position: absolute; z-index: 2; top: 50%; right: 5px; width: 18px; height: 18px; margin-top: -9px; padding: 0; border: 1px solid currentColor; border-radius: 50%; opacity: .45; }
+.title-input-wrap > .title-empty svg { flex: none; width: 10px; height: 10px; }
+.title-input-wrap > .title-empty:not(:disabled):hover { opacity: 1; background: var(--fill-soft); }
+.title-input-wrap > .title-empty:disabled { visibility: hidden; }
 .title-hl-mark { border-radius: 3px; padding: 1px 0; margin: 0; }
 .title-input-wrap:not(.is-editing) .title-hl-mark { padding: 1px 4px; margin: 0 3px; }
 .title-input-wrap:not(.is-editing) .title-hl-mark.at-start { margin-left: 0; }
@@ -438,7 +442,7 @@ body.list-open .icon-btn.list-toggle { margin: 0 6px; }
 /* Inspector (right): the selected control, like the Stream Deck property inspector */
 .inspector { display: grid; grid-template-rows: 1fr auto; padding: 0; overflow: hidden; }
 .insp { overflow: auto; min-height: 0; padding: 0 4px 8px; }
-.insp-head { display: flex; align-items: center; gap: 0; margin: 0 -4px 8px; padding: 10px 14px; background: var(--fill-quiet); border-bottom: 1px solid var(--md-outline-variant); font-size: 18px; line-height: 24px; color: var(--md-on-surface); user-select: none; }
+.insp-head { display: flex; align-items: center; gap: 0; margin: 0 -4px 4px; padding: 10px 14px; background: var(--fill-quiet); border-bottom: 1px solid var(--md-outline-variant); font-size: 18px; line-height: 24px; color: var(--md-on-surface); user-select: none; }
 .insp-shape { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; height: 26.67px; margin: -2px 0; color: var(--g, var(--md-primary)); }
 .insp-head { --g: var(--accent); }
 /* As in the list, the shape is a little taller than the name and close to it. A key and a knob are narrower in their box. */
@@ -460,7 +464,7 @@ body.list-open .icon-btn.list-toggle { margin: 0 6px; }
 .stage > .board { grid-area: board; }
 
 /* Assignment editor (right pane) */
-.slot { margin: 0 0 12px; padding: 10px 8px; border-radius: 12px; background: var(--md-surface); }
+.slot { margin: 0 0 12px; padding: 10px; border-radius: 12px; background: var(--md-surface); }
 /* A knob's two directions share one card, split by the same line as above the long press. */
 .slot:has(+ .slot) { margin-bottom: 0; padding-bottom: 16px; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .slot + .slot { border-top: 2px solid var(--md-outline-variant); padding-top: 12px; border-top-left-radius: 0; border-top-right-radius: 0; }
@@ -489,7 +493,7 @@ body.list-open .icon-btn.list-toggle { margin: 0 6px; }
 .icon-small svg { fill: currentColor; }
 .icon-small:hover { background: var(--fill-quiet); color: var(--md-on-surface); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chips.mod-chips { gap: 3px; flex-wrap: nowrap; }
+.chips.mod-chips { gap: 2px; flex-wrap: nowrap; }
 .chip-filter { height: 32px; padding: 0 10px; border: 1px solid var(--md-outline); border-radius: 8px; background: transparent; color: var(--md-on-surface-variant); font-size: 12px; }
 .chip-filter.mod-chip { display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 2px; height: 26px; padding: 0 3px; border-radius: 6px; font-size: 11.5px; line-height: 1; letter-spacing: 0; white-space: nowrap; }
 /* The marks carry their own space on the left, so the text side gets more. */
@@ -505,7 +509,7 @@ body.list-open .icon-btn.list-toggle { margin: 0 6px; }
 .chip-filter.mod-chip:not(.on) { background: var(--fill-quiet); }
 .chip-filter.mod-chip:not(.on):hover { background: var(--fill-soft); }
 .chip-filter.on, .chip-radio:checked + .chip-filter { border-color: transparent; background: var(--fill); color: var(--on-fill); }
-.field .chip-radio { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; opacity: 0; }
+.field .chip-radio, .led-modes .chip-radio { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; opacity: 0; }
 /* The same for every choice, wherever it stands. */
 button.chip-filter:not(.on, :disabled):hover, .chip-radio:not(:checked, :disabled) + .chip-filter:hover { background: var(--fill-soft); }
 .chip-radio + .chip-filter { display: inline-flex; align-items: center; cursor: pointer; }
@@ -637,30 +641,49 @@ body:has(> .tutorial:not([hidden])) .titlebar { background: #F9C49B; color: #5A2
 /* The choice that is not the main one: paler, without a line. */
 .modal-actions .btn-tonal { border-color: transparent; }
 .settings-modal .modal-body { padding: 12px 20px 16px; }
-.settings-modal .modal-actions { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--md-outline-variant); }
+.settings-modal .modal-actions { margin-top: 14px; }
+.settings-modal #settings-done { height: 32px; min-height: 32px; padding: 0 14px; font-size: 13px; }
+/* As far from the version as across a line. */
+.settings-backup { margin-bottom: 14px; }
 .settings-section { padding: 10px 0; border-top: 1px solid var(--md-outline-variant); display: grid; gap: 6px; }
 .settings-section:first-of-type { border-top: 0; padding-top: 0; }
 .settings-section:last-of-type { padding-bottom: 0; }
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.settings-row .text-input.settings-text { width: 173px; height: 24px; min-height: 24px; padding: 0 7px; font-size: 12px; }
+.settings-row .text-input.settings-text { width: 173px; height: 22px; min-height: 22px; padding: 0 7px; border-radius: 5px; font-size: 12px; }
 .settings-label { font-size: 14px; font-weight: 600; color: var(--md-on-surface); }
+.settings-buttons { gap: 10px; font-size: 14px; color: var(--md-on-surface); }
+/* As far in as what is under 開発. */
+.settings-buttons > :not(.settings-heading) { margin-left: 12px; }
+/* As wide as its text. No frame, or it would look like a button. */
+.settings-heading { width: max-content; margin: 0; padding: 0 10px; border-radius: 6px; background: var(--fill-quiet); font-size: 13px; line-height: 24px; font-weight: 600; }
 .settings-num-group { display: flex; align-items: center; gap: 6px; }
-.settings-stepper { display: grid; grid-template: 12px 12px / 48px 16px; }
-.settings-stepper .text-input.settings-num { grid-row: 1 / 3; width: 48px; height: 24px; min-height: 24px; padding: 0 7px; border-radius: 6px 0 0 6px; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; appearance: textfield; }
+.settings-stepper { display: grid; grid-template: 11px 11px / 48px 16px; }
+.settings-stepper .text-input.settings-num { grid-row: 1 / 3; width: 48px; height: 22px; min-height: 22px; padding: 0 7px; border-radius: 5px 0 0 5px; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; appearance: textfield; }
 .settings-num::-webkit-inner-spin-button { appearance: none; margin: 0; }
 .settings-stepper button { display: grid; place-items: center; padding: 0; border: 1px solid var(--md-outline); border-left: 0; background: var(--md-surface-container-lowest); color: var(--md-on-surface-variant); cursor: pointer; }
 .settings-stepper button:hover { background: var(--fill-quiet); }
-#long-press-up { border-bottom: 0; border-radius: 0 6px 0 0; }
-#long-press-down { border-radius: 0 0 6px 0; }
+#long-press-up { border-bottom: 0; border-radius: 0 5px 0 0; }
+#long-press-down { border-radius: 0 0 5px 0; }
+.led-modes { display: flex; flex: none; border: 1px solid var(--md-outline); border-radius: 5px; overflow: hidden; }
+.led-modes label { position: relative; }
+.led-modes .chip-radio:focus-visible + .chip-filter { outline-offset: -2px; }
+.led-modes label + label { border-left: 1px solid var(--md-outline); }
+.led-modes .chip-filter { display: flex; align-items: center; gap: 5px; height: 20px; padding: 0 9px; border: 0; border-radius: 0; font-size: 11px; }
+.lamp { box-sizing: border-box; width: 9px; height: 9px; border: 1px solid #57514E; border-radius: 50%; background: #2B2826; }
+.lamp.is-weak, .lamp.is-always { background: #A8A29E; }
+.lamp.is-bright { background: #fff; }
 .settings-check { font-size: 14px; color: var(--md-on-surface); }
-.settings-dev > summary { display: flex; align-items: center; gap: 0; width: max-content; margin-left: -4px; padding-right: 6px; border-radius: 6px; font-size: 12px; font-weight: 400; color: var(--md-on-surface-variant); cursor: pointer; list-style: none; user-select: none; }
+/* The arrow starts under the words of the version, past its icon; what is inside, under the word 開発. */
+.settings-dev > summary { display: flex; align-items: center; gap: 0; width: max-content; margin-left: 22px; padding-right: 6px; border-radius: 6px; font-size: 12px; font-weight: 400; color: var(--md-on-surface-variant); cursor: pointer; list-style: none; user-select: none; }
 .settings-dev > summary:hover { background: var(--fill-quiet); }
 .settings-dev > summary::-webkit-details-marker { display: none; }
 .settings-dev > summary:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 2px; }
 .settings-dev > summary .caret { fill: var(--md-on-surface-variant); transition: transform .12s; }
 .settings-dev[open] > summary .caret { transform: rotate(90deg); }
 .settings-dev > summary .caret { margin-right: -2px; }
-.settings-dev > .settings-check { margin: 6px 0 0 12px; font-size: 12px; }
+.settings-dev > .settings-check { gap: 6px; margin: 6px 0 0 36px; font-size: 12px; }
+.settings-dev > .settings-check input[type="checkbox"] { width: 14px; height: 14px; background-size: 10px 10px; }
+.settings-firmware { margin: 6px 0 0 36px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .update-icon { display: block; margin: 0 auto 14px; }
 .update-line { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; line-height: 20px; color: var(--md-on-surface); }
 .update-size { color: var(--md-on-surface-variant); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -668,7 +691,7 @@ body:has(> .tutorial:not([hidden])) .titlebar { background: #F9C49B; color: #5A2
 .update-bar[hidden] { display: none; }
 .update-bar::-webkit-progress-bar { background: var(--fill-quiet); }
 .update-bar::-webkit-progress-value { background: var(--fill-hover); }
-.settings-btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-btn-row { display: flex; flex: none; gap: 8px; }
 /* Out of the way of the choices: trying an action, and what only opens something. */
 /* Hover like the buttons: a rounded fill, the underline stays thin. The padding is given back by the margin, so nothing moves. */
 .link-btn { margin: 0 -4px; padding: 4px 6px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 12px; line-height: 1; color: var(--md-on-surface-variant); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
@@ -676,12 +699,11 @@ body:has(> .tutorial:not([hidden])) .titlebar { background: #F9C49B; color: #5A2
 /* One step darker than what it sits on: the settings are on the lightest yellow, the right column on --md-surface. */
 .link-btn:not(:disabled):hover { color: var(--md-on-surface); background: var(--fill-quiet); }
 #inspector .link-btn:not(:disabled):hover { background: var(--fill-soft); }
-#settings-version { margin-right: auto; }
 .settings-links { display: flex; align-items: center; gap: 20px; margin-right: auto; }
 .settings-links .link-btn { font-size: 13px; }
 #settings-help { display: inline-flex; align-items: center; gap: 4px; }
 #settings-help svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.settings-version { font-size: 13px; color: var(--md-on-surface-variant); font-variant-numeric: tabular-nums; }
+.settings-version { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--md-on-surface-variant); font-variant-numeric: tabular-nums; }
 .settings-update-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--md-surface); color: var(--md-on-surface-variant); font-size: 12px; line-height: 18px; }
 .settings-update-status.has-update { background: var(--fill-quiet); color: var(--md-on-surface); }
 .settings-update-status.error { color: var(--md-error); }
