@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { addPicture, choose, DEFAULTS, readSettings, removePicture, rgb565, screen, wantsSong } from '../src/js/lcd-state.js';
+import { knob } from '../src/js/lcd-draw.js';
 
 const at = (d, h, m, s = 0) => new Date(2026, 11, d, h, m, s).getTime();
 const with_ = change => ({ ...DEFAULTS, ...change });
@@ -90,4 +91,20 @@ test('the same thing is shown in one place only (12-21)', () => {
   const song = choose({ top: 'song', main: 'clock', foot: null }, 'foot', 'song');
   assert.deepEqual([song.top, song.foot, song.main], [null, 'song', 'clock']);
   assert.deepEqual(choose({ top: 'profile', main: 'clock' }, 'main', null), { top: 'profile', main: null });
+});
+
+test('the MASTER knob is drawn only beside the name of the app', () => {
+  const knob = { at: 'left', used: 'left' };
+  const shown = (top, profile) => screen({ ...DEFAULTS, top }, 0, { profile, song: 'B' }).knob;
+  assert.deepEqual(shown('profile', { name: 'A', knob }), knob);
+  for (const top of [null, 'date', 'song']) assert.equal(shown(top, { name: 'A', knob }), null);
+  assert.equal(shown('profile', { name: 'A', knob: null }), null);
+});
+
+test('the arc of the preset in use is white, the middle one too', () => {
+  for (const used of ['left', 'top', 'right']) {
+    const arcs = [], ctx = new Proxy({}, { get: (t, k) => t[k] ?? (k === 'stroke' ? () => arcs.push(t.strokeStyle) : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+    knob(ctx, { at: used, used });
+    assert.deepEqual(arcs.slice(0, 3).map(c => c !== '#5A5F6B'), ['left', 'top', 'right'].map(side => side === used));
+  }
 });

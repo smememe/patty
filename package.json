@@ -1,12 +1,12 @@
 {
   "name": "patty",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
-    "test": "node --test tests/devices.test.mjs tests/keys.test.mjs tests/icon-search.test.mjs tests/text-template.test.mjs tests/render.test.mjs tests/device-themes.test.mjs tests/menu-action.test.mjs tests/cheatsheet.test.mjs tests/seals.test.mjs tests/float.test.mjs tests/wip.test.mjs tests/wip-parts.test.mjs tests/cutline.test.mjs tests/resample.test.mjs tests/wip-limits.test.mjs tests/image-limits.test.mjs tests/undo.test.mjs tests/wip-page.test.mjs tests/wip-history.test.mjs tests/browser-keys.test.mjs tests/modal-focus.test.mjs tests/tutorial.test.mjs tests/psd.test.mjs tests/update-check.test.mjs tests/update-window.test.mjs tests/layouts.test.mjs tests/unsaved-edits.test.mjs tests/save-queue.test.mjs tests/lcd-state.test.mjs tests/profile-source.test.mjs tests/feedback-page.test.mjs tests/firmware-notice.test.mjs && cd src-tauri && cargo test",
+    "test": "node --test tests/devices.test.mjs tests/keys.test.mjs tests/icon-search.test.mjs tests/text-template.test.mjs tests/render.test.mjs tests/device-themes.test.mjs tests/menu-action.test.mjs tests/cheatsheet.test.mjs tests/seals.test.mjs tests/float.test.mjs tests/wip.test.mjs tests/wip-parts.test.mjs tests/cutline.test.mjs tests/resample.test.mjs tests/wip-limits.test.mjs tests/image-limits.test.mjs tests/undo.test.mjs tests/wip-page.test.mjs tests/wip-history.test.mjs tests/browser-keys.test.mjs tests/modal-focus.test.mjs tests/tutorial.test.mjs tests/psd.test.mjs tests/update-check.test.mjs tests/update-window.test.mjs tests/layouts.test.mjs tests/unsaved-edits.test.mjs tests/save-queue.test.mjs tests/lcd-state.test.mjs tests/profile-source.test.mjs tests/feedback-page.test.mjs tests/firmware-notice.test.mjs tests/preset.test.mjs && cd src-tauri && cargo test",
     "layouts": "node tools/make_layouts.mjs",
     "build:mac": "bash src-tauri/scripts/build-mac.sh",
     "build:dmg": "bash src-tauri/scripts/make-dmg.sh",

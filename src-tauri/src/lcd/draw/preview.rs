@@ -116,6 +116,7 @@ pub fn picture(
             images.cover.clone(),
         )
     };
+    let knob = profile.and_then(|p| serde_json::from_value(p["knob"].clone()).ok());
     let profile = profile.and_then(|p| {
         Some(Label {
             name: p["name"].as_str()?.to_string(),
@@ -132,15 +133,16 @@ pub fn picture(
             ..Label::default()
         })
     });
+    let settings = Settings::from_json(settings);
     let state = screen(
-        &Settings::from_json(settings),
+        &settings,
         moment,
         profile,
         picture.as_deref(),
         cover.as_deref(),
         song,
     );
-    Ok(draw(&state).rgba())
+    Ok(draw(&state.with_knob(&settings, knob)).rgba())
 }
 
 #[cfg(test)]

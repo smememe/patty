@@ -189,10 +189,10 @@ export function sanitizeFilePart(raw, fallback = 'untitled') {
  * Guarantees all emitted filenames are unique case-insensitively.
  */
 export function buildExportFilenames(profileName, entries, { suffix = '' } = {}) {
-  const prof = sanitizeFilePart(profileName, 'profile');
   const layoutCounts = new Map();
   const baseCounts = new Map();
   const bases = entries.map(entry => {
+    const prof = sanitizeFilePart(entry.title ?? profileName, 'profile');
     const devName = sanitizeFilePart(entry.device.name || entry.layout.name, 'device');
     const base = `${prof}_${devName}${suffix}`;
     layoutCounts.set(entry.device.layout, (layoutCounts.get(entry.device.layout) ?? 0) + 1);
@@ -426,6 +426,7 @@ export function buildCheatsheetPageSvg({
         monochromeHighlight: false,
         highlightSurface: { tap: screenTheme.key, long: screenTheme.key, knob: screenTheme.body },
         idPrefix,
+        knob: entry.knob,
       }
     : {
         hideUnassignedCaptions: true,
@@ -433,6 +434,7 @@ export function buildCheatsheetPageSvg({
         monochromeHighlight: true,
         highlightSurface: { tap: '#FFFFFF', long: '#EFEFEF', knob: MONO_PALETTE.bodyFill },
         idPrefix,
+        knob: entry.knob,
       });
   deviceSvg.setAttribute('x', String(margin));
   deviceSvg.setAttribute('y', String(boardTop));
@@ -442,6 +444,28 @@ export function buildCheatsheetPageSvg({
   root.append(deviceSvg);
 
   return root;
+}
+
+/** The buttons 1, 2 and 3 of the action sets (A-07), small, in the free strip above the controls. `floatHits` finds them by `data-set`. */
+function appendSets(root, layout, sets, theme) {
+  const body = layout.shapes.find(s => s.style === 'body'), W = 22, H = 15, R = 4, last = sets.length - 1;
+  // Where they are drawn: a theme can make the pads larger.
+  const faces = [...root.querySelectorAll('[data-control] .face')].map(f => {
+    const n = name => Number(f.getAttribute(name));
+    return f.tagName === 'circle' ? { x: n('cx') - n('r'), y: n('cy') - n('r') } : { x: n('x'), y: n('y') };
+  });
+  // A little inside the edge of the pad, whose corner is round.
+  const x = Math.min(...faces.map(f => f.x)) + 4, y = (body.y + (theme.bodyBevelWidth ?? 0) + Math.min(...faces.map(f => f.y)) - H) / 2;
+  root.append(svgEl('rect', { x, y, width: W * sets.length, height: H, rx: R, fill: theme.ink, 'fill-opacity': 0.14 }));
+  sets.forEach(({ side, number, used }, i) => {
+    // Like the tabs in the window, only the ends of the row are round.
+    const l = i === 0 ? R : 0, r = i === last ? R : 0;
+    if (used) root.append(svgEl('path', { d: `M${x + W * i + l} ${y}h${W - l - r}a${r} ${r} 0 0 1 ${r} ${r}v${H - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${l + r - W}a${l} ${l} 0 0 1 ${-l} ${-l}v${2 * l - H}a${l} ${l} 0 0 1 ${l} ${-l}z`, fill: theme.ink, 'fill-opacity': 0.8 }));
+    root.append(svgEl('rect', { 'data-set': side, x: x + W * i, y, width: W, height: H, fill: theme.ink, 'fill-opacity': 0 }));
+    const t = svgEl('text', { x: x + W * (i + 0.5), y: y + H / 2, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 11, 'font-weight': 700, fill: used ? theme.body : theme.ink });
+    t.textContent = number;
+    root.append(t);
+  });
 }
 
 /**
@@ -480,6 +504,7 @@ export function buildCheatsheetDeviceSvg({
         monochromeHighlight: false,
         highlightSurface: { tap: screenTheme.key, long: screenTheme.key, knob: screenTheme.body },
         idPrefix,
+        knob: entry.knob,
         largeIcons,
         largeText,
       }
@@ -489,6 +514,7 @@ export function buildCheatsheetDeviceSvg({
         monochromeHighlight: true,
         highlightSurface: { tap: '#FFFFFF', long: '#EFEFEF', knob: MONO_PALETTE.bodyFill },
         idPrefix,
+        knob: entry.knob,
         largeIcons,
         largeText,
       });
@@ -498,6 +524,7 @@ export function buildCheatsheetDeviceSvg({
   deviceSvg.setAttribute('height', String(bounds.height));
   deviceSvg.setAttribute('viewBox', `${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`);
   root.append(deviceSvg);
+  if (entry.sets && screenTheme) appendSets(root, entry.layout, entry.sets, screenTheme);
 
   return root;
 }
@@ -521,7 +548,7 @@ export function buildCheatsheetPages({
     page.dataset.deviceId = entry.device.id;
     const validColor = resolveCheatsheetBodyColor(bodyColors[entry.device.id] ?? null, entry);
     const svg = buildCheatsheetPageSvg({
-      profileName,
+      profileName: entry.title ?? profileName,
       entry,
       sizeId,
       orientation: resolvedOrient,

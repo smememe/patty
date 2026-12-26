@@ -15,6 +15,9 @@ pub struct Image {
     pub png: Vec<u8>,
     pub hits: Vec<Hit>,
     pub edge: Option<Edge>,
+    /// The device in the preset whose actions are in it: `@left:fm1`. `None` in a picture of an earlier version.
+    #[serde(default)]
+    pub drawn_as: Option<String>,
 }
 /// FNV-1a over the device and the profile: the same name in every version of Rust and of the app.
 fn path(dir: &Path, key: &Key) -> PathBuf {
@@ -79,10 +82,13 @@ pub fn save(dir: &Path, key: &Key, image: &Image) {
         report(&file, e);
     }
 }
+/// `profiles`: the ids, and `smc-1/@top:common` for the other presets of a device.
 pub fn sync(dir: &Path, images: &mut HashMap<Key, Image>, devices: &[Device], profiles: &[String]) {
     write(&dir.join("devices.json"), (devices, profiles));
     images.retain(|key, _| {
-        if devices.iter().any(|d| d.id == key.0) && profiles.contains(&key.1) {
+        if devices.iter().any(|d| d.id == key.0)
+            && (profiles.contains(&key.1) || profiles.contains(&format!("{}/{}", key.0, key.1)))
+        {
             return true;
         }
         let file = path(dir, key);
@@ -127,7 +133,8 @@ pub fn load(dir: &Path) -> (Vec<Device>, HashMap<Key, Image>) {
     };
     for d in &devices {
         for p in &profiles {
-            let key = (d.id.clone(), p.clone());
+            let sheet = p.strip_prefix(&format!("{}/", d.id)).unwrap_or(p);
+            let key = (d.id.clone(), sheet.to_string());
             let legacy = path(dir, &key);
             remove(&legacy);
             let file = legacy.with_extension("json");
@@ -163,6 +170,7 @@ fn nothing_is_left_after_a_clear() {
         png,
         hits: vec![],
         edge: None,
+        drawn_as: None,
     };
     save(&dir, &key, &image);
     sync(
@@ -200,6 +208,7 @@ fn round_trip() {
             r: 0.,
         }],
         edge: None,
+        drawn_as: None,
     };
     save(&dir, &key, &img);
     let (_, mut images) = load(&dir);

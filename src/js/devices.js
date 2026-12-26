@@ -1,6 +1,8 @@
 // Pure logic: which device instance and which control a MIDI message belongs to.
 // No DOM and no Tauri here, so it can be tested with plain Node.
 
+import { ownerOfKey } from './preset.js';
+
 /** @typedef {{id:string, layout:string, name:string, shift:number, channel:number|null, unit?:string}} Instance */
 
 export const DEFAULT_INSTANCES = Object.freeze([
@@ -146,7 +148,7 @@ export function relearned(inst, layout, channel, note) {
 function leftBehind(instances, layout, profiles) {
   const counts = new Map();
   for (const key of profiles.flatMap(p => Object.keys(p.bindings ?? {}))) {
-    const id = key.slice(0, key.indexOf('/'));
+    const [id] = ownerOfKey(key);
     if (isUnitOf(layout.id, id) && !instances.some(i => i.id === id)) counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;

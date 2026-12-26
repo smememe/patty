@@ -9,7 +9,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::config::{COMMON_PROFILE, Config};
+use crate::config::{
+    ActionSets, COMMON_PROFILE, Config, Preset, device_of, has_knob, picked_set, sheet_name,
+    split_preset,
+};
 use crate::runtime::Shared;
 
 /// Held from a change of the settings until it is in float.json, so the file gets the latest one.
@@ -270,6 +273,10 @@ pub struct Hit {
     pub r: f64,
 }
 
+/// What the picture in a window is: the name of its sheet, and `Image::drawn_as`.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+type Drawn = (String, Option<String>);
+
 /// The body of the device in the picture, in the same fractions, and the colour (0xRRGGBB) of the
 /// line around it while the buttons can be pressed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -283,7 +290,62 @@ pub struct Edge {
     pub r: f64,
 }
 
+/// The side each device is on, as in `Runtime::side_of`, and what is used there.
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+struct Sides {
+    knob: Option<Preset>,
+    picked: BTreeMap<String, BTreeMap<String, Preset>>,
+    /// By profile, and by device.
+    sets: BTreeMap<String, BTreeMap<String, ActionSets>>,
+}
+
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+/// Held while the sides are read and handed on.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+static SIDE_TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+impl Sides {
+    fn now(shared: &Shared) -> Self {
+        let rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
+        Sides {
+            knob: rt.side(),
+            picked: rt.config.sets_in_use.clone(),
+            sets: (rt.config.profiles.iter())
+                .filter(|p| !p.action_sets.is_empty())
+                .map(|p| (p.id.clone(), p.action_sets.clone()))
+                .collect(),
+        }
+    }
+
+    /// The sheets to look for, the best first. Where the knob is on a side without a preset, that is
+    /// the one with the knob there: `floatSheets` in float.js.
+    fn sheets(&self, profile: &str, device: &str) -> [String; 3] {
+        let side = self.knob.filter(|side| {
+            let sets = self.sets.get(profile).and_then(|d| d.get(device));
+            has_knob(device) && sets.is_some_and(|s| !s.is_on(device, *side))
+        });
+        let used = self.of(profile, device);
+        [side.or(used), used, None].map(|preset| sheet_name(profile, preset))
+    }
+
+    /// The preset in use; `None` is the first one.
+    fn of(&self, profile: &str, device: &str) -> Option<Preset> {
+        let side = if has_knob(device) {
+            self.knob
+        } else {
+            (self.picked.get(profile)).and_then(|devices| devices.get(device).copied())
+        };
+        self.sets.get(profile)?.get(device)?.in_use(device, side)
+    }
+}
+
 impl Hit {
+    /// It picks a preset, and is there whether or not the picture is used as buttons.
+    #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+    fn picks_set(&self) -> bool {
+        picked_set(&self.key).is_some()
+    }
+
     #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
     fn contains(&self, x: f64, y: f64) -> bool {
         (self.x..self.x + self.w).contains(&x) && (self.y..self.y + self.h).contains(&y)
@@ -304,10 +366,8 @@ fn opening_profile(
     let has_assignments = |id: &str| {
         config.profile(id).is_some_and(|profile| {
             profile.bindings.iter().any(|(key, b)| {
-                !b.is_empty()
-                    && key
-                        .split_once('/')
-                        .is_some_and(|(owner, _)| devices.iter().any(|d| d == owner))
+                let owner = device_of(split_preset(key).0);
+                !b.is_empty() && devices.iter().any(|d| d == owner)
             })
         })
     };
@@ -365,12 +425,14 @@ pub fn hear_front_for_lcd(app: &tauri::AppHandle, on: bool) {
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub use imp::{
-    devices, has_picture, init, raise_with_main, set_device, set_devices, set_image, view,
+    devices, has_picture, init, raise_with_main, set_device, set_devices, set_image, side_changed,
+    view,
 };
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub use stub::{
-    devices, has_picture, init, raise_with_main, set_device, set_devices, set_image, view,
+    devices, has_picture, init, raise_with_main, set_device, set_devices, set_image, side_changed,
+    view,
 };
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -395,6 +457,7 @@ mod stub {
     pub fn set_device(_id: &str, _on: bool, _profile: Option<String>) -> Result<(), String> {
         Err(UNSUPPORTED.into())
     }
+    pub fn side_changed() {}
     pub fn raise_with_main(_main: tauri::Window) {}
     pub fn set_devices(_devices: Vec<Device>, _profiles: Vec<String>) -> Result<(), String> {
         Err(UNSUPPORTED.into())
@@ -405,6 +468,7 @@ mod stub {
         _png: Vec<u8>,
         _hits: Vec<Hit>,
         _edge: Option<Edge>,
+        _drawn_as: Option<String>,
     ) -> Result<(), String> {
         Err(UNSUPPORTED.into())
     }
@@ -460,6 +524,8 @@ mod imp {
         images: HashMap<(String, String), Image>,
         generation: u64,
         profile: String,
+        /// Where the MASTER knob of the FM-1 is (A-07), and what is picked on the other devices.
+        sides: super::Sides,
         /// Just turned on, and no other app has come to the front since.
         opening: bool,
         /// The profile open on the page when it was turned on there.
@@ -467,6 +533,14 @@ mod imp {
     }
 
     impl Inner {
+        /// The picture of this device: that of the preset in use, where the profile has it.
+        fn picture(&self, device: &str) -> (String, String) {
+            (self.sides.sheets(&self.profile, device).into_iter())
+                .map(|sheet| (device.to_string(), sheet))
+                .find(|key| self.images.contains_key(key))
+                .unwrap_or_else(|| (device.to_string(), self.profile.clone()))
+        }
+
         fn shown_devices(&self) -> Vec<String> {
             self.settings.shown(&self.devices)
         }
@@ -583,6 +657,7 @@ mod imp {
                 generation: images.len() as u64,
                 images,
                 profile: COMMON_PROFILE.into(),
+                sides: super::Sides::now(shared),
                 opening: false,
                 wanted: None,
             }),
@@ -600,9 +675,7 @@ mod imp {
     pub fn has_picture(id: &str) -> bool {
         CTX.get().is_some_and(|c| {
             let inner = lock(c);
-            inner
-                .images
-                .contains_key(&(id.to_string(), inner.profile.clone()))
+            inner.images.contains_key(&inner.picture(id))
         })
     }
 
@@ -723,6 +796,7 @@ mod imp {
         png: Vec<u8>,
         hits: Vec<Hit>,
         edge: Option<Edge>,
+        drawn_as: Option<String>,
     ) -> Result<(), String> {
         let c = ctx()?;
         {
@@ -735,6 +809,7 @@ mod imp {
                 png,
                 hits,
                 edge,
+                drawn_as,
             };
             float_cache::save(&c.path.with_file_name("float-cache"), &key, &image);
             inner.images.insert(key, image);
@@ -788,6 +863,22 @@ mod imp {
                 }
                 inner.profile = profile;
             }
+            refresh(c);
+        });
+    }
+
+    /// The MASTER knob is on another side, or another preset was picked: its picture.
+    pub fn side_changed() {
+        let Some(c) = CTX.get() else { return };
+        // The knob is heard on the thread of the keys, which must not wait while pictures are saved.
+        spawn("patty-float-side", move || {
+            // One after the other, so that the last one stays.
+            let _turn = super::SIDE_TURN.lock().unwrap_or_else(|p| p.into_inner());
+            let Some(shared) = c.shared.upgrade() else {
+                return;
+            };
+            let sides = super::Sides::now(&shared);
+            lock(c).sides = sides;
             refresh(c);
         });
     }
@@ -872,8 +963,8 @@ mod imp {
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
-        /// The picture, its controls, the lit edge and the profile it belongs to.
-        type Drawing = (Vec<u8>, Vec<Hit>, Option<Edge>, String);
+        /// The picture, its controls, the lit edge and what it is.
+        type Drawing = (Vec<u8>, Vec<Hit>, Option<Edge>, Drawn);
         struct Sheet {
             device: String,
             generation: u64,
@@ -888,7 +979,7 @@ mod imp {
         let (settings, shown, sheets) = {
             let inner = lock(c);
             let sheet = |device: String| {
-                let key = (device.clone(), inner.profile.clone());
+                let key = inner.picture(&device);
                 let ((_, profile), img) = inner.images.get_key_value(&key)?;
                 Some(Sheet {
                     new: (drawn.get(&device) != Some(&img.generation)).then(|| {
@@ -896,7 +987,7 @@ mod imp {
                             img.png.clone(),
                             img.hits.clone(),
                             img.edge.clone(),
-                            profile.clone(),
+                            (profile.clone(), img.drawn_as.clone()),
                         )
                     }),
                     generation: img.generation,
@@ -930,7 +1021,7 @@ mod imp {
                         open.push(open_panel(mtm, sheet.device.clone()));
                         open.len() - 1
                     });
-                if let Some((png, hits, edge, profile)) = sheet.new {
+                if let Some((png, hits, edge, drawn)) = sheet.new {
                     let data = NSData::with_bytes(&png);
                     let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) else {
                         eprintln!("Patty: the floating picture could not be read");
@@ -944,7 +1035,7 @@ mod imp {
                     ui.picture.setImage(Some(&image));
                     ui.grip.ivars().hits.replace(hits);
                     ui.grip.ivars().edge.replace(edge);
-                    ui.grip.ivars().profile.replace(profile);
+                    ui.grip.ivars().drawn.replace(drawn);
                     ui.shown = Some(sheet.generation);
                 }
                 let neighbour = open
@@ -1118,29 +1209,27 @@ mod imp {
         edge: RefCell<Option<Edge>>,
         device: RefCell<String>,
         /// The one the picture was made for, so what runs is what is written on it.
-        profile: RefCell<String>,
+        drawn: RefCell<Drawn>,
         /// The control drawn as pressed; a moment longer than it is held, or a click would not show.
         pressed: RefCell<Option<Hit>>,
         held: Cell<bool>,
         moving: Cell<bool>,
     }
 
-    /// The profile and key of a press; no profile for a release.
-    type PressJob = (Option<String>, String);
+    /// The picture and key of a press; no picture for a release.
+    type PressJob = (Option<Drawn>, String);
 
     /// Presses and releases in order, away from the main thread: sending keys can wait.
-    fn press(profile: Option<String>, key: String) {
+    fn press(drawn: Option<Drawn>, key: String) {
         static QUEUE: OnceLock<Mutex<std::sync::mpsc::Sender<PressJob>>> = OnceLock::new();
         let queue = QUEUE.get_or_init(|| {
             let (tx, rx) = std::sync::mpsc::channel::<PressJob>();
             spawn("patty-float-press", move || {
-                for (profile, key) in rx {
+                for (drawn, key) in rx {
                     if let Some(shared) = CTX.get().and_then(|c| c.shared.upgrade()) {
-                        shared.on_screen_press(
-                            profile.as_deref().unwrap_or(COMMON_PROFILE),
-                            &key,
-                            profile.is_some(),
-                        );
+                        let on = drawn.is_some();
+                        let (sheet, preset) = drawn.unwrap_or((COMMON_PROFILE.into(), None));
+                        shared.on_screen_press(&sheet, &key, on, preset.as_deref());
                     }
                 }
             });
@@ -1149,7 +1238,7 @@ mod imp {
         let sent = queue
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .send((profile, key));
+            .send((drawn, key));
         if let Err(e) = sent {
             eprintln!("Patty: could not press from the cheat sheet: {e}");
         }
@@ -1353,20 +1442,22 @@ mod imp {
             view
         }
 
-        /// Presses the control at `p`, if the picture is used as buttons and there is one.
+        /// Presses the control at `p`, if the picture is used as buttons and there is one. The presets
+        /// can always be picked.
         fn press_at(&self, p: NSPoint) -> bool {
             // Left over if the mouse button going up was never seen.
             self.release();
             let d = self.ivars();
             let size = self.bounds().size;
-            if !d.buttons.get() || size.width <= 0.0 || size.height <= 0.0 {
+            if size.width <= 0.0 || size.height <= 0.0 {
                 return false;
             }
             let (x, y) = (p.x / size.width, 1.0 - p.y / size.height);
-            let Some(hit) = d.hits.borrow().iter().find(|h| h.contains(x, y)).cloned() else {
+            let works = |h: &&Hit| (d.buttons.get() || h.picks_set()) && h.contains(x, y);
+            let Some(hit) = d.hits.borrow().iter().find(works).cloned() else {
                 return false;
             };
-            press(Some(d.profile.borrow().clone()), hit.key.clone());
+            press(Some(d.drawn.borrow().clone()), hit.key.clone());
             d.pressed.replace(Some(hit));
             d.held.set(true);
             self.setNeedsDisplay(true);
@@ -1826,6 +1917,8 @@ mod imp {
         images: HashMap<(String, String), Image>,
         generation: u64,
         profile: String,
+        /// Where the MASTER knob of the FM-1 is (A-07), and what is picked on the other devices.
+        sides: super::Sides,
         /// Just turned on, and no other app has come to the front since.
         opening: bool,
         /// The profile open on the page when it was turned on there.
@@ -1836,6 +1929,14 @@ mod imp {
     }
 
     impl Inner {
+        /// The picture of this device: that of the preset in use, where the profile has it.
+        fn picture(&self, device: &str) -> (String, String) {
+            (self.sides.sheets(&self.profile, device).into_iter())
+                .map(|sheet| (device.to_string(), sheet))
+                .find(|key| self.images.contains_key(key))
+                .unwrap_or_else(|| (device.to_string(), self.profile.clone()))
+        }
+
         fn shown_devices(&self) -> Vec<String> {
             self.settings.shown(&self.devices)
         }
@@ -1888,7 +1989,7 @@ mod imp {
         decoded: Option<Arc<image::RgbaImage>>,
         hits: Vec<Hit>,
         edge: Option<Edge>,
-        profile: String,
+        drawn: Drawn,
         buttons: bool,
         pressed: Option<Hit>,
         ratio: f64,
@@ -1921,22 +2022,20 @@ mod imp {
         }
     }
 
-    /// The profile and key of a press; no profile for a release.
-    type PressJob = (Option<String>, String);
+    /// The picture and key of a press; no picture for a release.
+    type PressJob = (Option<Drawn>, String);
 
     /// Presses and releases in order, away from the main thread: sending keys can wait.
-    fn press(profile: Option<String>, key: String) {
+    fn press(drawn: Option<Drawn>, key: String) {
         static QUEUE: OnceLock<Mutex<std::sync::mpsc::Sender<PressJob>>> = OnceLock::new();
         let queue = QUEUE.get_or_init(|| {
             let (tx, rx) = std::sync::mpsc::channel::<PressJob>();
             spawn("patty-float-press", move || {
-                for (profile, key) in rx {
+                for (drawn, key) in rx {
                     if let Some(shared) = CTX.get().and_then(|c| c.shared.upgrade()) {
-                        shared.on_screen_press(
-                            profile.as_deref().unwrap_or(COMMON_PROFILE),
-                            &key,
-                            profile.is_some(),
-                        );
+                        let on = drawn.is_some();
+                        let (sheet, preset) = drawn.unwrap_or((COMMON_PROFILE.into(), None));
+                        shared.on_screen_press(&sheet, &key, on, preset.as_deref());
                     }
                 }
             });
@@ -1945,7 +2044,7 @@ mod imp {
         let sent = queue
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .send((profile, key));
+            .send((drawn, key));
         if let Err(e) = sent {
             eprintln!("Patty: could not press from the cheat sheet: {e}");
         }
@@ -1999,6 +2098,7 @@ mod imp {
                 generation: images.len() as u64,
                 images,
                 profile: COMMON_PROFILE.into(),
+                sides: super::Sides::now(shared),
                 opening: false,
                 wanted: None,
                 opened_fg: None,
@@ -2017,9 +2117,7 @@ mod imp {
     pub fn has_picture(id: &str) -> bool {
         CTX.get().is_some_and(|c| {
             let inner = lock(c);
-            inner
-                .images
-                .contains_key(&(id.to_string(), inner.profile.clone()))
+            inner.images.contains_key(&inner.picture(id))
         })
     }
 
@@ -2139,6 +2237,7 @@ mod imp {
         png: Vec<u8>,
         hits: Vec<Hit>,
         edge: Option<Edge>,
+        drawn_as: Option<String>,
     ) -> Result<(), String> {
         let c = ctx()?;
         {
@@ -2151,6 +2250,7 @@ mod imp {
                 png,
                 hits,
                 edge,
+                drawn_as,
             };
             float_cache::save(&c.path.with_file_name("float-cache"), &key, &image);
             inner.images.insert(key, image);
@@ -2258,6 +2358,22 @@ mod imp {
                 }
                 inner.profile = profile;
             }
+            refresh(c);
+        });
+    }
+
+    /// The MASTER knob is on another side, or another preset was picked: its picture.
+    pub fn side_changed() {
+        let Some(c) = CTX.get() else { return };
+        // The knob is heard on the thread of the keys, which must not wait while pictures are saved.
+        spawn("patty-float-side", move || {
+            // One after the other, so that the last one stays.
+            let _turn = super::SIDE_TURN.lock().unwrap_or_else(|p| p.into_inner());
+            let Some(shared) = c.shared.upgrade() else {
+                return;
+            };
+            let sides = super::Sides::now(&shared);
+            lock(c).sides = sides;
             refresh(c);
         });
     }
@@ -2496,7 +2612,7 @@ mod imp {
             decoded: None,
             hits: Vec::new(),
             edge: None,
-            profile: COMMON_PROFILE.to_string(),
+            drawn: (COMMON_PROFILE.to_string(), None),
             buttons: false,
             pressed: None,
             ratio: 0.6,
@@ -2692,7 +2808,7 @@ mod imp {
         png: Vec<u8>,
         hits: Vec<Hit>,
         edge: Option<Edge>,
-        profile: String,
+        drawn: Drawn,
     }
 
     struct Sheet {
@@ -2711,13 +2827,14 @@ mod imp {
         let (settings, shown, sheets) = {
             let inner = lock(c);
             let sheet = |device: String| {
-                let img = inner.images.get(&(device.clone(), inner.profile.clone()))?;
+                let key = inner.picture(&device);
+                let img = inner.images.get(&key)?;
                 Some(Sheet {
                     new: (drawn.get(&device) != Some(&img.generation)).then(|| NewSheet {
                         png: img.png.clone(),
                         hits: img.hits.clone(),
                         edge: img.edge.clone(),
-                        profile: inner.profile.clone(),
+                        drawn: (key.1, img.drawn_as.clone()),
                     }),
                     generation: img.generation,
                     device,
@@ -2788,8 +2905,8 @@ mod imp {
                 png,
                 hits,
                 edge,
-                profile,
-            }) => Some((Arc::new(decode(&png)?), hits, edge, profile)),
+                drawn,
+            }) => Some((Arc::new(decode(&png)?), hits, edge, drawn)),
             None => None,
         };
         let opened = !UI.with_borrow(|open| open.iter().any(|ui| ui.device == device));
@@ -2815,12 +2932,12 @@ mod imp {
             let look = |ui: &Ui| (ui.x, ui.y, ui.width, ui.height, ui.opacity, ui.buttons);
             let before = look(ui);
             let redrawn = decoded.is_some();
-            if let Some((rgba, hits, edge, profile)) = decoded {
+            if let Some((rgba, hits, edge, drawn)) = decoded {
                 ui.ratio = f64::from(rgba.height()) / f64::from(rgba.width());
                 ui.decoded = Some(rgba);
                 ui.hits = hits;
                 ui.edge = edge;
-                ui.profile = profile;
+                ui.drawn = drawn;
                 ui.shown = Some(generation);
             }
             if ui.drag.is_none() {
@@ -3214,11 +3331,11 @@ mod imp {
                                 let fy = f64::from(pt.y - rc.top) / h;
                                 with_ui(hwnd, |slot| {
                                     let ui = slot?;
-                                    if !ui.buttons {
-                                        return None;
-                                    }
-                                    let hit = ui.hits.iter().find(|h| h.contains(fx, fy))?.clone();
-                                    press(Some(ui.profile.clone()), hit.key.clone());
+                                    let works = |h: &&Hit| {
+                                        (ui.buttons || h.picks_set()) && h.contains(fx, fy)
+                                    };
+                                    let hit = ui.hits.iter().find(works)?.clone();
+                                    press(Some(ui.drawn.clone()), hit.key.clone());
                                     ui.pressed = Some(hit);
                                     ui.paint_job()
                                 })
@@ -3437,6 +3554,13 @@ mod tests {
             opening_profile(&cfg, None, "Photo", &["fm1".into()]),
             "Photo"
         );
+        // What is only in another preset counts too.
+        let mut second = Config::default();
+        second
+            .profiles
+            .push(profile("Second", &["@top:smc-1/pad.1"]));
+        assert_eq!(open(&second, None, "smc-1"), "Second");
+        assert_eq!(open(&second, None, "fm1"), COMMON_PROFILE);
         // An empty app profile stays empty even when common has assignments.
         let mut with_notes = cfg.clone();
         with_notes.profiles.push(profile("Notes", &[]));
@@ -3781,5 +3905,40 @@ mod tests {
             100,
             "CLIPStudioPaint"
         ));
+    }
+}
+
+#[cfg(test)]
+mod sheet_tests {
+    use super::*;
+
+    #[test]
+    fn the_sheet_shows_where_the_knob_is() {
+        let (l, t, r) = (Preset::Left, Preset::Top, Preset::Right);
+        let sets = ActionSets {
+            on: [t, r].into(),
+            off: [l].into(),
+            home: Some(l),
+            ..Default::default()
+        };
+        let mut sides = Sides {
+            knob: Some(l),
+            picked: Default::default(),
+            sets: BTreeMap::from([("p".to_string(), BTreeMap::from([("fm1".to_string(), sets)]))]),
+        };
+        // Left is off: the sheet with the knob there, or that of the set in use, or the first.
+        assert_eq!(sides.sheets("p", "fm1"), ["@left:p", "@top:p", "p"]);
+        sides.knob = Some(r);
+        assert_eq!(sides.sheets("p", "fm1"), ["@right:p", "@right:p", "p"]);
+        sides.knob = None;
+        assert_eq!(sides.sheets("p", "fm1"), ["@top:p", "@top:p", "p"]);
+        // On, the first one has no mark.
+        sides.knob = Some(l);
+        let sets = sides.sets.get_mut("p").unwrap().get_mut("fm1").unwrap();
+        sets.off.clear();
+        assert_eq!(sides.sheets("p", "fm1")[0], "p");
+        // Neither do other profiles and devices.
+        assert_eq!(sides.sheets("q", "fm1")[0], "q");
+        assert_eq!(sides.sheets("p", "smc-1")[0], "p");
     }
 }

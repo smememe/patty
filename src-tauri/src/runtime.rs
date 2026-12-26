@@ -13,11 +13,12 @@ use serde::Serialize;
 use tauri::AppHandle;
 
 use crate::actions::{Executor, RunContext};
-use crate::config::{self, Binding, COMMON_PROFILE, Config, Instance, Profile};
+use crate::config::{self, Binding, COMMON_PROFILE, Config, Instance, Preset, Profile};
 use crate::engine::{Effect, Engine, Fired, KeyEvent};
 use crate::layouts::{self, Found, Index};
 use crate::menus;
 use crate::modtap;
+use crate::preset::Knob;
 use crate::sender;
 
 /// Where a press comes from: the same control can be down in both places at once.
@@ -27,6 +28,16 @@ enum Source {
     Screen,
 }
 
+/// The profile and the binding a press was looked up as.
+#[derive(Clone, Debug, PartialEq)]
+struct PressedAs {
+    profile: String,
+    /// The binding came from `common`.
+    from_common: bool,
+    /// The key in the preset that was in use: `@left:fm1/btn.FX`.
+    key: String,
+}
+
 pub struct Runtime {
     pub config: Config,
     path: PathBuf,
@@ -34,9 +45,10 @@ pub struct Runtime {
     engine: Engine,
     /// Active profile in use (updated from the frontmost application when app-specific profiles exist).
     profile: String,
-    /// Active profile ID and whether the resolved binding came from `common`, recorded when each
-    /// currently held / pending control was pressed.
-    pressed_profiles: HashMap<String, (String, bool)>,
+    /// What each currently held / pending control was pressed as.
+    pressed_as: HashMap<String, PressedAs>,
+    /// The MASTER knob of the FM-1 (A-07).
+    knob: Knob,
     /// Where each control is down; it is let go of when the last one is.
     down: HashMap<String, HashSet<Source>>,
     /// The MIDI port each control was last pressed on, to let go of it when the device is unplugged.
@@ -87,7 +99,8 @@ impl Runtime {
                 index,
                 engine: Engine::default(),
                 profile: COMMON_PROFILE.into(),
-                pressed_profiles: HashMap::new(),
+                pressed_as: HashMap::new(),
+                knob: Knob::default(),
                 down: HashMap::new(),
                 ports: HashMap::new(),
                 held_notes: HashMap::new(),
@@ -97,9 +110,60 @@ impl Runtime {
         )
     }
 
+    #[cfg(test)]
     fn binding_with_source(&self, key: &str) -> Option<(Binding, bool)> {
         self.config
-            .effective_binding_with_source(&self.profile, key)
+            .effective_binding_with_source(&self.profile, &self.pressed_now(None, key).key)
+    }
+
+    /// Where the MASTER knob is; `None` while that is not known.
+    pub fn side(&self) -> Option<Preset> {
+        self.knob.side()
+    }
+
+    /// How far the MASTER knob is turned, 0 to 127.
+    pub fn turn(&self) -> Option<u8> {
+        self.knob.turn()
+    }
+
+    /// The side a device is on: that of its knob, or the one picked for it.
+    fn side_of(&self, profile: &str, device: &str) -> Option<Preset> {
+        if config::has_knob(device) {
+            self.side()
+        } else {
+            self.config.picked_side(profile, device)
+        }
+    }
+
+    /// Whether a picture shows what a press in it runs. It does not from when a preset was made or
+    /// turned off until it is drawn again.
+    fn runs_as_drawn(
+        &self,
+        profile: &str,
+        side: Option<Preset>,
+        device: &str,
+        drawn_as: Option<&str>,
+    ) -> bool {
+        let preset = side.and_then(|_| self.config.profile(profile)?.preset(device, side));
+        drawn_as.is_none_or(|drawn| drawn == config::sheet_name(device, preset))
+    }
+
+    /// How a control that is pressed or let go of now is known. `drawn`: the preset of the
+    /// picture it was pressed in, instead of the one the device is on.
+    fn pressed_now(&self, drawn: Option<Option<Preset>>, key: &str) -> PressedAs {
+        let device = config::device_of(key);
+        let profile = self.config.profile(&self.profile);
+        let of = |side| profile.and_then(|p| p.preset(device, side));
+        let preset = match drawn {
+            Some(None) => None,
+            Some(preset) => of(preset),
+            None => of(self.side_of(&self.profile, device)),
+        };
+        PressedAs {
+            profile: self.profile.clone(),
+            from_common: self.profile == COMMON_PROFILE,
+            key: config::key_in(preset, key),
+        }
     }
 
     /// False while the control is already down somewhere else, so one press does not run twice.
@@ -312,7 +376,7 @@ impl Shared {
             .remove(&(port_id.to_string(), channel, note))
             .map(|(_, key)| key)
         {
-            self.press(rt, key, false, false, Source::Device);
+            self.press(rt, key, false, false, Source::Device, None);
             return;
         }
         let hit = match rt.index.find(port_name, unit, channel, note) {
@@ -351,7 +415,53 @@ impl Shared {
                 (port_name.to_string(), key.clone()),
             );
         }
-        self.press(rt, key, is_knob, on, Source::Device);
+        self.press(rt, key, is_knob, on, Source::Device, None);
+    }
+
+    /// The MASTER knob is at `value` (A-07).
+    pub fn on_master(&self, value: u8) {
+        let (turned, moved) = {
+            let mut rt = self.lock();
+            (rt.knob.turned(value), rt.knob.set(value))
+        };
+        if turned.is_some() {
+            let _ = self.app.emit_main("master-turned", turned);
+        }
+        if moved {
+            self.tell_side();
+        }
+    }
+
+    /// Nothing tells where the MASTER knob is any more: the first preset is used.
+    pub fn forget_master(&self) {
+        if self.lock().knob.forget() {
+            let _ = self.app.emit_main("master-turned", None::<u8>);
+            self.tell_side();
+        }
+    }
+
+    /// The knob is on another side: the pages, the cheat sheet and the screen follow.
+    fn tell_side(&self) {
+        let side = self.lock().side();
+        let _ = self.app.emit_main("preset-side", side);
+        crate::float::side_changed();
+        crate::lcd::front_changed();
+    }
+
+    /// Another preset for a device without a knob for it (A-07). What is held stays what it was.
+    pub fn pick_set(&self, profile: &str, device: &str, side: Preset) -> Result<(), String> {
+        let sets = {
+            let mut rt = self.lock();
+            let mut next = rt.config.clone();
+            if rt.load_failed || !next.pick_set(profile, device, side) {
+                return Ok(());
+            }
+            rt.commit(next)?;
+            rt.config.sets_in_use.clone()
+        };
+        let _ = self.app.emit_main("sets-in-use", sets);
+        crate::float::side_changed();
+        Ok(())
     }
 
     /// Lets go of what was pressed on ports that are gone; nothing is run for it.
@@ -380,13 +490,35 @@ impl Shared {
     /// The same as pressing or releasing the control on the device, for the cheat sheet on screen.
     /// `profile` is the one it shows, so what runs is what is written on it.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    pub fn on_screen_press(&self, profile: &str, key: &str, on: bool) {
+    /// `drawn_as`: the preset whose actions are in the picture (`Image::drawn_as`).
+    pub fn on_screen_press(&self, profile: &str, key: &str, on: bool, drawn_as: Option<&str>) {
         let mut rt = self.lock();
+        if let Some((device, side)) = config::picked_set(key) {
+            drop(rt);
+            if on {
+                let profile = config::split_preset(profile).0;
+                if let Err(e) = self.pick_set(profile, device, side) {
+                    eprintln!("Patty: {e}");
+                }
+            }
+            return;
+        }
+        let (profile, preset) = config::split_preset(profile);
+        if on && !rt.runs_as_drawn(profile, preset, config::device_of(key), drawn_as) {
+            return; // the new picture is on its way
+        }
         if on {
             rt.profile = profile.to_string();
         }
         let is_knob = key.ends_with(":cw") || key.ends_with(":ccw");
-        self.press(rt, key.to_string(), is_knob, on, Source::Screen);
+        self.press(
+            rt,
+            key.to_string(),
+            is_knob,
+            on,
+            Source::Screen,
+            Some(preset),
+        );
     }
 
     fn press(
@@ -396,6 +528,7 @@ impl Shared {
         is_knob: bool,
         on: bool,
         source: Source,
+        drawn: Option<Option<Preset>>,
     ) {
         // Under the lock that `stop_input` takes to let go of the keys.
         if on && self.stopped.load(Ordering::SeqCst) {
@@ -419,29 +552,30 @@ impl Shared {
                 return;
             }
         }
-        let ((effects, fired), fired_profile, from_common) = if on {
-            let prof = rt.profile.clone();
+        let ((effects, fired), pressed) = if on {
+            let mut pressed = rt.pressed_now(drawn, &key);
             let long_ms = rt.config.long_press_ms;
-            let resolved = rt.binding_with_source(&key);
-            let from_common = resolved
-                .as_ref()
-                .map_or(prof == COMMON_PROFILE, |(_, c)| *c);
+            let resolved = rt
+                .config
+                .effective_binding_with_source(&rt.profile, &pressed.key);
+            if let Some((_, common)) = &resolved {
+                pressed.from_common = *common;
+            }
             let binding = resolved.map(|(b, _)| b);
             let active = rt.engine.is_active(&key);
             let out = rt
                 .engine
                 .press(&key, binding.as_ref(), is_knob, Instant::now(), long_ms);
             if !is_knob && !active && binding.is_some() {
-                rt.pressed_profiles
-                    .insert(key.clone(), (prof.clone(), from_common));
+                rt.pressed_as.insert(key.clone(), pressed.clone());
             }
-            (out, prof, from_common)
+            (out, pressed)
         } else {
-            let (prof, from_common) = rt
-                .pressed_profiles
+            let pressed = rt
+                .pressed_as
                 .remove(&key)
-                .unwrap_or_else(|| (rt.profile.clone(), rt.profile == COMMON_PROFILE));
-            (rt.engine.release(&key), prof, from_common)
+                .unwrap_or_else(|| rt.pressed_now(drawn, &key));
+            (rt.engine.release(&key), pressed)
         };
         let held = rt.engine.held_modifiers();
         let _send_guard = sender::SEND_LOCK.lock().unwrap_or_else(|p| p.into_inner());
@@ -450,15 +584,14 @@ impl Shared {
         if on {
             self.wake.notify_all(); // a long press may have started
         }
-        self.send(&key, &fired_profile, from_common, effects, &held, fired);
+        self.send(&key, &pressed, effects, &held, fired);
     }
 
     /// Hotkeys are posted here and now; other actions go to the executor thread.
     fn send(
         &self,
         key: &str,
-        profile: &str,
-        from_common: bool,
+        pressed: &PressedAs,
         effects: Vec<Effect>,
         held: &[crate::keymap::Modifier],
         fired: Option<Fired>,
@@ -495,7 +628,7 @@ impl Shared {
                         &dedup_key,
                         action,
                         repeat,
-                        RunContext::for_current_os(from_common, None),
+                        RunContext::for_current_os(pressed.from_common, None),
                     );
                 }
             }
@@ -513,8 +646,8 @@ impl Shared {
             let _ = self.app.emit_main(
                 "fired",
                 FiredEvent {
-                    binding_key: key.to_string(),
-                    profile: profile.to_string(),
+                    binding_key: pressed.key.clone(),
+                    profile: pressed.profile.clone(),
                     what,
                     quiet: error.as_deref().is_some_and(crate::displays::is_quiet),
                     error,
@@ -541,29 +674,22 @@ impl Shared {
             if due.is_empty() {
                 continue;
             }
-            let due_with_profiles: Vec<(String, String, bool, Effect)> = due
+            let due: Vec<(String, PressedAs, Effect)> = due
                 .into_iter()
                 .map(|(key, effect)| {
-                    let (prof, from_common) = rt
-                        .pressed_profiles
+                    let pressed = rt
+                        .pressed_as
                         .remove(&key)
-                        .unwrap_or_else(|| (rt.profile.clone(), rt.profile == COMMON_PROFILE));
-                    (key, prof, from_common, effect)
+                        .unwrap_or_else(|| rt.pressed_now(None, &key));
+                    (key, pressed, effect)
                 })
                 .collect();
             let held = rt.engine.held_modifiers();
             let _send_guard = sender::SEND_LOCK.lock().unwrap_or_else(|p| p.into_inner());
             drop(rt);
             modtap::set_held(&held);
-            for (key, prof, from_common, effect) in due_with_profiles {
-                self.send(
-                    &key,
-                    &prof,
-                    from_common,
-                    vec![effect],
-                    &held,
-                    Some(Fired::LongPress),
-                );
+            for (key, pressed, effect) in due {
+                self.send(&key, &pressed, vec![effect], &held, Some(Fired::LongPress));
             }
             drop(_send_guard);
             rt = self.lock();
@@ -601,6 +727,7 @@ impl Shared {
         let mut rt = self.lock();
         let mut next = rt.config.clone();
         next.profiles = profiles;
+        next.tidy_sets();
         next.validate()?;
         rt.commit(next)?;
         if rt.config.profile(&rt.profile).is_none() {
@@ -612,7 +739,10 @@ impl Shared {
         drop(rt);
         modtap::set_held(&[]);
         let _ = sender::post(&released, &[]);
-        crate::lcd::front_changed();
+        // It asks for the lock of `rt`, which a press holds while it waits for this one.
+        drop(_send_guard);
+        crate::lcd::profiles_changed();
+        crate::float::side_changed();
         Ok(out)
     }
 
@@ -650,7 +780,10 @@ impl Shared {
         drop(rt);
         modtap::set_held(&[]);
         let _ = sender::post(&released, &[]);
-        crate::lcd::front_changed();
+        // It asks for the lock of `rt`, which a press holds while it waits for this one.
+        drop(_send_guard);
+        crate::lcd::profiles_changed();
+        crate::float::side_changed();
         Ok(out)
     }
 
@@ -726,7 +859,8 @@ impl Shared {
 }
 
 impl Runtime {
-    pub fn replace_config(&mut self, next: Config) -> Result<Vec<KeyEvent>, String> {
+    pub fn replace_config(&mut self, mut next: Config) -> Result<Vec<KeyEvent>, String> {
+        next.tidy_sets();
         next.validate()?;
         self.commit(next)?;
         Ok(self.release_all_keys())
@@ -753,7 +887,7 @@ impl Runtime {
     }
 
     pub fn release_all_keys(&mut self) -> Vec<KeyEvent> {
-        self.pressed_profiles.clear();
+        self.pressed_as.clear();
         self.down.clear();
         self.ports.clear();
         self.held_notes.clear();
@@ -776,7 +910,7 @@ impl Runtime {
         for key in keys {
             self.ports.remove(&key);
             if self.mark_up(&key, Source::Device) {
-                self.pressed_profiles.remove(&key);
+                self.pressed_as.remove(&key);
                 released.extend(self.engine.cancel(&key));
             }
         }
@@ -1188,6 +1322,7 @@ mod tests {
             name: "CLIP STUDIO PAINT".into(),
             app: Some("CLIP STUDIO PAINT".into()),
             bindings: app_bindings,
+            action_sets: Default::default(),
         });
 
         let t0 = Instant::now();
@@ -1196,15 +1331,25 @@ mod tests {
         assert_eq!(rt.profile, COMMON_PROFILE);
         let (b_fx, fx_from_common) = rt.binding_with_source("fm1/btn.FX").unwrap();
         let (_, fired_fx) = rt.engine.press("fm1/btn.FX", Some(&b_fx), false, t0, 300);
-        rt.pressed_profiles
-            .insert("fm1/btn.FX".into(), (rt.profile.clone(), fx_from_common));
+        rt.pressed_as.insert(
+            "fm1/btn.FX".into(),
+            PressedAs {
+                from_common: fx_from_common,
+                ..rt.pressed_now(None, "fm1/btn.FX")
+            },
+        );
         assert_eq!(fired_fx, Some(Fired::HoldStart));
         assert_eq!(rt.engine.held_modifiers(), vec![Modifier::Alt]);
 
         let (b_sel, sel_from_common) = rt.binding_with_source("fm1/btn.SEL").unwrap();
         let (eff_sel, fired_sel) = rt.engine.press("fm1/btn.SEL", Some(&b_sel), false, t0, 300);
-        rt.pressed_profiles
-            .insert("fm1/btn.SEL".into(), (rt.profile.clone(), sel_from_common));
+        rt.pressed_as.insert(
+            "fm1/btn.SEL".into(),
+            PressedAs {
+                from_common: sel_from_common,
+                ..rt.pressed_now(None, "fm1/btn.SEL")
+            },
+        );
         assert!(eff_sel.is_empty() && fired_sel.is_none());
 
         // 2. While both keys are still held down, the user switches to CLIP STUDIO PAINT and presses btn.HOME.
@@ -1223,9 +1368,9 @@ mod tests {
         assert_eq!(eff_home.len(), 1);
 
         // 3. Releasing btn.FX and btn.SEL in the new app still releases AltLeft and fires KeyA from the original profile.
-        let (orig_fx_prof, orig_fx_common) = rt.pressed_profiles.remove("fm1/btn.FX").unwrap();
-        assert_eq!(orig_fx_prof, COMMON_PROFILE);
-        assert!(orig_fx_common);
+        let orig_fx = rt.pressed_as.remove("fm1/btn.FX").unwrap();
+        assert_eq!(orig_fx.profile, COMMON_PROFILE);
+        assert!(orig_fx.from_common);
         let (rel_fx, fired_rel_fx) = rt.engine.release("fm1/btn.FX");
         assert_eq!(fired_rel_fx, Some(Fired::HoldEnd));
         assert_eq!(
@@ -1239,9 +1384,9 @@ mod tests {
         );
         assert!(rt.engine.held_modifiers().is_empty());
 
-        let (orig_sel_prof, orig_sel_common) = rt.pressed_profiles.remove("fm1/btn.SEL").unwrap();
-        assert_eq!(orig_sel_prof, COMMON_PROFILE);
-        assert!(orig_sel_common);
+        let orig_sel = rt.pressed_as.remove("fm1/btn.SEL").unwrap();
+        assert_eq!(orig_sel.profile, COMMON_PROFILE);
+        assert!(orig_sel.from_common);
         let (rel_sel, fired_rel_sel) = rt.engine.release("fm1/btn.SEL");
         assert_eq!(fired_rel_sel, Some(Fired::Press));
         let key_a = crate::keymap::mac_code("KeyA").unwrap();
@@ -1263,6 +1408,97 @@ mod tests {
             ])]
         );
 
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_knob_picks_the_preset_and_a_press_stays_in_the_one_it_began_in() {
+        let dir = std::env::temp_dir().join(format!("patty-preset-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (mut rt, _) = Runtime::load(dir.join("config.json"));
+        let named = |label: &str| Binding {
+            label: Some(label.into()),
+            ..Default::default()
+        };
+        let label =
+            |rt: &Runtime, key: &str| rt.binding_with_source(key).and_then(|(b, _)| b.label);
+        let common = rt.config.profile_mut(COMMON_PROFILE).unwrap();
+        for (key, name) in [
+            ("fm1/btn.FX", "default"),
+            ("@left:fm1/btn.FX", "left"),
+            ("smc-1/pad.1", "one"),
+            ("@top:smc-1/pad.1", "two"),
+        ] {
+            common.bindings.insert(key.into(), named(name));
+        }
+        common.find_presets();
+        assert_eq!(label(&rt, "fm1/btn.FX").as_deref(), Some("default"));
+
+        rt.knob.set(0);
+        assert_eq!(label(&rt, "fm1/btn.FX").as_deref(), Some("left"));
+        // The other devices do not follow the knob: theirs is picked, in each profile.
+        assert_eq!(label(&rt, "smc-1/pad.1").as_deref(), Some("one"));
+        assert!(rt.config.pick_set(COMMON_PROFILE, "smc-1", Preset::Top));
+        assert!(!rt.config.pick_set(COMMON_PROFILE, "smc-1", Preset::Top));
+        assert_eq!(label(&rt, "smc-1/pad.1").as_deref(), Some("two"));
+        assert_eq!(rt.config.picked_side("app:other", "smc-1"), None);
+        // One that was not made cannot be picked, and turned off it is forgotten.
+        assert!(!rt.config.pick_set(COMMON_PROFILE, "smc-1", Preset::Right));
+        assert_eq!(label(&rt, "fm1/btn.FX").as_deref(), Some("left"));
+        let sets = rt.config.profiles[0].action_sets.get_mut("smc-1").unwrap();
+        sets.off = std::mem::take(&mut sets.on);
+        rt.config.tidy_sets();
+        assert!(rt.config.sets_in_use.is_empty());
+        assert_eq!(label(&rt, "smc-1/pad.1").as_deref(), Some("one"));
+        // What a preset leaves empty stays empty.
+        assert_eq!(label(&rt, "fm1/btn.SEL"), None);
+        let pressed = rt.pressed_now(None, "fm1/btn.FX");
+        // A click on the cheat sheet is of the preset drawn there, wherever the knob is.
+        assert_eq!(rt.pressed_now(Some(None), "fm1/btn.FX").key, "fm1/btn.FX");
+        rt.pressed_as.insert("fm1/btn.FX".into(), pressed);
+
+        // There is no preset on the right: the first one.
+        rt.knob.set(127);
+        assert_eq!(label(&rt, "fm1/btn.FX").as_deref(), Some("default"));
+        assert_eq!(rt.pressed_as["fm1/btn.FX"].key, "@left:fm1/btn.FX");
+
+        // The first one has a side too, and another can be made for the top.
+        let common = rt.config.profile_mut(COMMON_PROFILE).unwrap();
+        let sets = common.action_sets.get_mut("fm1").unwrap();
+        sets.on = [Preset::Top].into();
+        sets.home = Some(Preset::Left);
+        common
+            .bindings
+            .insert("@top:fm1/btn.FX".into(), named("top"));
+        // On the right, and while it is not known where it is: the nearest.
+        assert_eq!(label(&rt, "fm1/btn.FX").as_deref(), Some("top"));
+        rt.knob.forget();
+        assert_eq!(label(&rt, "fm1/btn.FX").as_deref(), Some("top"));
+        rt.knob.set(0);
+        assert_eq!(label(&rt, "fm1/btn.FX").as_deref(), Some("default"));
+        // The first one can be turned off as well. Its picture is still its own.
+        let drawn = |rt: &Runtime, side, as_| rt.runs_as_drawn(COMMON_PROFILE, side, "fm1", as_);
+        assert!(drawn(&rt, Some(Preset::Top), Some("@top:fm1")));
+        // The right has none: the top is drawn on its sheet.
+        assert!(drawn(&rt, Some(Preset::Right), Some("@top:fm1")));
+        let sets = rt.config.profiles[0].action_sets.get_mut("fm1").unwrap();
+        let on = std::mem::take(&mut sets.on);
+        assert!(!drawn(&rt, Some(Preset::Top), Some("@top:fm1")));
+        assert!(drawn(&rt, Some(Preset::Top), Some("fm1")));
+        assert!(drawn(&rt, Some(Preset::Top), None));
+        assert!(drawn(&rt, None, Some("fm1")));
+        let sets = rt.config.profiles[0].action_sets.get_mut("fm1").unwrap();
+        sets.on = on;
+        sets.off.insert(Preset::Left);
+        assert_eq!(label(&rt, "fm1/btn.FX").as_deref(), Some("top"));
+        assert_eq!(rt.pressed_now(Some(None), "fm1/btn.FX").key, "fm1/btn.FX");
+        rt.knob.set(64);
+
+        // A profile without presets has only its own.
+        rt.config.profiles[0].action_sets.clear();
+        assert_eq!(label(&rt, "fm1/btn.FX").as_deref(), Some("default"));
+        rt.knob.set(0);
+        assert_eq!(label(&rt, "fm1/btn.FX").as_deref(), Some("default"));
         fs::remove_dir_all(&dir).ok();
     }
 

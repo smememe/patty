@@ -33,6 +33,7 @@ const FRAME: usize = SIZE * ROW;
 const CMD_ROW: u8 = 0x16;
 const CMD_LIGHT: u8 = 0x17;
 /// 0, 1 and 2 are 100, 50 and 25%.
+const CMD_MASTER: u8 = 0x1A;
 const DIMMEST: u8 = 2;
 /// Sent as a brightness: the screen goes off at once, and comes on with any other. Firmware that
 /// cannot do that refuses it.
@@ -45,7 +46,7 @@ const ASK_FIRMWARE: [u8; 10] = [0xF0, 0x00, 0x32, 0x45, 0x00, 0x00, 0x00, 0x40, 
 const FIRMWARE_ASKS: usize = 2;
 /// Ours that lack something this Patty uses. Listed, not compared: 006 is newer than 051.
 /// When a newer one is recommended, those before it go here.
-const OLD_FIRMWARE: [&str; 2] = ["FM-1_051", "FM-1_006"];
+const OLD_FIRMWARE: [&str; 3] = ["FM-1_051", "FM-1_006", "FM-1_213"];
 /// The maker's V13, V14 and V15. Ours can be written over them.
 const STOCK_FIRMWARE: [&str; 3] = ["FM-1_009", "FM-1_014", "FM-1_015"];
 /// The maker's V16. Ours must not be written over it.
@@ -351,6 +352,8 @@ struct State {
     held: led::Held,
     /// Whether the connected device takes the lights of its buttons; None until it has been asked.
     leds: Option<bool>,
+    /// Whether the connected device tells where its MASTER knob is; None until it has been asked.
+    master: Option<bool>,
 }
 
 struct Lcd {
@@ -541,6 +544,15 @@ impl Lcd {
                             state.settled = false;
                             break (None, state.dark);
                         }
+                        // Only firmware that has the lights can have this too.
+                        None if drawn
+                            && !state.dark
+                            && state.leds == Some(true)
+                            && state.master.is_none() =>
+                        {
+                            state.settled = false;
+                            break (None, false);
+                        }
                         None => {
                             if sent > SIZE || again > 0 {
                                 crate::diag_log(&format!(
@@ -560,7 +572,12 @@ impl Lcd {
             };
             let Some(job) = job else {
                 asked_dark |= dark;
-                if self.probe_leds(out, connection, dark).is_err() {
+                let asked = if self.lock().leds.is_none() {
+                    self.probe_leds(out, connection, dark)
+                } else {
+                    self.ask_master(out, connection)
+                };
+                if asked.is_err() {
                     return;
                 }
                 continue;
@@ -644,13 +661,103 @@ impl Lcd {
                 return Err(Over);
             }
             state.leds = Some(found);
+            // Only firmware that has the lights can tell where the knob is.
+            if !found && state.master.is_none() {
+                state.master = Some(false);
+            }
         }
         crate::diag_log(&format!("fm1_leds={found}"));
+        if !found {
+            self.note_master();
+        }
         if let Err(e) = self.store_with(|store| store.leds = found) {
             eprintln!("Patty: {e}");
         }
         self.emit("main", "led-status", ());
         Ok(())
+    }
+
+    /// Asks where the MASTER knob is. The answer is what the knob sends when it is turned
+    /// (`on_master`); firmware that does not know the question refuses it or says nothing.
+    fn ask_master(&self, out: &mut MidiOutputConnection, connection: u64) -> Result<(), Over> {
+        for _ in 0..LED_PROBES {
+            {
+                let mut state = self.lock();
+                if state.connection != connection || hold(&mut state).is_some() {
+                    return Err(Over);
+                }
+                if state.master.is_some() {
+                    return Ok(());
+                }
+                state.reply = None;
+            }
+            if let Err(e) = out.send(&message(CMD_MASTER, &[])) {
+                eprintln!("Patty: could not ask for the knob: {e}");
+            }
+            let end = Instant::now() + REPLY_WAIT;
+            let mut state = self.lock();
+            while state.connection == connection
+                && state.master.is_none()
+                && state.reply.is_none()
+                && !state.dark
+            {
+                let left = end.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break;
+                }
+                state = self.wait(state, left);
+            }
+            if state.connection != connection {
+                return Err(Over);
+            }
+            // Asked again when there is light.
+            if state.dark || state.master.is_some() {
+                return Ok(());
+            }
+            if state.reply.is_some() {
+                break;
+            }
+        }
+        {
+            let mut state = self.lock();
+            if state.connection != connection {
+                return Err(Over);
+            }
+            if state.master.is_none() {
+                state.master = Some(false);
+            }
+        }
+        self.let_late_answers_pass(connection);
+        self.note_master();
+        if self.lock().master == Some(false) {
+            self.forget_knob();
+        }
+        Ok(())
+    }
+
+    /// Nothing tells where the knob is any more.
+    fn forget_knob(&self) {
+        if let Some(shared) = self.app.try_state::<Arc<Shared>>() {
+            shared.forget_master();
+        }
+    }
+
+    /// Remembers whether the last device had a knob that tells where it is, for the figure.
+    fn note_master(&self) {
+        let Some(has) = self.lock().master else {
+            return;
+        };
+        crate::diag_log(&format!("fm1_master={has}"));
+        if let Err(e) = self.store_with(|store| store.master = has) {
+            eprintln!("Patty: {e}");
+        }
+        self.emit("main", "lcd-status", ());
+        nudge(); // the mark on the screen comes or goes with it
+    }
+
+    fn has_master(&self) -> bool {
+        let master = self.lock().master;
+        master.unwrap_or_else(|| self.store().master)
     }
 
     /// Waits until no more answers come, but not for long.
@@ -716,6 +823,12 @@ impl Lcd {
             if state.connection != connection {
                 return;
             }
+            if !supported && state.master.is_none() {
+                state.master = Some(false);
+            } else if supported && state.supported == Some(false) && state.master == Some(false) {
+                // It takes pictures after all: the knob is asked for as well.
+                state.master = None;
+            }
             state.supported.replace(supported) != Some(supported)
         };
         self.changed.notify_all();
@@ -728,6 +841,8 @@ impl Lcd {
             if let Err(e) = self.store_with(|store| store.seen = true) {
                 eprintln!("Patty: {e}");
             }
+        } else {
+            self.note_master();
         }
         self.emit_status();
     }
@@ -791,9 +906,14 @@ impl Lcd {
         }
     }
 
-    /// The profile of the app in front, when the screen shows its name. None for Patty itself.
+    /// Whether the app in front matters: only for its name, with which the knob is shown (I-02).
+    fn follows_front(&self) -> bool {
+        shows_profile(&self.store().settings)
+    }
+
+    /// The profile of the app in front, when the screen needs it. None for Patty itself.
     fn front_profile(&self) -> Option<String> {
-        if !shows_profile(&self.store().settings) {
+        if !self.follows_front() {
             return None;
         }
         let front = crate::menus::frontmost_app()?;
@@ -802,9 +922,9 @@ impl Lcd {
         }
         Some(self.app.try_state::<Arc<Shared>>()?.profile_for_app(&front))
     }
-    /// The app in front is heard only while the screen shows its name.
+    /// The app in front is heard only while the screen needs it.
     fn hear_front(&self) {
-        let on = shows_profile(&self.store().settings);
+        let on = self.follows_front();
         crate::float::hear_front_for_lcd(&self.app, on);
     }
 }
@@ -834,6 +954,14 @@ fn nudge() {
 
 /// The app in front changed (float.rs hears it).
 pub fn front_changed() {
+    nudge();
+}
+
+/// The profiles were changed: one may have got its first preset, or lost its last.
+pub fn profiles_changed() {
+    if let Some(lcd) = LCD.get() {
+        lcd.hear_front();
+    }
     nudge();
 }
 
@@ -886,6 +1014,9 @@ struct Store {
     /// The last one had lights in its buttons that can be set.
     #[serde(default)]
     leds: bool,
+    /// The last one told where its MASTER knob is.
+    #[serde(default)]
+    master: bool,
     /// The name and the icon of the profile in use, for the window.
     #[serde(skip)]
     profile: Value,
@@ -983,6 +1114,7 @@ pub fn port_opened(port: &PortInfo) {
                 state.firmware = None;
                 state.held = led::Held::default();
                 state.leds = None;
+                state.master = None;
             }
         });
     }
@@ -1001,10 +1133,12 @@ pub fn port_closed(id: &str) {
             state.hands_off = None;
             state.held = led::Held::default();
             state.leds = None;
+            state.master = None;
             closed = true;
         }
     });
     if closed {
+        lcd.forget_knob();
         lcd.emit_status();
     }
 }
@@ -1029,6 +1163,28 @@ pub fn on_sysex(id: &str, bytes: &[u8]) {
             _ => state.hands_off = Some(Instant::now() + HANDS_OFF),
         }
     });
+}
+
+/// The MASTER knob told where it is. False for another FM-1.
+pub fn on_master(id: &str) -> bool {
+    let Some(lcd) = LCD.get() else { return false };
+    let first = {
+        let mut state = lcd.lock();
+        if state.port.as_ref().is_none_or(|port| port.id != id) {
+            return false;
+        }
+        state.master.replace(true) != Some(true)
+    };
+    lcd.changed.notify_all();
+    if first {
+        // Not here: this is the thread the signals come in on, and it is saved to a file.
+        thread::spawn(|| {
+            if let Some(lcd) = LCD.get() {
+                lcd.note_master();
+            }
+        });
+    }
+    true
 }
 
 /// A key of an FM-1 went down or up. Called for every one, so it only wakes the thread that sends
@@ -1088,6 +1244,10 @@ pub fn light_up() {
             // A key let go of in the dark was not heard. Told twice when the displays come on too.
             if state.dark {
                 state.held = led::Held::default();
+                // Nor was a turn of the knob.
+                if state.master == Some(true) {
+                    state.master = None;
+                }
             }
             state.dark = false;
             state.settled = false;
@@ -1497,7 +1657,8 @@ mod tests {
     #[test]
     fn only_firmware_that_needs_something_is_told_about() {
         use FirmwareNotice::*;
-        assert_eq!(firmware_notice("FM-1_213", true), None);
+        assert_eq!(firmware_notice("FM-1_231", true), None);
+        assert_eq!(firmware_notice("FM-1_213", true), Some(Old));
         assert_eq!(firmware_notice("FM-1_006", true), Some(Old));
         assert_eq!(firmware_notice("FM-1_051", false), Some(Old));
         for stock in ["FM-1_009", "FM-1_014", "FM-1_015"] {

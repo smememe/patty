@@ -3032,6 +3032,7 @@ mod tests {
             name: "Adobe Photoshop 2026".into(),
             app: Some(info.name.clone()),
             bindings: BTreeMap::new(),
+            action_sets: Default::default(),
         });
         // Matching against the stem returned by frontmost_app() succeeds across versions.
         let matched = cfg.profile_for_app(&stem_2027).unwrap();

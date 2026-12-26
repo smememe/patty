@@ -118,6 +118,9 @@ body.own-titlebar { grid-template-rows: 24px 44px 1fr; grid-template-areas: 'tit
 .titlebar > * { pointer-events: none; }
 .titlebar-logo { margin-right: 5px; }
 body.own-titlebar .modal-backdrop { top: 24px; }
+/* As dark as the rest behind a dialog, but still there to drag the window by. A second dialog darkens it again. */
+body:has(> .modal-backdrop:not([hidden], .tutorial)) .titlebar::after { content: ''; position: absolute; inset: 0; background: rgba(61, 49, 24, .38); pointer-events: none; }
+body:has(> .modal-backdrop:not([hidden], .tutorial) ~ .modal-backdrop:not([hidden], .tutorial)) .titlebar::after { background: rgba(61, 49, 24, .6156); }
 
 /* Top app bar */
 .appbar { grid-area: bar; display: flex; align-items: center; gap: 20px; padding: 0 16px 0 0; background: var(--md-surface); }
@@ -172,8 +175,11 @@ body.own-titlebar .modal-backdrop { top: 24px; }
 /* The colored track of the list is the divider, so the device starts right next to it. */
 body.list-open .workspace { padding-left: 0; }
 body.list-open .stage { border-top-left-radius: 0; border-bottom-left-radius: 0; }
-.listpane { position: relative; display: grid; grid-template-rows: minmax(0, 1fr); padding: 0; overflow: hidden; }
-.assign-list { list-style: none; margin: 0; padding: 0 0 8px; overflow-y: scroll; overflow-x: hidden; min-height: 0; }
+.listpane { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); padding: 0; overflow: hidden; }
+/* The action set the list is of (A-07). It stays while the list scrolls. The colour is that of the title bar, which it hangs from. */
+.list-preset { display: flex; align-items: center; gap: 5px; padding: 0 13px 0 10px; background: var(--md-outline-variant); color: var(--on-fill); font-size: 14px; height: 32px; font-weight: 700; }
+.list-preset[hidden] { display: none; }
+.assign-list { grid-row: 2; list-style: none; margin: 0; padding: 0 0 8px; overflow-y: scroll; overflow-x: hidden; min-height: 0; }
 /* A styled bar stays visible; macOS hides its own between scrolls. The track is always there, as the divider. */
 .assign-list::-webkit-scrollbar { width: 8px; }
 .assign-list::-webkit-scrollbar-track { background: var(--md-outline-variant); }
@@ -235,7 +241,7 @@ body.list-open .stage { border-top-left-radius: 0; border-bottom-left-radius: 0;
 .icon-btn svg, .dropdown svg, .add-group svg { fill: currentColor; display: block; }
 .icon-btn:hover { background: var(--fill-quiet); }
 .add-group { margin-left: -12px; }
-.add-group .add-btn { display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 100%; padding: 0; border: 0; background: transparent; color: var(--md-on-surface); }
+.add-group .add-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 100%; padding: 0; border: 0; background: transparent; color: var(--md-on-surface); }
 .add-group .add-btn:hover { background: var(--fill-quiet); }
 .icon-btn.list-toggle { margin: 0 0 0 12px; width: 32px; height: 32px; border: 1px solid var(--md-outline); border-radius: 6px; background: var(--md-surface-container-low); color: var(--md-on-surface); }
 .icon-btn.list-toggle:hover { background: var(--fill-quiet); }
@@ -266,6 +272,11 @@ body.list-open .icon-btn.list-toggle { margin: 0 6px; }
 .menu.compact .menu-item { height: 34px; padding: 0 14px; font-size: 13px; }
 .menu.compact .menu-item .check { display: none; }
 .menu.compact .menu-item:hover { background: var(--fill-quiet); }
+/* Not larger than the switch it belongs to. */
+.menu.small, .menu.small .menu { min-width: 0; padding: 4px 0; border-radius: 8px; }
+.menu.small .menu-item, .menu.small .menu-sub-body .menu-item { height: 26px; padding: 0 12px; font-size: 13px; }
+.menu.small .check { display: none; }
+.menu.small .menu-divider { margin: 4px 0; }
 .menu-svg { display: inline-flex; flex: none; }
 .menu-divider { height: 1px; margin: 6px 0; background: var(--md-outline-variant); }
 .menu-item.is-danger { color: var(--md-error); }
@@ -280,15 +291,65 @@ body.list-open .icon-btn.list-toggle { margin: 0 6px; }
 .device-color-swatch.on { border-color: #FFFFFF; box-shadow: 0 0 0 2px var(--md-primary); }
 
 /* Device stage */
-.stage { display: grid; grid-template-rows: auto auto 1fr; grid-template-areas: 'banner' 'stagebar' 'board'; position: relative; min-height: 0; background: var(--md-surface-container-low); border-radius: 16px; overflow: hidden; }
+.stage { container-type: inline-size; display: grid; grid-template-rows: auto auto 1fr; grid-template-areas: 'banner' 'stagebar' 'board'; position: relative; min-height: 0; background: var(--md-surface-container-low); border-radius: 16px; overflow: hidden; }
 .banner { display: flex; gap: 12px; align-items: center; padding: 12px 16px; background: var(--fill-quiet); color: var(--md-on-surface); }
 .banner .msg { flex: 1; }
 /* Swap mode: same height, line and title type as the 割り当て column title. */
 .banner.is-swap { padding: 9px 14px; border-bottom: 1px solid var(--md-outline-variant); }
 .banner.is-swap .msg { font-size: 16px; line-height: 22px; font-weight: 700; letter-spacing: .02em; }
 .banner.is-swap .cancel { height: 28px; padding: 0 14px; border: 1px solid var(--md-outline); }
-.stage-bar { grid-area: stagebar; display: flex; align-items: center; gap: 8px; padding: 10px 14px 0; min-height: 42px; }
-.offline { height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid var(--md-outline-variant); border-radius: 8px; background: var(--md-surface-container-low); font-size: 13px; color: var(--md-on-surface-variant); }
+.stage-bar { grid-area: stagebar; display: flex; align-items: center; gap: 8px; padding: 22px 10px 0 calc(12px + var(--figure-inset, 0px)); min-height: 54px; } /* nearer to the figure, which it is about, than to the devices above; starts where the figure does */
+/* Below the figure, not on it: its buttons are set while it is not connected too. */
+.offline { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); height: 36px; display: flex; align-items: center; padding: 0 20px; border-radius: 8px; background: #76716B; font-size: 16px; font-weight: 600; color: #fff; white-space: nowrap; }
+.presets { position: relative; min-width: 0; }
+.presets[hidden] { display: none; }
+/* A balloon from the MASTER knob, not another capsule with a line: the devices right above are one. */
+.preset-tabs { display: flex; height: 30px; border-radius: 7px; overflow: hidden; background: var(--fill-quiet); min-width: 0; }
+/* Only the one that is used has its name: the others are told by which way the knob points. */
+.preset-tab { flex: none; display: flex; align-items: center; gap: 5px; height: 100%; padding: 0 8px; border: 0; background: transparent; color: var(--md-on-surface); font-size: 14px; font-weight: 500; }
+/* The edges of two that touch lie on each other, and the one in use covers those beside it. */
+.preset-tab + .preset-tab { margin-left: -2px; }
+.preset-tab:not(.active, .is-off) + .preset-tab:not(.active, .is-off) { box-shadow: inset 1px 0 var(--fill-hover); }
+.preset-tab:not(.active, .is-off):hover { background: var(--fill-soft); }
+.preset-tab.active { position: relative; z-index: 1; flex: 0 1 auto; min-width: 38px; padding-right: 12px; overflow: hidden; }
+.preset-tab.active, .preset-tail.on { background: var(--fill); color: var(--on-fill); }
+.preset-tab.is-off { background: var(--md-surface-container-low); box-shadow: inset 0 0 0 2px var(--fill-quiet); }
+.preset-tab.is-off:first-child { border-radius: 7px 0 0 7px; }
+.preset-tab.is-off:last-child { border-radius: 0 7px 7px 0; }
+/* A device without the knob: numbers, in the same shape as the tabs of the knob. */
+.is-numbers .preset-tab { min-width: 40px; justify-content: center; padding: 0 13px; }
+.is-numbers .preset-tab.is-off .txt { opacity: .5; }
+.preset-tab.is-off:hover { background: var(--fill-soft); }
+.preset-tail { position: absolute; top: 100%; width: 14px; height: 8px; margin-left: -7px; background: var(--fill-quiet); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.preset-tab .txt, .preset-pick .txt, .list-preset .txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Orange: the one the MASTER knob is at, which is used now. */
+.knob-mark { flex: none; display: block; stroke-linecap: round; }
+.knob-mark path { fill: none; stroke: rgba(122, 82, 18, .28); stroke-width: 2.4; }
+.knob-mark .here { stroke: var(--md-on-surface-variant); }
+.knob-mark circle { fill: #57514B; }
+.knob-mark line { stroke: #FFFFFF; stroke-width: 1.8; }
+.is-off > .knob-mark, .is-off .preset-pick { opacity: .5; }
+.in-use .knob-mark .here { stroke: var(--accent); }
+/* One box each, apart from each other: they are three things, not a list. */
+.preset-title { padding: 8px 12px 0; font-size: 15px; line-height: 20px; font-weight: 700; color: var(--md-on-surface); }
+.preset-card { display: flex; align-items: center; height: 44px; margin: 14px 4px 0; padding-right: 10px; border-radius: 12px; background: var(--fill-quiet); color: var(--md-on-surface); }
+.preset-about { margin: 4px 12px 0 calc(12px + 1em); font-size: 12px; line-height: 18px; }
+.preset-about + .preset-card { margin-top: 12px; }
+.preset-card.active { background: var(--fill); color: var(--on-fill); }
+.preset-card.is-off { background: transparent; box-shadow: inset 0 0 0 2px var(--fill-quiet); }
+.preset-pick { flex: 1; display: flex; align-items: center; gap: 9px; min-width: 0; height: 100%; padding: 0 8px 0 12px; border: 0; border-radius: 12px; background: transparent; color: inherit; font-size: 14px; font-weight: 500; text-align: left; }
+.preset-card:not(.active):has(.preset-pick:not(:disabled):hover) { background: var(--fill-soft); }
+.preset-card .swap-switch { flex: none; padding: 0; }
+.preset-card .swap-switch:disabled { opacity: .35; cursor: default; }
+.preset-more { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-left: 8px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; }
+.preset-more svg { fill: currentColor; display: block; }
+.preset-more:hover { background: var(--md-surface-container-low); color: var(--accent); }
+.preset-card.is-off .preset-more:hover { background: var(--fill-quiet); }
+/* The knob is on a side that has no action set, or one turned off. */
+.preset-tab.knob-here, .preset-card.knob-here { box-shadow: inset 0 0 0 2px var(--fill); }
+.preset-tab.knob-here { position: relative; z-index: 1; }
+.preset-tab.knob-here > .knob-mark, .preset-card.knob-here .preset-pick { opacity: 1; }
+.stage-bar .swap-switch { flex: none; }
 .swap-switch { display: inline-flex; align-items: center; gap: 10px; height: 32px; padding: 0 4px 0 8px; border: 0; background: transparent; color: var(--md-on-surface-variant); font: inherit; font-size: 13px; cursor: pointer; }
 .swap-switch[hidden] { display: none; }
 .swap-switch-track { position: relative; width: 40px; height: 22px; border: 2px solid var(--switch-off); border-radius: 11px; background: var(--switch-off-track); box-sizing: border-box; transition: background .12s, border-color .12s; }
@@ -296,11 +357,15 @@ body.list-open .icon-btn.list-toggle { margin: 0 6px; }
 .swap-switch[aria-checked="true"] { color: var(--md-on-surface); }
 .swap-switch[aria-checked="true"] .swap-switch-track { background: var(--fill); border-color: var(--md-primary); }
 .swap-switch[aria-checked="true"] .swap-switch-thumb { top: 1px; left: 19px; width: 16px; height: 16px; background: var(--md-primary); }
-.board { display: grid; place-items: center; padding: 31px 12px 20px; min-height: 0; overflow: hidden; }
-.board.swap-mode .control:not(.inactive) { cursor: grab; }
+@container (max-width: 640px) { .stage-bar { gap: 6px; } .stage-bar .swap-switch { gap: 5px; padding: 0 2px; } }
+/* A row of its own, next to the figure it points at. */
+@container (max-width: 480px) { .stage-bar:has(.presets:not([hidden])) { flex-wrap: wrap; gap: 8px 3px; padding-top: 10px; } .stage-bar .swap-switch { gap: 3px; } .stage-bar .presets { order: 1; flex: 0 0 100%; } .preset-tabs { width: max-content; } .stage-bar:has(.presets:not([hidden])) .spacer { flex: 1 0 1px; } }
+.board { display: grid; place-items: center; padding: 19px 12px 20px; min-height: 0; overflow: hidden; }
+.board.swap-mode .control:not(.inactive, .preset) { cursor: grab; }
 .board.swap-mode .control.drag-source, .board.swap-mode .layout.themed .control.drag-source { opacity: .45; cursor: grabbing; }
 .board.swap-mode .select-ring.drag-target { display: inline; stroke: var(--select); stroke-width: 3; stroke-dasharray: 6 3; stroke-opacity: 1; }
 .rename-modal { max-width: 380px; }
+.board.disconnected { padding-bottom: 62px; }
 .board.disconnected .layout { opacity: .55; }
 .layout { display: block; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; outline: none; }
 /* Only here: in a printed sheet the drawing has its own size, which a browser that follows SVG 2 would let these replace. */
@@ -333,10 +398,12 @@ body.list-open .icon-btn.list-toggle { margin: 0 6px; }
 .layout.themed .control.assigned .assign.long { fill: var(--dev-at); font-weight: 600; }
 .layout.themed .control.knob.assigned .assign { fill: var(--dev-ink); font-weight: 700; }
 .layout.themed .control.knob .pointer { stroke: #FFFFFF; stroke-width: 2; }
+.layout.themed .control.knob .pointer.broad { stroke-width: 4; }
 .layout.themed .control .assign-icon, .layout.themed .control .assign-icon.long { color: var(--dev-at); pointer-events: none; }
 .layout.themed .select-ring { fill: none; display: none; pointer-events: none; }
 .layout.themed .select-ring.on-panel { stroke: #FFFFFF; stroke-width: 3.4; }
 .layout.themed .select-ring.on-body { stroke: var(--dev-body-ring, var(--dev-ink)); stroke-width: 3.4; }
+.layout.themed .select-ring.is-master { stroke-width: 2.5; }
 .layout.themed .select-ring.on-body.is-off { stroke: var(--dev-body-off-ring, var(--dev-ink)); }
 .layout.themed .select-ring.on-pad { stroke: var(--dev-select-ring, var(--dev-at)); stroke-width: 5; }
 .layout.themed .select-ring.hover:not(.selected):not(.hit):not(.learn-target) { display: inline; stroke-opacity: var(--dev-hover-opacity, .45); }
@@ -437,7 +504,11 @@ body.list-open .icon-btn.list-toggle { margin: 0 6px; }
 .board .layout :is(.control, .lcd-button) :is(.name, .caption) { letter-spacing: .06em; }
 .board .layout .control .caption.key-number { letter-spacing: .1em; }
 .board .layout .control:not(.knob) .assign { letter-spacing: .04em; }
-.board .layout :is(.control.knob, .lcd-button) .name { font-weight: 400; }
+/* Small and tight: which knob it is shows from its place, and the MASTER knob has its arcs right below. */
+.board .layout .control.knob .name { font-size: 12px; font-weight: 500; letter-spacing: .02em; }
+/* Larger: it says that the screen is a button, which its picture does not. */
+.board .layout .lcd-button .name { font-size: 15px; font-weight: 500; letter-spacing: .02em; }
+.board .layout .lcd-button .lcd-name-ja { font-size: 14px; font-weight: 600; }
 
 /* Inspector (right): the selected control, like the Stream Deck property inspector */
 .inspector { display: grid; grid-template-rows: 1fr auto; padding: 0; overflow: hidden; }
@@ -460,7 +531,6 @@ body.list-open .icon-btn.list-toggle { margin: 0 6px; }
 .log li.error { color: var(--md-error); }
 
 .stage > .banner { grid-area: banner; }
-.stage > .offline { grid-area: offline; }
 .stage > .board { grid-area: board; }
 
 /* Assignment editor (right pane) */
@@ -1185,7 +1255,6 @@ body:has(> .tutorial:not([hidden])) .titlebar { background: #F9C49B; color: #5A2
 /* The screen of the FM-1 on the board */
 .lcd-button { cursor: pointer; outline: none; }
 .lcd-hit { fill: transparent; }
-.lcd-gear { fill: var(--dev-ink, #fff); }
 .lcd-icon { fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 /* The ring of a knob: faint under the pointer, full while its window is open. */
 .lcd-ring { display: none; fill: none; stroke: var(--dev-body-ring, var(--dev-ink, #fff)); stroke-width: 3.4; stroke-opacity: var(--dev-hover-opacity, .45); }

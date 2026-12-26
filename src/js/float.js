@@ -3,6 +3,7 @@
 
 import { deviceBodyBounds } from './cheatsheet.js';
 import { textWidth } from './render.js';
+import { inPreset, setsOf, sheetsOf, splitPreset } from './preset.js';
 
 export const FLOAT_LONG_EDGE_PX = 1600;
 
@@ -13,9 +14,26 @@ export function floatShows(view, devices, id) {
   return (chosen.length ? chosen : devices.slice(0, 1)).some(d => d.id === id);
 }
 
-/** Binding shown for `key` in `profileId`. */
-export function floatBinding(config, profileId, key) {
-  return config?.profiles?.find(p => p.id === profileId)?.bindings?.[key] ?? null;
+/** The sheets of a device in each profile. */
+export const floatSheets = (config, device) => (config?.profiles ?? []).flatMap(p => sheetsOf(setsOf(p, device)).map(s => inPreset(p.id, s.side)));
+
+/** What a sheet of a device shows: the profile, its preset, and where the knob is when that is not on the side of the preset. */
+export function floatSheet(config, sheet, device) {
+  const [id, side] = splitPreset(sheet), profile = config?.profiles?.find(p => p.id === id), sets = setsOf(profile, device);
+  return { profile, sets, ...(sheetsOf(sets).find(s => s.side === side) ?? { preset: side }) };
+}
+
+/** The sheets there are, for float_cache.rs: `common`, and with the device before those that not all of them have. */
+const allSheets = config => [
+  ...(config?.profiles ?? []).map(p => p.id),
+  ...(config?.devices ?? []).flatMap(d => floatSheets(config, d.id).filter(sheet => splitPreset(sheet)[1]).map(sheet => `${d.id}/${sheet}`)),
+];
+
+/** Binding shown for `key` (`fm1/btn.FX`) on a sheet. */
+export function floatBinding(config, sheet, key) {
+  const slash = key.indexOf('/'), device = key.slice(0, slash);
+  const { profile, preset } = floatSheet(config, sheet, device);
+  return profile?.bindings?.[inPreset(device, preset) + key.slice(slash)] ?? null;
 }
 
 /**
@@ -28,6 +46,7 @@ export function floatBinding(config, profileId, key) {
 export function floatHits(svg, deviceId, assigned) {
   const [vx, vy, vw, vh] = svg.getAttribute('viewBox').split(' ').map(Number);
   const hits = [];
+  const n = (e, name) => Number(e.getAttribute(name));
   const add = (key, x, y, w, h, r) => hits.push({
     key: `${deviceId}/${key}`, x: (x - vx) / vw, y: (y - vy) / vh, w: w / vw, h: h / vh, r: r / vw,
   });
@@ -35,17 +54,20 @@ export function floatHits(svg, deviceId, assigned) {
     const id = g.getAttribute('data-control');
     const face = g.querySelector('.face');
     if (!face) continue;
-    const n = name => Number(face.getAttribute(name));
     if (face.tagName === 'circle') {
       [[':cw', 13], [':ccw', 28]].forEach(([dir, baseline]) => {
         const title = assigned(id + dir)?.tap;
         if (!title) return;
         const w = Math.max(40, Math.min(92, textWidth(`↻ ${title}`, 11)) + 8);
-        add(id + dir, n('cx') - w / 2, n('cy') + n('r') + baseline - 7.5, w, 15, 4);
+        add(id + dir, n(face, 'cx') - w / 2, n(face, 'cy') + n(face, 'r') + baseline - 7.5, w, 15, 4);
       });
     } else if (assigned(id)) {
-      add(id, n('x'), n('y'), n('width'), n('height'), n('rx'));
+      add(id, n(face, 'x'), n(face, 'y'), n(face, 'width'), n(face, 'height'), n(face, 'rx'));
     }
+  }
+  // Picks a preset: `picked_set` in config.rs. A little larger than it is drawn, which is small.
+  for (const e of svg.querySelectorAll('[data-set]')) {
+    add(`set:${e.getAttribute('data-set')}`, n(e, 'x'), n(e, 'y') - 5, n(e, 'width'), n(e, 'height') + 10, n(e, 'height') / 2);
   }
   return hits;
 }
@@ -82,10 +104,11 @@ const slotOf = (device, profile) => `${device}\0${profile}`;
 /** What each picture is drawn from, to tell which ones an edit touches. */
 function sources(config) {
   const map = new Map();
-  for (const p of config?.profiles ?? []) {
-    for (const d of config?.devices ?? []) {
-      const own = Object.entries(p.bindings ?? {}).filter(([key]) => key.startsWith(`${d.id}/`));
-      map.set(slotOf(d.id, p.id), JSON.stringify([d, own]));
+  for (const d of config?.devices ?? []) {
+    for (const sheet of floatSheets(config, d.id)) {
+      const { profile: p, preset } = floatSheet(config, sheet, d.id);
+      const own = Object.entries(p.bindings ?? {}).filter(([key]) => key.startsWith(`${inPreset(d.id, preset)}/`));
+      map.set(slotOf(d.id, sheet), JSON.stringify([d, own, p.actionSets?.[d.id]]));
     }
   }
   return map;
@@ -94,10 +117,10 @@ function sources(config) {
 /**
  * @param {object} o
  * @param {() => object} o.getConfig saved config
- * @param {(config: object, device: object, profileId: string, icons: object) => ({ key: string, hits: object[], edge: object | null, render: () => Promise<string> } | null)} o.picture
+ * @param {(config: object, device: object, profileId: string, icons: object) => ({ key: string, hits: object[], edge: object | null, drawnAs: string, render: () => Promise<string> } | null)} o.picture
  * @param {(ids: string[]) => Promise<object>} o.loadIcons
  * @param {(devices: object[], profiles: string[]) => Promise<void>} o.sendDevices
- * @param {(device: string, profile: string, pngBase64: string, hits: object[], edge: object | null) => Promise<void>} o.sendImage
+ * @param {(device: string, profile: string, pngBase64: string, hits: object[], edge: object | null, drawnAs: string) => Promise<void>} o.sendImage `drawnAs`: the device in the preset in the picture
  */
 export function createFloatSync({ getConfig, picture, loadIcons, sendDevices, sendImage, delayMs = 500, idleMs = 3000, flushMs = 1000, retryMs = 3000, onError = () => {} }) {
   const sent = new Map();
@@ -129,11 +152,10 @@ export function createFloatSync({ getConfig, picture, loadIcons, sendDevices, se
     try {
       const config = getConfig();
       const devices = config?.devices ?? [];
-      const profiles = (config?.profiles ?? []).map(p => p.id);
-      await sendDevices(devices.map(d => ({ id: d.id, name: d.name || d.id })), profiles);
+      await sendDevices(devices.map(d => ({ id: d.id, name: d.name || d.id })), allSheets(config));
       const icons = await loadIcons(floatIconIds(config));
       noteEdits(config);
-      const slots = profiles.flatMap(profile => devices.map(device => ({ device, profile, slot: slotOf(device.id, profile) })));
+      const slots = devices.flatMap(device => floatSheets(config, device.id).map(profile => ({ device, profile, slot: slotOf(device.id, profile) })));
       const wanted = new Set(slots.map(x => x.slot));
       const first = slots.filter(x => edited.has(x.slot));
       const rest = slots.filter(x => !edited.has(x.slot));
@@ -144,7 +166,7 @@ export function createFloatSync({ getConfig, picture, loadIcons, sendDevices, se
         const pic = picture(config, device, profile, icons);
         if (!pic || sent.get(slot) === pic.key) { edited.delete(slot); continue; }
         const job = pic.render()
-          .then(png => sendImage(device.id, profile, png, pic.hits ?? [], pic.edge ?? null))
+          .then(png => sendImage(device.id, profile, png, pic.hits ?? [], pic.edge ?? null, pic.drawnAs))
           .then(() => { sent.set(slot, pic.key); edited.delete(slot); });
         jobs.push(job);
         // Nobody is waiting for them while it is off: one at a time.

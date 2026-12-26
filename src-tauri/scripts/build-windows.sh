@@ -37,6 +37,8 @@ VERSION="$(node -e 'const fs = require("fs"); const c = JSON.parse(fs.readFileSy
 
 export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="lld-link"
 export RUSTFLAGS="-L native=$XWIN_DIR/crt/lib/x86_64 -L native=$XWIN_DIR/sdk/lib/um/x86_64 -L native=$XWIN_DIR/sdk/lib/ucrt/x86_64"
+# Messages of a panic name the source files: leave the name of the user who builds out of the program.
+export RUSTFLAGS="$RUSTFLAGS --remap-path-prefix=$HOME=home"
 
 cd "$ROOT_DIR"
 npx tauri build --target "$TARGET" --bundles nsis

@@ -3,6 +3,8 @@
 // FM-1 has too many keys for a list to be readable.
 
 import { ICONS } from './icon-data.js';
+import { darkenHex } from './device-themes.js';
+import { MASTER, SIDES } from './preset.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 /** Lucide draws at 2; a little heavier reads better on the small controls. */
@@ -323,6 +325,20 @@ function appendFitted(g, cx, y, s, maxWidth, size, cls, minSize = 9, hlRange = n
     }
   }
   appendHighlightedLine(g, cx, y, f.text, f.size, cls, span, hlStyle, maxWidth, fullTitle ?? (f.text !== s ? s : null));
+}
+
+/** The name of the action set below the MASTER knob: cut out of a band and larger, as it stands above the actions, whose names are
+    below the other knobs. As wide as fits beside those: eight letters at the full size, all ten at the smallest. */
+function appendKnobTitle(g, cx, top, s, deviceTheme) {
+  const f = fit(s, 114, 14, 11), h = Math.round(f.size * 1.5), cy = top + h / 2;
+  const w = textWidth(f.text, f.size) + (f.text.match(/[A-Z]/g)?.length ?? 0) * f.size * 0.15 + 8; // capitals are wider
+  g.append(el('rect', { x: cx - w / 2, y: cy - h / 2, width: w, height: h, rx: 4, fill: deviceTheme?.ink ?? '#111111' }));
+  const t = label(cx, cy, f.text, 'assign');
+  t.setAttribute('font-size', f.size);
+  t.style.fill = deviceTheme?.body ?? '#FFFFFF';
+  t.style.fontWeight = 800;
+  if (f.text !== s) t.append(el('title', {}, s));
+  g.append(t);
 }
 
 function fitted(x, y, s, maxWidth, size, cls, minSize = 9) {
@@ -906,6 +922,35 @@ export function imageIconNode(dataUrl, cx, cy, size) {
  * @param {{hideUnassignedCaptions?: boolean, idPrefix?: string, wrapLongText?: boolean, largeText?: boolean, monochromeImages?: boolean, largeIcons?: boolean}} [options]
  *   largeIcons: bigger icons for reading on screen; print keeps the smaller ones
  */
+/** The knob goes to the end of its turn, 142 degrees from the top. */
+const KNOB_TURN = { left: -1, top: 0, right: 1 };
+function knobArc(x, y, r, middle, half) {
+  const at = deg => { const a = (deg - 90) * Math.PI / 180; return `${(x + r * Math.cos(a)).toFixed(2)} ${(y + r * Math.sin(a)).toFixed(2)}`; };
+  return `M${at(middle - half)}A${r} ${r} 0 0 1 ${at(middle + half)}`;
+}
+
+/** Turns the MASTER knob in a picture. `turn`: 0 to 127, from one end to the other. */
+export function turnMaster(svg, turn) {
+  const pointer = svg?.querySelector('.pointer.master');
+  if (pointer) pointer.setAttribute('transform', `rotate(${turnAngle(turn)} ${pointer.getAttribute('x1')} ${pointer.dataset.cy})`);
+}
+/** What the FM-1 tells at a turn, measured: it grows evenly from level to level, and more slowly near the ends. */
+const TURNS = [[0, -142], [14, -90], [63, 0], [112, 90], [127, 142]];
+const LEVEL = 2; // this near to level or upright it is drawn as just that: by hand it is not told apart
+export function turnAngle(turn) {
+  const near = TURNS.find(([at]) => at % 127 && Math.abs(turn - at) <= LEVEL);
+  if (near) return near[1];
+  const k = Math.max(1, TURNS.findIndex(([at]) => at >= turn)), [v0, a0] = TURNS[k - 1], [v1, a1] = TURNS[k];
+  return a0 + ((turn - v0) * (a1 - a0)) / (v1 - v0);
+}
+
+/** The MASTER knob turned to one side, as a small mark before the name of a preset. Its colours are in styles.css. */
+export function knobMark(at) {
+  const arcs = SIDES.map(side => `<path d="${knobArc(11, 11, 9, 105 * KNOB_TURN[side], side === 'top' ? 49 : 34)}"${side === at ? ' class="here"' : ''}/>`).join('');
+  return `<svg class="knob-mark" viewBox="0 0 22 22" width="22" height="22" aria-hidden="true">${arcs}<circle cx="11" cy="11" r="5.6"/><line x1="11" y1="9.8" x2="11" y2="6.6" transform="rotate(${142 * KNOB_TURN[at]} 11 11)"/></svg>`;
+}
+
+/** `options.knob`: `{ used, title, turn, at }` where the MASTER knob changes the preset (A-07): the side of the one shown, what is written below, and where the knob is (0 to 127, or a side) when that is known. */
 export function renderLayout(layout, assigned, options = {}) {
   const {
     hideUnassignedCaptions = false,
@@ -917,6 +962,7 @@ export function renderLayout(layout, assigned, options = {}) {
     highlightSurface = { tap: '#050505', long: '#2B2930', knob: '#1C1A20' },
     deviceTheme = null,
     largeIcons = false,
+    knob = null,
   } = options;
   // Trim most of the empty margin around the body so the unit is drawn as large as the stage allows.
   const m = 14;
@@ -1018,6 +1064,8 @@ export function renderLayout(layout, assigned, options = {}) {
     r => cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h,
   );
   const FM1_RING_GAP = 1.7;
+  // The MASTER knob has arcs where the ring of the others is: a square down to the name below, whatever that is.
+  const MASTER_FRAME = 76, MASTER_LINE = 2.5, MASTER_TITLE = 13;
   const padGrid = deviceTheme?.padGrid ?? null;
   const padXs = padGrid
     ? [...new Set(layout.controls.filter(x => x.kind === 'pad').map(x => x.x))].sort((a, b) => a - b)
@@ -1040,7 +1088,8 @@ export function renderLayout(layout, assigned, options = {}) {
         };
       }
     }
-    const g = el('g', { class: `control ${c.kind}${c.inactive ? ' inactive' : ''}`, 'data-control': c.id });
+    const master = c.id === MASTER ? knob : null;
+    const g = el('g', { class: `control ${c.kind}${master ? ' preset' : c.inactive ? ' inactive' : ''}`, 'data-control': c.id });
     if (c.kind === 'knob') {
       if (deviceTheme && deviceTheme.keyDepth > 0) {
         g.append(el('circle', { cx: c.x, cy: c.y + deviceTheme.keyDepth, r: c.r, class: 'face-side knob-side' }));
@@ -1048,15 +1097,42 @@ export function renderLayout(layout, assigned, options = {}) {
       g.append(el('circle', { cx: c.x, cy: c.y, r: c.r, class: 'face' }));
       if (deviceTheme) {
         const onBody = !isInsideGroup(c.x, c.y);
-        ringNodes.push(el('circle', {
-          cx: c.x,
-          cy: c.y,
-          r: c.r + FM1_RING_GAP,
-          class: `select-ring ${onBody ? 'on-body' : 'on-panel'}`,
-          'data-ring-for': c.id,
-        }));
+        const size = MASTER_FRAME - MASTER_LINE;
+        ringNodes.push(master
+          ? el('rect', {
+            x: c.x - size / 2, y: c.y + c.r + MASTER_TITLE - MASTER_LINE / 2 - size, width: size, height: size, rx: 10,
+            class: 'select-ring on-body is-master', 'data-ring-for': c.id,
+          })
+          : el('circle', {
+            cx: c.x,
+            cy: c.y,
+            r: c.r + FM1_RING_GAP,
+            class: `select-ring ${onBody ? 'on-body' : 'on-panel'}`,
+            'data-ring-for': c.id,
+          }));
       }
-      g.append(el('line', { x1: c.x, y1: c.y - 6, x2: c.x, y2: c.y - c.r + 2, class: 'pointer' }));
+      if (master) {
+        const light = deviceTheme && deviceTheme.ink !== '#FFFFFF';
+        const lit = deviceTheme?.ink ?? '#111111'; // as what is written below
+        const unlit = deviceTheme ? darkenHex(deviceTheme.body, light ? 0.82 : 0.7) : '#CCCCCC';
+        // Around the knob as it is seen, with its side below. That is higher than it is wide: the arcs
+        // on the left and right come closer by as much, for the same room all around.
+        const down = (deviceTheme?.keyDepth ?? 0) / 2;
+        for (const side of SIDES) {
+          g.append(el('path', {
+            d: knobArc(c.x - KNOB_TURN[side] * down, c.y + down, c.r + 6.4, 105 * KNOB_TURN[side], side === 'top' ? 51 : 35),
+            fill: 'none', stroke: side === master.used ? lit : unlit, 'stroke-width': 4, 'stroke-linecap': 'round', class: 'preset-arc',
+          }));
+        }
+      }
+      // The line is where the knob is, and the arc is what is used.
+      const angle = master && (master.turn != null ? turnAngle(master.turn) : 142 * KNOB_TURN[master.at ?? master.used]);
+      const turned = master?.used ? { 'data-cy': c.y, transform: `rotate(${angle} ${c.x} ${c.y})` } : {};
+      // On the board the one of MASTER is broader, as on the FM-1.
+      const broad = master && 'turn' in master, top = c.y - c.r + (broad ? 1.2 : 2);
+      g.append(el('line', { x1: c.x, y1: broad ? top + 12 : c.y - 6, x2: c.x, y2: top, class: `pointer${master ? ' master' : ''}${broad ? ' broad' : ''}`, ...turned }));
+      // A little below the middle of the two lines (↻ and ↺) of the other knobs.
+      if (master?.title) appendKnobTitle(g, c.x, c.y + c.r + MASTER_TITLE, master.title, deviceTheme);
       g.append(label(c.x, c.y - c.r - 13, c.label, 'name'));
       if (!c.inactive) {
         const rawCw = assigned(c.id + ':cw'), rawCcw = assigned(c.id + ':ccw');

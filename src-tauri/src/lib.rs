@@ -15,6 +15,7 @@ mod menus;
 mod midi;
 mod modtap;
 mod music;
+mod preset;
 mod quit;
 mod runtime;
 mod sender;
@@ -497,6 +498,30 @@ fn get_config(shared: State<'_, Arc<Shared>>, problem: State<'_, LoadProblem>) -
         path: rt.path().display().to_string(),
         problem: problem.0.clone(),
     }
+}
+
+/// The side the MASTER knob is on, null while that is not known (the window also receives `preset-side` when it changes).
+#[tauri::command]
+fn preset_side(shared: State<'_, Arc<Shared>>) -> Option<config::Preset> {
+    shared.rt.lock().unwrap_or_else(|p| p.into_inner()).side()
+}
+
+/// How far the MASTER knob is turned, 0 to 127 (the window also receives `master-turned`).
+#[tauri::command]
+fn master_turn(shared: State<'_, Arc<Shared>>) -> Option<u8> {
+    let rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
+    rt.turn()
+}
+
+/// The buttons 1, 2 and 3 of a device without the knob (the window also receives `sets-in-use`).
+#[tauri::command]
+fn pick_action_set(
+    shared: State<'_, Arc<Shared>>,
+    profile: String,
+    device: String,
+    side: config::Preset,
+) -> Result<(), String> {
+    shared.pick_set(&profile, &device, side)
 }
 
 #[tauri::command]
@@ -2024,6 +2049,7 @@ async fn set_float_image(
     png_base64: String,
     hits: Vec<float::Hit>,
     edge: Option<float::Edge>,
+    drawn_as: Option<String>,
 ) -> Result<(), String> {
     float::set_image(
         device,
@@ -2031,6 +2057,7 @@ async fn set_float_image(
         icons::base64_decode(&png_base64)?,
         hits,
         edge,
+        drawn_as,
     )
 }
 
@@ -3436,6 +3463,13 @@ pub fn run() {
                     *note,
                     false,
                 ),
+                midi::MidiMessage::ControlChange {
+                    channel: 1,
+                    controller: preset::CONTROLLER,
+                    value,
+                } if lcd::is_screen_port(&port.name) && lcd::on_master(&port.id) => {
+                    shared.on_master(*value);
+                }
                 _ => {}
             });
             let on_disconnect: midi::DisconnectHandler = Arc::new(move |gone| {
@@ -3458,6 +3492,9 @@ pub fn run() {
                 lcd_view,
                 set_lcd_settings,
                 lcd_board,
+                preset_side,
+                master_turn,
+                pick_action_set,
                 fm1_firmware,
                 led_mode,
                 set_led_mode,

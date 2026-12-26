@@ -5,8 +5,7 @@ import { readFileSync } from 'node:fs';
 import {
   adjustHighlightRange, autoHighlightTextColor, remapHighlightRangeForTrim, fit,
   hexToGrayscale, iconNode, renderLayout, resolveHighlightRange, resolveHighlightStyle,
-  textWidth, utf16ToCodePointOffset, wrapTextLines,
-} from '../src/js/render.js';
+  textWidth, utf16ToCodePointOffset, wrapTextLines, turnAngle } from '../src/js/render.js';
 
 const fm1Layout = JSON.parse(readFileSync(new URL('../src/layouts/fm1.json', import.meta.url), 'utf8'));
 const smcLayout = JSON.parse(readFileSync(new URL('../src/layouts/smc-pad-pocket.json', import.meta.url), 'utf8'));
@@ -19,6 +18,7 @@ class FakeElement {
     this.children = [];
     this.textContent = '';
     this.innerHTML = '';
+    this.style = { setProperty() {} };
     this.classList = {
       add: (...names) => {
         const cur = new Set((this.attrs.get('class') ?? '').split(/\s+/).filter(Boolean));
@@ -966,6 +966,25 @@ describe('render.js icon and label layout', () => {
     assert.equal(remapHighlightRangeForTrim('   ', { start: 0, end: 3 }), null);
   });
 
+  test('the MASTER knob has a square around it down to its name, whatever that is (A-07)', () => {
+    const c = fm1Layout.controls.find(x => x.id === 'knob.MASTER');
+    const theme = { body: '#FF6B2B', ink: '#FFFFFF', key: '#EE9977', keyDepth: 4, bodyDepth: 10 };
+    const all = el => [el, ...el.children.filter(x => x.children).flatMap(all)];
+    const place = title => {
+      const svg = renderLayout(fm1Layout, () => null, { deviceTheme: theme, knob: { used: 'left', title } });
+      const frame = all(svg).find(e => e.getAttribute('data-ring-for') === 'knob.MASTER'), num = (e, k) => Number(e.getAttribute(k));
+      assert.equal(frame.tag, 'rect');
+      assert.equal(frame.getAttribute('width'), frame.getAttribute('height'));
+      const name = title && findControl(svg, 'knob.MASTER').children.find(e => e.tag === 'rect');
+      return { x: num(frame, 'x'), size: num(frame, 'width'), bottom: num(frame, 'y') + num(frame, 'height') + 1.25, name: name ? num(name, 'y') : null };
+    };
+    const none = place(undefined), short = place('Left'), long = place('ABCDEFGHIJ');
+    assert.deepEqual({ ...short, name: null }, none);
+    assert.deepEqual(short, long);
+    assert.equal(short.name, short.bottom);
+    assert.equal(short.bottom, c.y + c.r + 13);
+  });
+
   test('task 70: knobs omit side triangle arrows while keeping CW/CCW label lines', () => {
     const knob = fm1Layout.controls.find(c => c.kind === 'knob' && !c.inactive);
     assert.ok(knob);
@@ -1059,4 +1078,10 @@ describe('largeText: names on the device drawing', () => {
     assert.ok(lines.length <= 4 && lines.at(-1).text.endsWith('…'));
     for (const line of lines) assert.ok(textWidth(line.text, line.size) <= key.w - 6);
   });
+});
+
+test('the MASTER knob is drawn as it was measured, and level is level', () => {
+  assert.deepEqual([0, 13, 15, 63, 112, 127].map(turnAngle), [-142, -90, -90, 0, 90, 142]);
+  const all = Array.from({ length: 128 }, (_, turn) => turnAngle(turn));
+  assert.ok(all.every((angle, i) => !i || angle >= all[i - 1]));
 });

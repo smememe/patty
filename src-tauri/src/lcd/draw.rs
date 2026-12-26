@@ -11,6 +11,8 @@ use rustybuzz::ttf_parser::{self, GlyphId, OutlineBuilder, Tag};
 use rustybuzz::{Face as Shaper, UnicodeBuffer, Variation};
 use std::sync::OnceLock;
 
+use crate::config::Preset;
+
 pub mod preview;
 #[cfg(target_os = "macos")]
 mod system_text;
@@ -27,6 +29,9 @@ const ACCENT: Rgb = [0xF2, 0x60, 0x1F];
 const STRIP: f32 = 22.0;
 const BELOW: f32 = SIDE - STRIP;
 const ON_STRIP: f32 = STRIP / 2.0;
+const KNOB_LEFT: f32 = SIDE - 22.0;
+const KNOB_FACE: Rgb = [0x47, 0x4C, 0x58];
+const UNLIT: Rgb = [0x5A, 0x5F, 0x6B];
 const ICON: f32 = 18.0;
 /// A mark made of dots: 12 of them, 2 px each. The last row is empty, so it may go past the strip.
 const DOT_ICON: f32 = 24.0;
@@ -125,6 +130,15 @@ pub struct Label<'a> {
     pub plain: bool,
 }
 
+/// The MASTER knob at the end of the strip above (A-07).
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Knob {
+    /// The side it is turned to.
+    pub at: Preset,
+    /// The side of the preset in use: that of the first one when none was made for where it is turned to.
+    pub used: Preset,
+}
+
 /// What `screen()` gives: what the screen shows at a moment. With nothing chosen, it is all black (as when off).
 #[derive(Clone, Debug)]
 pub struct Screen<'a> {
@@ -145,6 +159,17 @@ pub struct Screen<'a> {
     pub below: Option<Label<'a>>,
     pub image: Option<&'a RgbaImage>,
     pub cover: Option<&'a RgbaImage>,
+    pub knob: Option<Knob>,
+}
+
+impl Screen<'_> {
+    /// The knob goes with the name of the app: beside the time or a song it says nothing about them.
+    pub fn with_knob(self, settings: &Settings, knob: Option<Knob>) -> Self {
+        Screen {
+            knob: knob.filter(|_| settings.top == Some(Top::Profile)),
+            ..self
+        }
+    }
 }
 
 /// What the screen is set to (src/js/lcd-state.js, after `readSettings`).
@@ -238,6 +263,7 @@ pub fn screen<'a>(
         below: None,
         image: None,
         cover: None,
+        knob: None,
     };
     if settings.off {
         return blank;
@@ -1292,7 +1318,8 @@ impl Painter<'_> {
     }
 
     /// A name on the strip whose top is `y`.
-    fn name_pill(&mut self, label: &Label<'_>, y: f32) {
+    /// `end`: how much is taken at its right end.
+    fn name_pill(&mut self, label: &Label<'_>, y: f32, end: f32) {
         let used = self.look;
         let (mut image, mut mark) = (label.image, label.mark);
         if self.look.dots
@@ -1309,7 +1336,7 @@ impl Painter<'_> {
             if self.look.dots { 200.0 } else { 208.0 }
         } else {
             228.0
-        };
+        } - end;
         let spec = if before || self.pill_width(&label.name, self.pill(17.0)) <= room {
             self.pill(17.0)
         } else {
@@ -1383,6 +1410,40 @@ impl Painter<'_> {
             WHITE,
             0.0,
         );
+    }
+
+    /// The knob, with the part of its turn that is in use lit. The line stops short of the arcs, or it
+    /// looks like the hand of a gauge.
+    fn knob(&mut self, knob: Knob) {
+        let (cx, cy) = (KNOB_LEFT + ICON / 2.0, STRIP / 2.0);
+        let turn = |side: Preset| match side {
+            Preset::Left => -1.0,
+            Preset::Top => 0.0,
+            Preset::Right => 1.0,
+        };
+        let around = (cx - 10.0, cy - 10.0, cx + 10.0, cy + 10.0);
+        for side in [Preset::Left, Preset::Top, Preset::Right] {
+            let (middle, half) = (
+                105.0_f32 * turn(side),
+                if side == Preset::Top { 52.0_f32 } else { 37.0 },
+            );
+            let color = if side == knob.used { WHITE } else { UNLIT };
+            self.c.shade(around, color, |x, y| {
+                let (dx, dy) = (x - cx, y - cy);
+                let angle = dx.atan2(-dy).to_degrees();
+                let off = (angle - middle).clamp(-half, half) + middle;
+                let (sin, cos) = off.to_radians().sin_cos();
+                0.9 + 0.5 - (dx - 8.0 * sin).hypot(dy + 8.0 * cos)
+            });
+        }
+        self.c
+            .shade(around, KNOB_FACE, |x, y| 5.5 - (x - cx).hypot(y - cy));
+        let (sin, cos) = (142.0_f32 * turn(knob.at)).to_radians().sin_cos();
+        self.c.shade(around, WHITE, |x, y| {
+            let (dx, dy) = (x - cx, y - cy);
+            let along = (dx * sin - dy * cos).clamp(0.0, 2.8);
+            1.1 + 0.5 - (dx - along * sin).hypot(dy + along * cos)
+        });
     }
 
     /// Made of dots, 午前 and 午後 are hard to read: AM and PM are used with either date.
@@ -1699,15 +1760,24 @@ pub fn draw(state: &Screen<'_>) -> Canvas {
         Some(Main::Jacket) => p.record(state),
         None => {}
     }
+    let knob = state.knob.filter(|_| state.profile.is_some());
+    let end = if knob.is_some() {
+        SIDE - KNOB_LEFT
+    } else {
+        0.0
+    };
     if state.top_date {
         p.date_pill(state, 0.0);
     } else if let Some(profile) = &state.profile {
-        p.name_pill(profile, 0.0);
+        p.name_pill(profile, 0.0, end);
+    }
+    if let Some(knob) = knob {
+        p.knob(knob);
     }
     match state.foot {
         Some(Foot::Song) => {
             if let Some(below) = &state.below {
-                p.name_pill(below, BELOW);
+                p.name_pill(below, BELOW, 0.0);
             }
         }
         Some(Foot::Clock) => p.date_pill(state, BELOW),
@@ -1968,6 +2038,44 @@ mod tests {
         assert!(lit(&c, 0, 0, SIZE, 28) > 50);
         assert!(lit(&c, 0, 212, SIZE, SIZE) > 50);
         assert_eq!(lit(&c, 0, 28, SIZE, 212), 0);
+    }
+
+    #[test]
+    fn the_knob_lights_the_part_in_use_and_only_beside_the_name_of_the_app() {
+        let app = || Label {
+            name: "A".into(),
+            ..Label::default()
+        };
+        let shot = |top, knob| {
+            let settings = Settings {
+                top,
+                ..Settings::default()
+            };
+            let now = at_noon();
+            let s = screen(&settings, now, Some(app()), None, None, Some("B"));
+            draw(&s.with_knob(&settings, knob))
+        };
+        let turned = |at, used| shot(Some(Top::Profile), Some(Knob { at, used }));
+        let lit_at = |c: &Canvas, x: usize, y: usize| c.px[y * SIZE + x][0] > 200;
+        let (left, right) = (Preset::Left, Preset::Right);
+        let c = turned(left, left);
+        assert!(lit_at(&c, 219, 11) && !lit_at(&c, 235, 11));
+        let c = turned(right, right);
+        assert!(lit_at(&c, 234, 11) && !lit_at(&c, 219, 11));
+        // Turned to a side that has no preset.
+        let c = turned(right, Preset::Top);
+        assert!(lit_at(&c, 227, 3) && !lit_at(&c, 234, 11));
+        let knob = Some(Knob {
+            at: left,
+            used: left,
+        });
+        for top in [None, Some(Top::Date), Some(Top::Song)] {
+            assert!(shot(top, knob).px == shot(top, None).px, "{top:?}");
+        }
+    }
+
+    fn at_noon() -> Moment {
+        at(2026, 12, 26, 12, 0)
     }
 
     #[test]

@@ -102,6 +102,7 @@ export function screen(settings, now, { profile = null, image = null, cover = nu
   const at = new Date(now);
   return {
     ...settings, images: null, image, cover, now: at, profile: above(settings, profile, song, at), below,
+    knob: (settings.top === 'profile' && profile?.knob) || null, // it goes with the name of the app
   };
 }
 

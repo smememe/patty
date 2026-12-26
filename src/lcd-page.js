@@ -280,7 +280,7 @@ async function paintFromApp() {
     const ask = {
       settings,
       now: [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()],
-      profile: profile && { name: profile.name, dots: profile.dots ?? null, image: Boolean(profile.image) },
+      profile: profile && { name: profile.name, knob: profile.knob ?? null, dots: profile.dots ?? null, image: Boolean(profile.image) },
       song: song?.name ?? null,
     };
     const key = JSON.stringify(ask);
@@ -416,7 +416,7 @@ async function showLive(next) {
   const playing = next.profile?.song ?? null;
   const art = song?.art === playing?.art ? cover : await readImage(playing?.art);
   if (newest !== next) return; // a newer one came while the image was read
-  profile = next.profile && { name: next.profile.name, url: next.profile.image, image, dots: next.profile.dots };
+  profile = next.profile && { name: next.profile.name, url: next.profile.image, image, dots: next.profile.dots, knob: next.profile.knob };
   cover = art;
   if (JSON.stringify(song) === JSON.stringify(playing)) { paint(); return; }
   song = playing;

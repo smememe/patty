@@ -221,11 +221,11 @@ function box(ctx, x, y, w, h, r, color) {
 const width = (ctx, s, f = pill()) => { ctx.font = f; return face.dots ? setDots(ctx, s, 1, 1)[1] : ctx.measureText(s).width; };
 
 /** A name on the strip whose top is `y`. `plain`: it has characters that only the font of the system has. */
-function namePill(ctx, { name, image, mark, dots: dotted, plain }, y = 0) {
+function namePill(ctx, { name, image, mark, dots: dotted, plain }, y = 0, end = 0) {
   const used = face;
   if (face.dots && Object.hasOwn(DOT_ICONS, dotted)) { image = null; mark = dotted; }
   if (plain && !face.dots) face = FACES[0]; // the small font of the dots has them
-  const before = image || mark, room = before ? (face.dots ? 200 : 208) : 228, f = before || width(ctx, name) <= room ? pill() : pill(16);
+  const before = image || mark, room = (before ? (face.dots ? 200 : 208) : 228) - end, f = before || width(ctx, name) <= room ? pill() : pill(16);
   let label = name;
   while (label.length > 1 && width(ctx, label, f) > room) label = `${label.replace(/…$/, '').slice(0, -1)}…`;
   box(ctx, 0, y, SIZE, STRIP, 0, PILL);
@@ -246,6 +246,24 @@ const FOOT = {
   song: (ctx, s) => namePill(ctx, s.below, BELOW),
   clock: datePill,
 };
+
+const KNOB_LEFT = SIZE - 22;
+/** The MASTER knob at the end of the strip above. `at`: the side it is turned to, `used`: the preset in use ('left', 'top' or 'right'). */
+export function knob(ctx, { at = 'top', used = 'top' }) {
+  const x = KNOB_LEFT + ICON / 2, y = STRIP / 2, turn = { left: -1, right: 1 }, rad = a => (a - 90) * Math.PI / 180;
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineWidth = 1.8;
+  for (const side of ['left', 'top', 'right']) {
+    const middle = 105 * (turn[side] ?? 0), half = side === 'top' ? 52 : 37;
+    ctx.strokeStyle = side === used ? WHITE : '#5A5F6B';
+    ctx.beginPath(); ctx.arc(x, y, 8, rad(middle - half), rad(middle + half)); ctx.stroke();
+  }
+  ctx.fillStyle = '#474C58'; ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill();
+  const a = rad(142 * (turn[at] ?? 0));
+  ctx.strokeStyle = WHITE; ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 2.8 * Math.cos(a), y + 2.8 * Math.sin(a)); ctx.stroke();
+  ctx.restore();
+}
 
 /** The big time, with 午前 or 午後 before it; smaller when the two would not fit. */
 function bigTime(ctx, [half, time], y, k) {
@@ -382,6 +400,7 @@ export function draw(ctx, state) {
   ctx.fillRect(0, 0, SIZE, SIZE);
   const top = state.profile ? STRIP + 6 : 0, bottom = state.foot ? BELOW - 6 : SIZE;
   if (state.main) (face.dots && DOTS[state.main] || MAIN[state.main])(ctx, state, (top + bottom) / 2, bottom - top);
-  if (state.profile) namePill(ctx, state.profile);
+  if (state.profile) namePill(ctx, state.profile, 0, state.knob ? SIZE - KNOB_LEFT : 0);
+  if (state.profile && state.knob) knob(ctx, state.knob);
   if (state.foot) FOOT[state.foot](ctx, state);
 }

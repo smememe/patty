@@ -10,6 +10,7 @@
 <body>
   <div id="titlebar" class="titlebar" data-tauri-drag-region hidden><svg class="titlebar-logo" viewBox="-2 -2 213 221" width="14" height="14" aria-hidden="true"><mask id="titlebar-gap" maskUnits="userSpaceOnUse" x="-2" y="-2" width="213" height="221"><rect x="-2" y="-2" width="213" height="221" fill="#fff"/><g fill="#000" stroke="#000" stroke-width="22"><path d="M28.98,119.43s99.44-31.16,163.84-67.54C249.9,19.65,144.89-26.54,57.74,19.21-2.47,50.82-5.44,92.85,4.15,115.51c5.39,12.73,24.84,3.92,24.84,3.92Z"/><path d="M24.9,146.4c40.18,2.59,139.44,18.31,163.02,23.99,32.69,7.87,15.13,49.19-28.82,46.61-34.56-2.03-92.28-12.23-137.35-28.79C-.3,180.1.27,144.81,24.9,146.4Z"/></g></mask><g fill="currentColor"><g mask="url(#titlebar-gap)"><rect x="23.03" y="82.46" width="52.76" height="52.76" rx="8.62" transform="translate(8.22 -3.37) rotate(4.26)"/><rect x="86.03" y="87.29" width="52.76" height="52.76" rx="8.62" transform="translate(8.75 -8.03) rotate(4.26)"/><rect x="149.03" y="92.12" width="52.76" height="52.76" rx="8.62" transform="translate(9.29 -12.7) rotate(4.26)"/></g><path d="M28.98,119.43s99.44-31.16,163.84-67.54C249.9,19.65,144.89-26.54,57.74,19.21-2.47,50.82-5.44,92.85,4.15,115.51c5.39,12.73,24.84,3.92,24.84,3.92Z"/><path d="M24.9,146.4c40.18,2.59,139.44,18.31,163.02,23.99,32.69,7.87,15.13,49.19-28.82,46.61-34.56-2.03-92.28-12.23-137.35-28.79C-.3,180.1.27,144.81,24.9,146.4Z"/></g></svg><span>Patty</span></div>
   <aside id="list-pane" class="pane listpane" aria-label="アクション一覧" hidden>
+      <div id="list-preset" class="list-preset" hidden><span class="mark"></span><span class="txt"></span></div>
       <ul id="assign-list" class="assign-list"></ul>
     </aside>
   <header class="appbar">
@@ -33,12 +34,16 @@
         <button class="cancel btn-tonal">やめる</button>
       </div>
       <div class="stage-bar">
-        <div id="offline" class="offline" hidden>このデバイスはつながっていません</div>
+        <div id="presets" class="presets" role="group" aria-label="アクションセット" hidden>
+          <div id="preset-tabs" class="preset-tabs"></div>
+          <span id="preset-tail" class="preset-tail" aria-hidden="true"></span>
+        </div>
         <span class="spacer"></span>
-        <button id="float-btn" class="swap-switch" type="button" role="switch" aria-checked="false" hidden><span class="swap-switch-label">チートシートを表示</span><span class="swap-switch-track" aria-hidden="true"><span class="swap-switch-thumb"></span></span></button>
-        <button id="swap-mode-btn" class="swap-switch" type="button" role="switch" aria-checked="false"><span class="swap-switch-label">入れ替えモード</span><span class="swap-switch-track" aria-hidden="true"><span class="swap-switch-thumb"></span></span></button>
+        <button id="float-btn" class="swap-switch" type="button" role="switch" aria-checked="false" hidden><span class="swap-switch-label">チートシート</span><span class="swap-switch-track" aria-hidden="true"><span class="swap-switch-thumb"></span></span></button>
+        <button id="swap-mode-btn" class="swap-switch" type="button" role="switch" aria-checked="false"><span class="swap-switch-label">入れ替え</span><span class="swap-switch-track" aria-hidden="true"><span class="swap-switch-thumb"></span></span></button>
       </div>
       <div id="board" class="board"></div>
+      <div id="offline" class="offline" hidden>このデバイスはつながっていません</div>
     </main>
 
     <aside class="pane inspector" aria-label="アクション">
@@ -132,7 +137,7 @@
             </div>
           </div>
           <div class="settings-row">
-            <span class="settings-version"><img src="app-icon.png" width="22" height="22" alt="" /><span id="settings-version">Patty v1.1.0</span></span>
+            <span class="settings-version"><img src="app-icon.png" width="22" height="22" alt="" /><span id="settings-version">Patty v1.2.0</span></span>
             <button id="settings-check-update" type="button" class="btn-tonal small-btn mini-btn">アップデートを確認</button>
           </div>
           <div id="settings-update-status" class="settings-update-status" hidden></div>
@@ -163,7 +168,7 @@
       </div>
       <div class="modal-body">
         <label class="field">
-          <span class="field-label">デバイス名</span>
+          <span id="rename-label" class="field-label">デバイス名</span>
           <input id="rename-input" type="text" maxlength="16" />
         </label>
         <div class="modal-actions">

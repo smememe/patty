@@ -76,6 +76,8 @@ if "$notarize"; then
 fi
 
 cd "$ROOT_DIR"
+# Messages of a panic name the source files: leave the name of the user who builds out of the program.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=home"
 export PATH="$ROOT_DIR/node_modules/.bin:$PATH"
 if ! command -v tauri >/dev/null 2>&1; then
   echo "エラー: tauri が見つかりません。npm install を実行してください。" >&2

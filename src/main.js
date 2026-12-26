@@ -2,8 +2,9 @@ import {
   DEFAULT_INSTANCES, buildIndex, matchNote, portMatches, firstNote, learnInstance, newInstance, relearned, unknownPlugged, isOtherControl, connectedInstances, pickDefaultInstance, pickDefaultControl, controlsForList, hasVentBetween, controlNotes, shouldRemindPermission,
 } from './js/devices.js';
 import {
-  renderLayout, isHexColor, resolveHighlightStyle,
+  renderLayout, knobMark, isHexColor, resolveHighlightStyle,
   resolveHighlightRange, adjustHighlightRange, remapHighlightRangeForTrim, utf16ToCodePointOffset,
+  turnMaster,
 } from './js/render.js';
 import { deviceThemesForLayout, resolveDeviceTheme } from './js/device-themes.js';
 import { ICON_GROUPS, ICONS } from './js/icon-data.js';
@@ -30,8 +31,9 @@ import { readVolume, soundPlayer } from './js/sounds.js';
 import { firmwareNotice, staysClosed } from './js/firmware-notice.js';
 import { blockBrowserKeys } from './js/browser-keys.js';
 import { changedSlots, createUndo, dropsAction, typesText, undoKey } from './js/undo.js';
-import { FLOAT_LONG_EDGE_PX, createFloatSync, floatBinding, floatEdge, floatHits, floatShows } from './js/float.js';
+import { FLOAT_LONG_EDGE_PX, createFloatSync, floatBinding, floatEdge, floatHits, floatSheet, floatShows } from './js/float.js';
 import { stepper } from './js/stepper.js';
+import { PRESET_NAME_MAX, SETS, SIDES, givenName, hasActions, hasKnob, hasPresets, inPreset, knobOnSheet, MASTER, madePresets, makePreset, numberOf, ownerOfKey, presetAt, presetFields, presetInUse, presetName, presetSources, presetState, renamePreset, setsOf, setsOnSheet, usePreset, sideOf } from './js/preset.js';
 /** What runs the screen: told when a profile changes, which it otherwise sees at the next minute. */
 
 const tauri = window.__TAURI__;
@@ -59,6 +61,7 @@ const backend = tauri ? {
   setBinding: (key, binding, profile) => tauri.core.invoke('set_binding', { profile, key, binding }),
   setBindings: (updates, profile) => tauri.core.invoke('set_bindings', { profile, updates }),
   setProfiles: profiles => tauri.core.invoke('set_profiles', { profiles }),
+  pickSet: (profile, device, side) => tauri.core.invoke('pick_action_set', { profile, device, side }),
   setDevices: devices => tauri.core.invoke('set_devices', { devices }),
   declineDevice: (unit, layout) => tauri.core.invoke('decline_device', { unit, layout }),
   getAppSettings: () => tauri.core.invoke('get_app_settings'),
@@ -100,7 +103,7 @@ const backend = tauri ? {
   floatState: () => tauri.core.invoke('float_state'),
   setFloatDevice: (device, on, profile) => tauri.core.invoke('set_float_device', { device, on, profile }),
   setFloatDevices: (devices, profiles) => tauri.core.invoke('set_float_devices', { devices, profiles }),
-  setFloatImage: (device, profile, pngBase64, hits, edge) => tauri.core.invoke('set_float_image', { device, profile, pngBase64, hits, edge }),
+  setFloatImage: (device, profile, pngBase64, hits, edge, drawnAs) => tauri.core.invoke('set_float_image', { device, profile, pngBase64, hits, edge, drawnAs }),
   getIconImages: ids => tauri.core.invoke('get_icon_images', { ids }),
   saveAppIconImage: target => tauri.core.invoke('save_app_icon_image', { target }),
   pickIconImageFile: () => tauri.core.invoke('pick_icon_image_file'),
@@ -133,6 +136,7 @@ const backend = tauri ? {
       return structuredClone(config);
     },
     setBindings: async (updates, profileId) => applyBindingBatch(config, updates, profileId),
+    pickSet: async (profile, device, side) => { config.setsInUse = { ...config.setsInUse, [profile]: { ...config.setsInUse?.[profile], [device]: side } }; },
     setProfiles: async profiles => { config.profiles = profiles; return structuredClone(config); },
     setDevices: async devices => { config.devices = devices; return structuredClone(config); },
     declineDevice: async (unit, layout) => {
@@ -140,12 +144,12 @@ const backend = tauri ? {
       if (layout) config.declinedLayouts = [...(config.declinedLayouts ?? []), layout];
       return structuredClone(config);
     },
-    getAppSettings: async () => ({ deviceUnits: true, autostart: mockAutostart, showInDock: !!config.showInDock, isMacos: true, isJisKeyboard: (await navigator.keyboard?.getLayoutMap?.())?.get('BracketLeft') === '@', version: '1.1.0' }),
+    getAppSettings: async () => ({ deviceUnits: true, autostart: mockAutostart, showInDock: !!config.showInDock, isMacos: true, isJisKeyboard: (await navigator.keyboard?.getLayoutMap?.())?.get('BracketLeft') === '@', version: '1.2.0' }),
     setAutostart: async on => { mockAutostart = !!on; return mockAutostart; },
     setShowInDock: async on => { config.showInDock = !!on; return structuredClone(config); },
     setWipAccountName: async name => { config.wipAccountName = name; return structuredClone(config); },
     setLongPressMs: async ms => { config.longPressMs = ms; return structuredClone(config); },
-    checkUpdate: async () => ({ current: '1.1.0', latest: 'v1.1.0', hasUpdate: false, url: 'https://github.com/smememe/patty/releases' }),
+    checkUpdate: async () => ({ current: '1.2.0', latest: 'v1.2.0', hasUpdate: false, url: 'https://github.com/smememe/patty/releases' }),
     openReleaseUrl: async url => { window.open(url, '_blank', 'noopener'); },
     accessibility: async prompt => { if (prompt) mockTrusted = true; return mockTrusted; },
     ports: async () => [],
@@ -248,6 +252,10 @@ const state = {
   userPicked: false, // true once the user chose a device with the switcher
   selectedControl: null,
   profile: 'common',
+  side: null, // the side of the knob on screen (A-07), or null for the first preset wherever it is. See shownPreset().
+  turned: null, // the side the MASTER knob is on, whatever is on screen; null while that is not known
+  masterTurn: null, // how far it is turned, 0 to 127
+  sets: {}, // the sides of the other devices: `setsInUse` of the settings, a moment later while something is typed
   learning: null, // layout id while waiting for "press Pad 1"
   learnRefused: null, // the note of a control that did not look like Pad 1
   unmatched: null, // {layout, portName, channel, note}
@@ -303,6 +311,15 @@ const profilesForDisplay = () => [...profiles().filter(p => p.id !== 'common'), 
 const computerIcon = (isMacos, ink = '#3D3118') => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="${ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${isMacos ? '<path d="M5 6h14" stroke="#F2601F" stroke-linecap="butt"/><rect x="4" y="4" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>' : '<path d="M4 5h16" stroke="#F2601F" stroke-linecap="butt"/><rect x="3" y="3" width="18" height="13" rx="1.5"/><path d="M12 16v5M8 21h8"/>'}</svg>`)}`;
 const bindingOf = key => profile()?.bindings[key] ?? null;
 
+/** The action sets of a device in the profile on screen. */
+const setsFor = inst => setsOf(profile(), inst?.id ?? '');
+/** The preset of a device on screen: the first one where this profile does not use the chosen one. */
+const shownPreset = inst => (inst ? presetInUse(setsFor(inst), hasKnob(inst.id) ? state.side : state.sets[state.profile]?.[inst.id]) : null);
+/** What the keys of this device start with in the preset on screen. */
+const ownerOf = inst => inPreset(inst.id, shownPreset(inst));
+/** The profile as a heading, with the preset of the device where it has more than one. */
+const sheetTitle = inst => profileLabel(profile()) + (hasPresets(setsFor(inst)) ? ` / ${presetName(setsFor(inst), shownPreset(inst))}` : '');
+
 const resolveIconImage = id => (id ? (state.iconImages.get(id) ?? null) : null);
 
 /** Text and decoration written on a control for a binding key. */
@@ -339,8 +356,8 @@ function displayText(key) {
 
 // ---------- menus and messages ----------
 
-/** A Material 3 style menu under `anchor`. items: {label, icon (image URL) or iconSvg (markup), action, checked, disabled}, {label, children} (submenu to the right) or {divider}. `quoted` puts a name in 「」 before the label. */
-function openMenu(anchor, items) {
+/** A Material 3 style menu under `anchor`. items: {label, icon (image URL) or iconSvg (markup), action, checked, disabled}, {label, children} (submenu to the right) or {divider}. `quoted` puts a name in 「」 before the label. `small` is for the menu of a control that is small itself. */
+function openMenu(anchor, items, { small = false } = {}) {
   stopRecording();
   const menu = $('#menu');
   if (!menu.hidden && menu.dataset.anchor === anchor.id) { closeMenu(); return; }
@@ -467,6 +484,7 @@ function openMenu(anchor, items) {
   };
   menu.replaceChildren(...items.map(it => renderMenuEntry(it)));
   menu.classList.toggle('compact', items.every(it => it.iconSvg));
+  menu.classList.toggle('small', small);
   menu.dataset.anchor = anchor.id;
   menu.hidden = false;
   placeMenu(menu, anchor.getBoundingClientRect());
@@ -495,7 +513,7 @@ function placeMenu(menu, r) {
 function placeSubmenu(sub, row, parent) {
   const MARGIN = 8;
   const OVERLAP = 4;
-  const PAD = 9; // border + padding, so the first item lines up with the row
+  const PAD = 1 + parseFloat(getComputedStyle(sub).paddingTop); // border + padding, so the first item lines up with the row
   const MIN_WIDTH = 260;
   const right = parent.right - OVERLAP;
   const edge = window.innerWidth - MARGIN;
@@ -626,8 +644,10 @@ function refresh({ preserveComposingInspector = false, keepTyped = true } = {}) 
     if (next?.id !== state.shownId) state.selectedControl = null;
     state.shownId = next?.id ?? null;
   }
+  if (!isBusy()) state.sets = state.config?.setsInUse ?? {};
   const shownLayout = state.layouts[shown()?.layout];
-  if (!shownLayout?.controls.some(c => c.id === state.selectedControl)) {
+  const setsShown = state.selectedControl === SETS && shownLayout && !hasKnob(state.shownId);
+  if (!setsShown && !shownLayout?.controls.some(c => c.id === state.selectedControl && (c.id !== MASTER || showsPresets(shown())))) {
     state.selectedControl = pickDefaultControl(shownLayout)?.id ?? null;
   }
   if (state.userPicked && state.shownId) prefs.set('device', state.shownId);
@@ -685,9 +705,10 @@ function renderTabs() {
 /** Makes the titles below each knob part of it for the mouse: clicking them selects the knob. */
 function addKnobTitleAreas(svg, layout) {
   for (const c of layout.controls) {
-    if (c.kind !== 'knob' || c.inactive) continue;
+    const master = c.id === MASTER && showsPresets(shown()); // all of its frame
+    if (c.kind !== 'knob' || (c.inactive && !master)) continue;
     const area = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-    const attrs = { class: 'knob-titles', x: c.x - 46, y: c.y + c.r, width: 92, height: 36 };
+    const attrs = { class: 'knob-titles', ...(master ? { x: c.x - 38, y: c.y + c.r - 63, width: 76, height: 98 } : { x: c.x - 46, y: c.y + c.r, width: 92, height: 36 }) };
     for (const [name, value] of Object.entries(attrs)) area.setAttribute(name, value);
     svg.querySelector(`[data-control="${CSS.escape(c.id)}"]`)?.prepend(area);
   }
@@ -697,7 +718,7 @@ function addKnobTitleAreas(svg, layout) {
 let renderFloatSwitch = () => {};
 
 /** The screen of the FM-1: whether its window is offered, what it shows now (a data URL), whether only the strip above is used, and whether its window is open. */
-const lcd = { shown: false, picture: null, blank: false, open: false };
+const lcd = { shown: false, picture: null, blank: false, open: false, master: !tauri && new URLSearchParams(location.search).has('master') };
 /** The firmware of the connected FM-1: what there is to tell, and which of it was closed since the app opened. */
 const firmware = { kind: null, name: null, closed: null };
 // For looking at it in a browser: ?firmware=old
@@ -717,16 +738,15 @@ function addLcdButton(svg, layout) {
     return node;
   };
   const size = 176, rim = 26, x = place.x + place.w / 2 + 11 - size / 2;
-  // Level with the knobs beside it, its name too (see the knobs in js/render.js).
+  // Level with the knobs beside it, its name about so too.
   const knob = layout.controls.find(c => c.kind === 'knob'), y = knob.y - knob.r + rim;
   // The rim is a line of 34, drawn to both sides of the edge of this.
   for (const [k, v] of Object.entries({ x: x - rim + 17, y: y - rim + 17, width: size + 2 * rim - 34, height: size + 2 * rim - 34 })) frame.setAttribute(k, v);
   const box = { x, y, width: size, height: size };
-  const name = make('text', { class: 'name', x: x + size / 2, y: knob.y - knob.r - 13, 'text-anchor': 'middle', 'dominant-baseline': 'central' });
-  name.textContent = 'DISPLAY';
-  // The same gear as the settings: what a button does is set by the user anyway, but the screen looks finished with its clock.
-  const gear = make('svg', { class: 'lcd-gear', x: x + size / 2 + 35, y: knob.y - knob.r - 13 - 7, width: 14, height: 14, viewBox: '0 0 24 24' });
-  gear.append(make('path', { d: $('#settings-btn path').getAttribute('d') }));
+  const name = make('text', { class: 'name', x: x + size / 2, y: knob.y - knob.r - 5.5, 'text-anchor': 'middle' });
+  const settings = make('tspan', { class: 'lcd-name-ja', dx: 1.5 });
+  settings.textContent = '設定';
+  name.append('DISPLAY', settings);
   const g = make('g', { class: lcd.open ? 'lcd-button selected' : 'lcd-button', role: 'button', tabindex: '0', 'aria-label': 'ディスプレイ設定' });
   g.append(make('rect', { class: 'lcd-hit', x: x - rim, y: y - rim, width: size + 2 * rim, height: size + 2 * rim, rx: 34 }), make('rect', { ...box, fill: '#000' }));
   const { picture } = lcd;
@@ -745,7 +765,7 @@ function addLcdButton(svg, layout) {
     e.preventDefault();
     open();
   });
-  g.append(name, gear);
+  g.append(name);
   svg.append(g);
 }
 
@@ -753,11 +773,11 @@ async function setupLcd() {
   let latest = 0;
   async function read() {
     const request = ++latest;
-    const [picture, blank, shown, notice] = await tauri.core.invoke('lcd_board');
+    const [picture, blank, shown, notice, master] = await tauri.core.invoke('lcd_board');
     if (latest !== request) return;
-    const visibilityChanged = lcd.shown !== shown;
+    const visibilityChanged = lcd.shown !== shown || lcd.master !== master;
     const layout = !lcd.picture || lcd.blank !== blank;
-    Object.assign(lcd, { shown, picture, blank });
+    Object.assign(lcd, { shown, picture, blank, master });
     const [kind, name] = notice ?? [null, null];
     if (firmware.kind !== kind || firmware.name !== name) {
       Object.assign(firmware, { kind, name });
@@ -773,9 +793,218 @@ async function setupLcd() {
   await read();
 }
 
+let openPresetMenu = null;
+let switchPreset = null;
+
+/** Also with one set only: the knob, or the buttons in its place, are there to make another. */
+const showsPresets = inst => !!inst && (!hasKnob(inst.id) || lcd.master || madePresets(setsFor(inst)));
+
+/** The presets of the profile, above the board (A-07). The names of those that cannot be used are grey. */
+function renderPresets() {
+  const box = $('#presets'), inst = shown(), p = setsFor(inst), knob = hasKnob(p.device);
+  box.hidden = !state.layouts[inst?.layout] || !showsPresets(inst);
+  if (box.hidden) return;
+  const now = shownPreset(inst);
+  box.classList.toggle('is-numbers', !knob);
+  $('#preset-tabs').replaceChildren(...SIDES.map(side => {
+    const preset = presetAt(p, side, state.turned), name = presetName(p, preset, state.turned), on = presetState(p, preset) === 'on';
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = 'preset-tab' + (preset === now ? ' active' : '') + (on ? '' : ' is-off');
+    tab.dataset.side = side;
+    if (knob) tab.innerHTML = knobMark(side);
+    if (!knob || preset === now) {
+      const text = document.createElement('span');
+      text.className = 'txt';
+      text.textContent = preset === now ? name : numberOf(p, preset);
+      tab.append(text);
+    }
+    tab.title = name;
+    tab.setAttribute('aria-label', name);
+    tab.setAttribute('aria-pressed', String(preset === now));
+    tab.id = `preset-tab-${side}`;
+    tab.addEventListener('click', () => {
+      if (preset === now || !on) { if (!state.swapMode) selectControl(knob ? MASTER : SETS); } // where it can be turned on
+      else if (knob) showPreset(side);
+      else pickSet(inst.id, side);
+    });
+    return tab;
+  }));
+  markPresetInUse();
+}
+
+/** What the MASTER knob is set with (A-07), or the buttons 1, 2 and 3: a box for each action set. */
+function presetCards() {
+  const inst = shown(), p = setsFor(inst), now = shownPreset(inst), knob = hasKnob(p.device);
+  const title = document.createElement('div');
+  title.className = 'preset-title';
+  title.textContent = 'アクションセット';
+  const about = document.createElement('p');
+  about.className = 'preset-about';
+  about.textContent = `${knob ? 'ノブの向きで' : ''}セットを切り替えられます`;
+  return [title, about, ...SIDES.map(side => {
+    const preset = presetAt(p, side, state.turned), name = presetName(p, preset, state.turned), made = presetState(p, preset), on = made === 'on';
+    const card = document.createElement('div');
+    card.className = 'preset-card' + (preset === now ? ' active' : '') + (on ? '' : ' is-off');
+    card.dataset.side = side;
+    const pick = document.createElement('button');
+    pick.type = 'button';
+    pick.className = 'preset-pick';
+    if (knob) pick.innerHTML = knobMark(side);
+    const text = document.createElement('span');
+    text.className = 'txt';
+    text.textContent = name;
+    pick.append(text);
+    pick.setAttribute('aria-pressed', String(preset === now));
+    pick.disabled = !on;
+    pick.addEventListener('click', () => (knob ? showPreset(side) : pickSet(inst.id, side)));
+    card.append(pick);
+    const use = document.createElement('button');
+    use.type = 'button';
+    use.className = 'swap-switch';
+    use.setAttribute('role', 'switch');
+    use.setAttribute('aria-checked', String(on));
+    use.setAttribute('aria-label', name);
+    use.disabled = on && !hasPresets(p); // the last one stays on
+    use.innerHTML = '<span class="swap-switch-track" aria-hidden="true"><span class="swap-switch-thumb"></span></span>';
+    use.id = `preset-use-${side}`;
+    use.addEventListener('click', e => {
+      if (made !== 'none') { switchPreset?.(preset, !on); return; }
+      e.stopPropagation(); // a click elsewhere closes it
+      openPresetMenu?.(use, preset);
+    });
+    card.append(use);
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.id = `preset-more-${side}`;
+    more.className = 'preset-more';
+    more.setAttribute('aria-haspopup', 'menu');
+    more.setAttribute('aria-label', `${name}のメニュー`);
+    more.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
+    more.addEventListener('click', e => {
+      e.stopPropagation(); // a click elsewhere closes it
+      openPresetMenu?.(more, preset);
+    });
+    card.append(more);
+    return card;
+  })];
+}
+
+/** The action sets start at the left end of the figure, which is narrower than its place in a low window,
+    and the tail of the balloon points at the MASTER knob. */
+function placePresetTail() {
+  const tail = $('#preset-tail'), knob = $('#board .control.preset');
+  tail.hidden = !knob || $('#presets').hidden;
+  const figure = tail.hidden ? null : knob.ownerSVGElement;
+  const { width: w = 1, height: h = 1 } = figure?.viewBox.baseVal ?? {}, place = figure?.getBoundingClientRect();
+  const inset = place ? Math.max(0, (place.width - place.height * w / h) / 2) : 0;
+  $('.stage-bar').style.setProperty('--figure-inset', `${inset.toFixed(1)}px`);
+  if (tail.hidden) return;
+  const tabs = $('#preset-tabs').getBoundingClientRect(), at = knob.getBoundingClientRect();
+  const x = Math.min(Math.max(at.left + at.width / 2 - tabs.left, 14), tabs.width - 14);
+  tail.style.left = `${x}px`;
+  const active = $('#preset-tabs .active').getBoundingClientRect();
+  tail.classList.toggle('on', x >= active.left - tabs.left && x < active.right - tabs.left);
+}
+const presetTailWatch = new ResizeObserver(placePresetTail);
+
+function showPreset(side) {
+  behind = false;
+  // Kept as it is, for another profile that has it, or while another device is on screen.
+  const sets = setsFor(shown());
+  if (!hasKnob(sets.device) || presetInUse(sets, side) === shownPreset(shown())) { state.side = side; return; }
+  leaveTypedField(); // it belongs to the preset that is left
+  closeMenu(); // so does what a menu would do
+  state.side = side; // what is half made stays: its key tells the preset
+  refresh();
+}
+
+/** The side of a device without the knob: this is what its buttons do from now on, not only what is shown. */
+async function pickSet(device, side, id = state.profile) {
+  leaveTypedField();
+  closeMenu();
+  try {
+    await backend.pickSet(id, device, side);
+    // The app tells it as well (`sets-in-use`), a moment later.
+    onSets({ ...state.config.setsInUse, [id]: { ...state.config.setsInUse?.[id], [device]: side } });
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+/** Another one was picked, here or on the cheat sheet. */
+function onSets(sets) {
+  if (!state.config) return;
+  state.config.setsInUse = sets;
+  followSets();
+}
+
+function followSets() {
+  if (!state.config || isBusy()) return; // `catchUp`
+  const before = shownPreset(shown());
+  state.sets = state.config.setsInUse ?? {};
+  if (shownPreset(shown()) === before) return;
+  closeMenu();
+  refresh();
+}
+
+/** The marks: orange for the action set in use, and an edge around the side the MASTER knob is on when it has none. */
+function markPresetInUse() {
+  const p = setsFor(shown());
+  if (!hasKnob(p.device)) return; // the one on screen is the one in use
+  const used = presetInUse(p, state.turned), usedSide = sideOf(p, used, state.turned);
+  for (const e of document.querySelectorAll('.preset-tab, .preset-card')) {
+    e.classList.toggle('in-use', e.dataset.side === usedSide);
+    e.classList.toggle('knob-here', e.dataset.side === state.turned && state.turned !== usedSide);
+  }
+  $('#list-preset').classList.toggle('in-use', shownPreset(shown()) === used);
+}
+
+/** A menu or a dialog is open: it is about what was on screen when it was opened. */
+const isAsking = () => !!document.querySelector('#menu:not([hidden]), .modal-backdrop:not([hidden])');
+/** Something is being typed, recorded or asked. */
+const isBusy = () => !!state.recording || !!document.activeElement?.matches('input, textarea') || isAsking();
+/** The knob was turned meanwhile, and its preset is not on screen yet. */
+let behind = false;
+function catchUp() {
+  if (isBusy()) return;
+  if (behind) showPreset(state.turned);
+  followSets();
+}
+
+/** The knob was turned: the preset it chose is shown. */
+function onSide(side) {
+  const inst = shown(), moved = side !== state.turned && hasKnob(inst?.id) && showsPresets(inst) && !madePresets(setsFor(inst));
+  state.turned = side;
+  if (moved) { // the only one goes with the knob; what is being typed belongs to it still
+    renderStage();
+    renderListPreset();
+    if (state.selectedControl === MASTER) renderInspector();
+  }
+  markPresetInUse();
+  if (isBusy()) behind = true;
+  else showPreset(side);
+}
+
+/** The MASTER knob on the board: turned as it is in the hand, which need not be to the set on screen. */
+function masterKnob(inst) {
+  const sets = setsFor(inst), preset = shownPreset(inst);
+  const knob = knobOnSheet(sets, preset) ?? (hasKnob(inst.id) && showsPresets(inst) ? { used: sideOf(sets, preset, state.turned) } : null);
+  return knob && { ...knob, turn: state.masterTurn };
+}
+
+/** The picture turns with the knob in the hand. */
+function followMaster(turn) {
+  state.masterTurn = turn;
+  if (turn != null) turnMaster($('#board svg'), turn);
+  else if (hasKnob(shown()?.id)) renderStage(); // not known any more: to the set on screen
+}
+
 function renderStage() {
   const inst = shown();
   renderFloatSwitch();
+  renderPresets();
+  $('#preset-tail').hidden = true;
   const board = $('#board');
   board.replaceChildren();
   const swapBtn = $('#swap-mode-btn');
@@ -795,7 +1024,8 @@ function renderStage() {
   $('#offline').hidden = on;
   board.classList.toggle('disconnected', !on);
   const deviceTheme = resolveDeviceTheme(layout.id, inst.color);
-  const svg = renderLayout(layout, key => displayText(`${inst.id}/${key}`), {
+  const svg = renderLayout(layout, key => displayText(`${ownerOf(inst)}/${key}`), {
+    knob: masterKnob(inst),
     deviceTheme,
     largeIcons: true,
     largeText: true,
@@ -813,7 +1043,7 @@ function renderStage() {
   }
   svg.addEventListener('pointerover', e => {
     const g = e.target.closest('.control');
-    if (!g || g.classList.contains('inactive')) return;
+    if (!g || g.matches('.inactive') || (state.swapMode && g.matches('.preset'))) return;
     svg.querySelector(`[data-ring-for="${CSS.escape(g.dataset.control)}"]`)?.classList.add('hover');
   });
   svg.addEventListener('pointerout', e => {
@@ -825,11 +1055,11 @@ function renderStage() {
   svg.addEventListener('click', e => {
     if (state.swapMode) return;
     const g = e.target.closest('.control');
-    if (g && !g.classList.contains('inactive')) selectControl(g.dataset.control);
+    if (g && !g.matches('.inactive')) selectControl(g.dataset.control);
   });
   svg.addEventListener('contextmenu', e => {
     const g = e.target.closest('.control');
-    if (!g || g.classList.contains('inactive')) return;
+    if (!g || g.matches('.inactive, .preset')) return;
     e.preventDefault();
     const ctrl = layout.controls.find(c => c.id === g.dataset.control);
     if (ctrl) openControlContextMenu(e.clientX, e.clientY, inst, ctrl);
@@ -838,6 +1068,8 @@ function renderStage() {
     setupSwapDrag(svg, inst, layout);
   }
   board.append(svg);
+  placePresetTail();
+  presetTailWatch.observe(board);
   markSelected();
 }
 
@@ -877,7 +1109,7 @@ function setupSwapDrag(svg, inst, layout) {
   svg.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
     const g = e.target.closest('.control');
-    if (!g || g.classList.contains('inactive')) return;
+    if (!g || g.matches('.inactive, .preset')) return;
     const c = layout.controls.find(x => x.id === g.dataset.control);
     if (!c) return;
     e.preventDefault();
@@ -890,7 +1122,7 @@ function setupSwapDrag(svg, inst, layout) {
   svg.addEventListener('pointermove', e => {
     if (!dragFrom) return;
     const hitEl = document.elementFromPoint(e.clientX, e.clientY)?.closest('.control');
-    const hitCtrl = hitEl && !hitEl.classList.contains('inactive')
+    const hitCtrl = hitEl && !hitEl.matches('.inactive, .preset')
       ? layout.controls.find(x => x.id === hitEl.dataset.control)
       : null;
     const compatible = hitCtrl && hitCtrl.id !== dragFrom.id && (hitCtrl.kind === 'knob') === (dragFrom.kind === 'knob');
@@ -981,7 +1213,7 @@ async function putBindingsBack(entry, values) {
   const keys = Object.keys(values);
   const devices = new Set(instances().map(i => i.id));
   if (!profiles().some(p => p.id === entry.profileId)) return false;
-  if (!keys.every(k => devices.has(k.split('/')[0]))) return false;
+  if (!keys.every(k => devices.has(ownerOfKey(k)[0]))) return false;
   stopRecording();
   flushAllTitleFields();
   disposeTitleFields(keys);
@@ -997,6 +1229,9 @@ async function putBindingsBack(entry, values) {
       state.drafts.clear();
       state.selectedControl = null;
     }
+    const [device, preset] = ownerOfKey(keys[0]);
+    if (hasKnob(device)) state.side = sideOf(setsOf(profile(), device), preset, state.turned);
+    else if (device === state.shownId && preset !== shownPreset(shown())) await pickSet(device, preset ?? 'left');
   } finally {
     endMutation();
     refresh();
@@ -1033,11 +1268,11 @@ async function runUndo(way) {
 async function swapControls(inst, a, b) {
   stopRecording();
   flushAllTitleFields();
-  const profileId = state.profile;
+  const profileId = state.profile, owner = ownerOf(inst);
   const isKnob = a.kind === 'knob';
   const suffixes = isKnob ? [':cw', ':ccw'] : [''];
-  disposeTitleFields(suffixes.flatMap(s => [`${inst.id}/${a.id}${s}`, `${inst.id}/${b.id}${s}`]));
-  const queueKeys = suffixes.flatMap(s => [`${profileId}\0${inst.id}/${a.id}${s}`, `${profileId}\0${inst.id}/${b.id}${s}`]);
+  disposeTitleFields(suffixes.flatMap(s => [`${owner}/${a.id}${s}`, `${owner}/${b.id}${s}`]));
+  const queueKeys = suffixes.flatMap(s => [`${profileId}\0${owner}/${a.id}${s}`, `${profileId}\0${owner}/${b.id}${s}`]);
   let swapped = false;
   const endMutation = beginBindingMutation(queueKeys);
   try {
@@ -1045,8 +1280,8 @@ async function swapControls(inst, a, b) {
       const prof = profiles().find(p => p.id === profileId);
       const updates = {};
       for (const s of suffixes) {
-        const kA = `${inst.id}/${a.id}${s}`;
-        const kB = `${inst.id}/${b.id}${s}`;
+        const kA = `${owner}/${a.id}${s}`;
+        const kB = `${owner}/${b.id}${s}`;
         const valA = prof?.bindings[kA] ?? null;
         const valB = prof?.bindings[kB] ?? null;
         if (!valA && !valB) continue;
@@ -1075,7 +1310,8 @@ async function swapControls(inst, a, b) {
 function openControlContextMenu(x, y, inst, ctrl) {
   const isKnob = ctrl.kind === 'knob';
   const suffixes = isKnob ? [':cw', ':ccw'] : [''];
-  const keys = suffixes.map(s => `${inst.id}/${ctrl.id}${s}`);
+  const owner = ownerOf(inst);
+  const keys = suffixes.map(s => `${owner}/${ctrl.id}${s}`);
   const hasBinding = keys.some(k => !!bindingOf(k));
   const canPaste = !!state.clipboard && state.clipboard.isKnob === isKnob;
 
@@ -1086,7 +1322,7 @@ function openControlContextMenu(x, y, inst, ctrl) {
       action: () => {
         const data = {};
         for (const s of suffixes) {
-          const b = bindingOf(`${inst.id}/${ctrl.id}${s}`);
+          const b = bindingOf(`${owner}/${ctrl.id}${s}`);
           if (b) data[s] = structuredClone(b);
         }
         state.clipboard = { isKnob, data };
@@ -1103,7 +1339,7 @@ function openControlContextMenu(x, y, inst, ctrl) {
         stopRecording();
         disposeTitleFields(keys);
         flushAllTitleFields();
-        const queueKeys = suffixes.map(s => `${profileId}\0${inst.id}/${ctrl.id}${s}`);
+        const queueKeys = suffixes.map(s => `${profileId}\0${owner}/${ctrl.id}${s}`);
         const endMutation = beginBindingMutation(queueKeys);
         try {
           await enqueueBindingSave(queueKeys, async () => {
@@ -1313,7 +1549,7 @@ function listRows(inst, layout) {
     const section = controlSection(c);
     const keys = c.kind === 'knob' ? [[':cw', ' ↻'], [':ccw', ' ↺']] : [['', '']];
     for (const [suffix, arrow] of keys) {
-      const fullKey = `${inst.id}/${c.id}${suffix}`;
+      const fullKey = `${ownerOf(inst)}/${c.id}${suffix}`;
       const b = bindingOf(fullKey);
       if (!b) continue;
       const name = (c.label ?? c.id) + arrow;
@@ -1331,6 +1567,15 @@ function listRows(inst, layout) {
   return rows;
 }
 
+/** The action set above the list. */
+function renderListPreset() {
+  const title = $('#list-preset'), inst = shown(), p = setsFor(inst), preset = shownPreset(inst), knob = hasKnob(p.device);
+  title.hidden = !state.layouts[inst?.layout] || !(knob ? showsPresets(inst) : hasPresets(p));
+  title.querySelector('.mark').innerHTML = knob ? knobMark(sideOf(p, preset, state.turned)) : '';
+  title.querySelector('.txt').textContent = presetName(p, preset, state.turned);
+  markPresetInUse();
+}
+
 function renderList() {
   const pane = $('#list-pane');
   if (!pane || pane.hidden) return;
@@ -1338,6 +1583,7 @@ function renderList() {
   const inst = shown();
   const layout = inst && state.layouts[inst.layout];
   const rows = layout ? listRows(inst, layout) : [];
+  renderListPreset();
   if (!layout) {
     const li = document.createElement('li');
     li.className = 'al-empty';
@@ -1580,7 +1826,7 @@ function renderInspector({ keepTyped = true } = {}) {
   else typedField()?.addEventListener('change', e => e.stopImmediatePropagation(), { capture: true });
   inspectorRenderDeferred = false;
   // The ⋯ menu belongs to the control being redrawn.
-  if ($('#menu').dataset.anchor?.startsWith('type-more-')) closeMenu();
+  if (/^(type-more|preset-more|preset-use)-/.test($('#menu').dataset.anchor ?? '')) closeMenu();
   stopRecording();
   flushAllTitleFields({ includeComposing: false });
   disposeTitleFields();
@@ -1591,11 +1837,13 @@ function renderInspector({ keepTyped = true } = {}) {
   const inst = shown();
   const layout = inst && state.layouts[inst.layout];
   const c = layout?.controls.find(x => x.id === state.selectedControl);
+  const owner = inst && ownerOf(inst);
   // Drop empty drafts and drafts that hide a saved action once another control is shown.
-  const here = inst && c ? `${inst.id}/${c.id}` : null;
+  const here = inst && c ? `${owner}/${c.id}` : null;
   for (const [k, d] of state.drafts) {
     if ((!d?.type || draftsOverSaved.has(d)) && !(here && (k.startsWith(`${here}|`) || k.startsWith(`${here}:`)))) state.drafts.delete(k);
   }
+  if (!c && state.selectedControl === SETS && layout) box.append(...presetCards());
   if (!c) return;
   const head = document.createElement('div');
   head.className = 'insp-head ' + c.kind;
@@ -1605,11 +1853,16 @@ function renderInspector({ keepTyped = true } = {}) {
   head.querySelector('.insp-name').textContent = c.label;
   box.append(head);
 
+  if (c.id === MASTER) {
+    box.append(...presetCards());
+    markPresetInUse();
+    return;
+  }
   for (const n of controlNotes(c, inst.shift)) {
-    const key = `${inst.id}/${n.dir ? `${c.id}:${n.dir}` : c.id}`;
+    const key = `${owner}/${n.dir ? `${c.id}:${n.dir}` : c.id}`;
     const card = slotEditor(key, n, c.kind === 'knob');
     // On the line between "右に回す" and "左に回す": swap the two directions (owner 11-28).
-    if (n.dir === 'ccw') card.prepend(knobSwapButton(`${inst.id}/${c.id}:cw`, key));
+    if (n.dir === 'ccw') card.prepend(knobSwapButton(`${owner}/${c.id}:cw`, key));
     box.append(card);
   }
   if (tutorialSong) box.querySelector('.slot > .action')?.replaceWith(songExample());
@@ -2784,7 +3037,7 @@ function actionEditor({ key, which, action, savedAction, allowHold, disabled, on
       preview: id => sounds.preview(id).catch(soundFailed),
     },
     musicService,
-    recording: { get: () => state.recording, set: c => { state.recording = c; } },
+    recording: { get: () => state.recording, set: c => { state.recording = c; if (!c) setTimeout(catchUp); } },
     onChange: a => onChange(a, draftKey),
     onDraft: (a, emptied = false) => {
       if (action && ['music', 'sound', 'media'].includes(a.type)) draftsOverSaved.add(a);
@@ -2801,12 +3054,16 @@ function actionEditor({ key, which, action, savedAction, allowHold, disabled, on
 }
 
 function stopRecording() {
+  if (state.recording) setTimeout(catchUp);
   state.recording?.abort();
   state.recording = null;
   cancelCountdown();
 }
 
 // Recording takes every key first: what is typed into a field would become the shortcut.
+document.addEventListener('focusout', () => setTimeout(catchUp));
+const whenClosed = new MutationObserver(() => setTimeout(catchUp));
+for (const e of document.querySelectorAll('#menu, .modal-backdrop')) whenClosed.observe(e, { attributeFilter: ['hidden'] });
 document.addEventListener('focusin', e => { if (state.recording && typesText(e.target)) stopRecording(); });
 
 const enqueueBindingSave = createBindingSaveQueue();
@@ -2888,6 +3145,7 @@ async function addOrSwitchAppProfile(appName, displayLabel = null) {
         name: cleanLabel.slice(0, 40),
         app: cleanName,
         bindings: copyProfileBindings(source, cleanName),
+        ...presetFields(source),
       };
       created = true;
       return b.setProfiles([...profiles(), target]);
@@ -3135,17 +3393,22 @@ function sealEntries() {
   return allSealEntries().filter(e => !state.printExcluded.has(e.device.id));
 }
 
+/** As it is now: the profile and the preset can be changed while the pictures are made. */
 function allCheatsheetEntries() {
+  const shownProfile = profile();
   return instances()
     .map(device => {
       const layout = state.layouts[device.layout];
       if (!layout) return null;
+      const preset = shownPreset(device);
       return {
         device,
         layout,
+        title: sheetTitle(device),
+        knob: knobOnSheet(setsFor(device), preset),
         assigned: key => {
-          const fullKey = `${device.id}/${key}`;
-          return printDisplayEntry(bindingOf(fullKey), actionText, resolveIconImage, { textOnly: isKnobKey(key) });
+          const binding = shownProfile?.bindings[`${inPreset(device.id, preset)}/${key}`] ?? null;
+          return printDisplayEntry(binding, actionText, resolveIconImage, { textOnly: isKnobKey(key) });
         },
       };
     })
@@ -3363,7 +3626,6 @@ function renderPrintModal() {
     try { localStorage.setItem('padkey.cheatsheet.bodyColors.v1', JSON.stringify(state.printBodyColors)); } catch { /* ignore */ }
   };
 
-  const profileName = profileLabel(profile());
   const blocks = entries.map((entry, idx) => {
     const block = document.createElement('div');
     block.className = 'print-page-block';
@@ -3426,7 +3688,7 @@ function renderPrintModal() {
     page.className = 'cheatsheet-page';
     page.style.aspectRatio = `${dims.widthMm} / ${dims.heightMm}`;
     page.append(buildCheatsheetPageSvg({
-      profileName,
+      profileName: entry.title,
       entry,
       sizeId: state.printPaper,
       orientation,
@@ -3473,9 +3735,7 @@ async function runPrintCheatsheet() {
   styleEl.textContent = buildPageRule(state.printPaper, orientation)
     + `\n@media print { #print-sheet .cheatsheet-page { height: auto; aspect-ratio: ${dims.widthMm} / ${(dims.heightMm * 0.99).toFixed(2)}; } }`;
 
-  const profileName = profileLabel(profile());
   const pages = buildCheatsheetPages({
-    profileName,
     entries,
     sizeId: state.printPaper,
     orientation,
@@ -3601,8 +3861,7 @@ async function exportCheatsheetPngs(mode = 'paper') {
     const isDeviceOnly = mode === 'device';
     const orientation = resolveOrientation(entries.map(e => e.layout));
     const paperPx = paperPixels(printPaper, orientation);
-    const profileName = profileLabel(profile());
-    const filenames = buildExportFilenames(profileName, entries, {
+    const filenames = buildExportFilenames(profileLabel(profile()), entries, {
       suffix: isDeviceOnly ? '_device' : '',
     });
     const files = [];
@@ -3623,7 +3882,7 @@ async function exportCheatsheetPngs(mode = 'paper') {
       } else {
         ({ widthPx, heightPx } = paperPx);
         svg = buildCheatsheetPageSvg({
-          profileName,
+          profileName: entry.title,
           entry,
           sizeId: printPaper,
           orientation,
@@ -3847,8 +4106,24 @@ function log(line, cls) {
 
 // ---------- events from the backend ----------
 
+/** Where the MASTER knob was when its settings were last opened (A-07); null until its unit tells. */
+let masterSeen = null;
+const MASTER_MOVED = 3; // less is not a turn: it shakes a little by itself
+
+/** Turned, it opens its settings like any other knob. Not when it only tells where it is, just connected. */
+function onMasterTurned(ev) {
+  const { value } = ev.message, before = masterSeen?.port === ev.portId ? masterSeen.value : null;
+  if (before !== null && Math.abs(value - before) < MASTER_MOVED) return;
+  masterSeen = { port: ev.portId, value };
+  if (before === null || !lcd.master || state.swapMode || state.learning || state.relearn || isAsking()) return;
+  const inst = instances().find(i => !(i.unit && ev.unit && i.unit !== ev.unit) && isModelPort(state.layouts[i.layout], ev.portName)
+    && state.layouts[i.layout].controls.some(c => c.id === MASTER));
+  if (inst) jumpTo(inst.id, MASTER);
+}
+
 async function onMidi(ev) {
   const m = ev.message;
+  if (m.kind === 'controlChange' && m.channel === 1 && m.controller === 102) onMasterTurned(ev);
   if (m.kind !== 'noteOn' && m.kind !== 'noteOff') return;
   const on = m.kind === 'noteOn';
 
@@ -3979,15 +4254,15 @@ function forgetAsking(inst) {
   if (!instances().some(i => i.layout === inst.layout && i.id !== inst.id)) askedToAdd.add(`layout:${inst.layout}`);
 }
 
-function describeKey(bindingKey) {
+function describeKey(bindingKey, profileId) {
   // Only the first slash: a control can have one in its name (PLAY/STOP).
   const slash = bindingKey.indexOf('/');
-  const instId = bindingKey.slice(0, slash);
+  const [instId, preset] = ownerOfKey(bindingKey);
   const rest = bindingKey.slice(slash + 1);
   const inst = instances().find(i => i.id === instId);
   const [controlId, dir] = rest.split(':');
   const c = inst && state.layouts[inst.layout].controls.find(x => x.id === controlId);
-  return `${inst?.name ?? instId} ▸ ${c?.label ?? controlId}${dir === 'cw' ? ' 右' : dir === 'ccw' ? ' 左' : ''}`;
+  return `${inst?.name ?? instId} ▸ ${c?.label ?? controlId}${dir === 'cw' ? ' 右' : dir === 'ccw' ? ' 左' : ''}${preset ? ` (${presetName(setsOf(profiles().find(p => p.id === profileId) ?? profile(), instId), preset)})` : ''}`;
 }
 
 function bindingForProfile(profileId, key) {
@@ -4004,10 +4279,10 @@ function onFired(ev) {
   const did = action?.type === 'text' ? 'テキスト' : actionText(action);
   const name = title ? `${title} (${did})` : did;
   if (ev.error) {
-    log(`${describeKey(ev.bindingKey)}: 送れませんでした — ${ev.error}`, 'error');
+    log(`${describeKey(ev.bindingKey, ev.profile)}: 送れませんでした — ${ev.error}`, 'error');
     if (!ev.quiet) toast(ev.error);
   } else {
-    log(`${describeKey(ev.bindingKey)} → ${what}${name}`);
+    log(`${describeKey(ev.bindingKey, ev.profile)} → ${what}${name}`);
   }
 }
 
@@ -4031,14 +4306,17 @@ async function setupFloat() {
     getConfig: () => config,
     loadIcons: async ids => (ids.length ? await backend.getIconImages(ids) : {}),
     sendDevices: (devices, ids) => backend.setFloatDevices(devices, ids),
-    sendImage: (device, id, png, hits, edge) => backend.setFloatImage(device, id, png, hits, edge),
+    sendImage: (...image) => backend.setFloatImage(...image),
     onError: e => log(`チートシートを表示できませんでした: ${e}`, 'error'),
     picture: (cfg, device, profileId, icons) => {
       const layout = state.layouts[device.layout];
       if (!layout) return null;
+      const { sets, preset, at } = floatSheet(cfg, profileId, device.id);
       const entry = {
         device,
         layout,
+        knob: knobOnSheet(sets, preset, at),
+        sets: setsOnSheet(sets, preset),
         assigned: key => {
           const binding = floatBinding(cfg, profileId, `${device.id}/${key}`);
           return printDisplayEntry(binding, actionText, id => (id ? icons[id] ?? null : null), { textOnly: isKnobKey(key) });
@@ -4047,8 +4325,10 @@ async function setupFloat() {
       const svg = buildCheatsheetDeviceSvg({ entry, bodyColor: SCREEN_BODY_COLOR, idPrefix: 'float-', largeIcons: true, largeText: true });
       const theme = resolveDeviceTheme(layout.id, device.color);
       const { widthPx, heightPx } = deviceExportPixels(layout, FLOAT_LONG_EDGE_PX, theme);
+      const drawnAs = inPreset(device.id, preset);
       return {
-        key: new XMLSerializer().serializeToString(svg),
+        key: `${drawnAs}\0${new XMLSerializer().serializeToString(svg)}`,
+        drawnAs,
         hits: floatHits(svg, device.id, entry.assigned),
         edge: floatEdge(layout, theme),
         render: () => renderPageSvgToPngBase64(svg, widthPx, heightPx, { transparent: true }),
@@ -4235,34 +4515,30 @@ async function main() {
   });
 
   // Device "..." menu (rename / delete currently shown device)
-  let renamingDeviceId = null;
-  const showRenameModal = (inst) => {
-    if (inst) stopRecording();
+  let renaming = null;
+  const showRenameModal = next => {
+    if (next) stopRecording();
     const modal = $('#rename-modal');
     const input = $('#rename-input');
     if (!modal || !input) return;
-    if (!inst) {
-      renamingDeviceId = null;
-      modal.hidden = true;
-      return;
-    }
-    renamingDeviceId = inst.id;
-    input.value = inst.name;
-    modal.hidden = false;
+    renaming = next;
+    modal.hidden = !next;
+    if (!next) return;
+    $('#rename-title').textContent = `${next.what}を変更`;
+    $('#rename-label').textContent = next.what;
+    input.maxLength = next.max;
+    input.value = next.name;
     input.focus();
     input.select();
   };
   const submitRename = async () => {
-    if (!renamingDeviceId) return;
-    const input = $('#rename-input');
-    const nextName = input?.value.trim();
-    if (!nextName) return;
-    const id = renamingDeviceId;
+    const now = renaming, name = $('#rename-input')?.value.trim();
+    if (!now || !name && !now.canBeEmpty) return;
     try {
-      const shown = await commitConfig(b => b.setDevices(instances().map(i => (i.id === id ? { ...i, name: nextName } : i))));
+      const shown = await commitConfig(b => now.write(b, name));
       showRenameModal(null);
       if (!shown) return;
-      log(`デバイス名を「${nextName}」に変更しました`, 'info');
+      log(name ? `${now.what}を「${name}」に変更しました` : `${now.what}を元に戻しました`, 'info');
       refresh();
     } catch (e) {
       toast(String(e));
@@ -4277,6 +4553,57 @@ async function main() {
   onBackdropClick('confirm-modal', () => closeConfirmModal(false));
   $('#profile-source-cancel').addEventListener('click', () => closeProfileSourceModal());
   onBackdropClick('profile-source-modal', () => closeProfileSourceModal());
+
+  /** The profiles with this one changed, to be made inside the write. */
+  const withProfile = (id, change) => profiles().map(p => (p.id === id ? change(p) : p));
+  /** `made`: the side of a new one. `id`: the profile, which may be another one by the time it is saved. */
+  const changePresets = async (id, device, write, made = null) => {
+    stopRecording();
+    leaveTypedField();
+    try {
+      if (!await commitConfig(write)) return;
+      if (made && !hasKnob(device)) await pickSet(device, made, id);
+      if (made && hasKnob(device) && state.profile === id) state.side = made;
+      refresh();
+    } catch (e) {
+      toast(String(e));
+    }
+  };
+  switchPreset = (preset, on) => {
+    const { id } = profile(), device = state.shownId;
+    return changePresets(id, device, b => b.setProfiles(withProfile(id, p => usePreset(p, device, preset, on))));
+  };
+  openPresetMenu = (anchor, preset) => {
+    const { id } = profile(), device = state.shownId, sets = setsFor(shown()), turned = state.turned, name = presetName(sets, preset, turned), made = presetState(sets, preset);
+    const make = async from => {
+      // What it has would be gone; one that is empty has nothing to ask about.
+      if (hasActions(profile(), device, preset) && !await askConfirm('アクションセットを作り直す', `「${name}」のアクションは消えます。作り直しますか？`, '作り直す')) return;
+      await changePresets(id, device, async b => {
+        const next = await b.setProfiles(withProfile(id, p => makePreset(p, device, preset, from, turned)));
+        // Saved again later, they would bring the old ones back; so would what is half made.
+        const isOld = key => { const [owner, of] = ownerOfKey(key); return owner === device && of === preset; };
+        unsavedEdits.forget(key => key.startsWith(`${id}\0`) && isOld(key.slice(id.length + 1)));
+        if (state.profile === id) for (const key of [...state.drafts.keys()]) if (isOld(key)) state.drafts.delete(key);
+        return next;
+      }, sideOf(sets, preset, turned));
+    };
+    const sources = presetSources(profile(), device, preset, turned);
+    const rename = { label: '名前を変更…', action: () => showRenameModal({
+      what: 'アクションセット名', name: hasKnob(device) ? name : givenName(sets, preset), max: PRESET_NAME_MAX, canBeEmpty: true,
+      write: (b, next) => b.setProfiles(withProfile(id, p => renamePreset(p, device, preset, next, turned))),
+    }) };
+    openMenu(anchor, [
+      ...(made === 'none' ? [] : [rename]),
+      ...(made === 'off' ? [{ divider: true }] : []),
+      ...(made === 'on' ? [] : [
+        { label: '空で作る', action: () => make() },
+        { divider: true },
+        sources.length
+          ? { label: '複製して作る', children: sources.flatMap((from, i) => [...(i ? [{ divider: true }] : []), { label: presetName(setsFor(shown()), from, turned), action: () => make(from) }]) }
+          : { label: '複製して作る', disabled: true },
+      ]),
+    ], { small: true });
+  };
 
   openDeviceMenuFor = (anchor, inst) => {
     const canDelete = instances().length > 1;
@@ -4301,7 +4628,10 @@ async function main() {
       menuItems.push({ divider: true });
     }
     menuItems.push(
-      { label: `「${inst.name}」の名前を変更…`, action: () => showRenameModal(inst) },
+      { label: `「${inst.name}」の名前を変更…`, action: () => showRenameModal({
+        what: 'デバイス名', name: inst.name, max: 16,
+        write: (b, name) => b.setDevices(instances().map(i => (i.id === inst.id ? { ...i, name } : i))),
+      }) },
       { divider: true },
       {
         label: `「${inst.name}」を削除`,
@@ -4320,6 +4650,8 @@ async function main() {
               state.selectedControl = null;
               state.userPicked = false;
             }
+            // One added later may get the same id.
+            for (const key of [...state.drafts.keys()]) if (ownerOfKey(key)[0] === inst.id) state.drafts.delete(key);
             log(`デバイス「${inst.name}」を削除しました`, 'info');
             refresh();
           } catch (err) {
@@ -4344,7 +4676,7 @@ async function main() {
   });
   $('#profile-btn').addEventListener('click', e => { stopRecording(); openProfileMenu(e.currentTarget); });
   // Not the countdowns: "試す" asks the user to bring another app to the front, which blurs this window.
-  window.addEventListener('blur', () => { state.recording?.abort(); state.recording = null; });
+  window.addEventListener('blur', () => { state.recording?.abort(); state.recording = null; setTimeout(catchUp); });
   document.addEventListener('click', e => { if (!e.target.closest('#menu, [aria-haspopup="menu"]')) closeMenu(); });
   const setLogboxVisible = visible => {
     const lb = $('#logbox');
@@ -4653,7 +4985,7 @@ async function main() {
   setupList();
   // Heard from before the list is asked for: what is plugged in meanwhile is told only once.
   let newerPorts = null, drawn = false;
-  const onPorts = ports => { state.ports = ports; refresh({ preserveComposingInspector: true }); askAboutPlugged(); };
+  const onPorts = ports => { state.ports = ports; if (!ports.some(p => p.id === masterSeen?.port)) masterSeen = null; refresh({ preserveComposingInspector: true }); askAboutPlugged(); };
   await tauri?.event.listen('ports', e => { if (drawn) onPorts(e.payload); else newerPorts = e.payload; });
   state.ports = await backend.ports();
   refresh();
@@ -4668,6 +5000,11 @@ async function main() {
   askAboutPlugged();
   await tauri.event.listen('midi', e => onMidi(e.payload));
   await tauri.event.listen('fired', e => onFired(e.payload));
+  await tauri.event.listen('preset-side', e => onSide(e.payload));
+  await tauri.event.listen('sets-in-use', e => onSets(e.payload));
+  await tauri.event.listen('master-turned', e => followMaster(e.payload));
+  followMaster(await tauri.core.invoke('master_turn'));
+  onSide(await tauri.core.invoke('preset_side'));
   // F-01: the backend tied a device to the unit its first signal came from.
   await tauri.event.listen('devices-changed', e => {
     state.config = { ...state.config, ...e.payload };
@@ -4717,7 +5054,8 @@ async function main() {
     }
     if (!id || id === state.profile || !profiles().some(p => p.id === id)) return;
     // Something was left open or half made when the window was closed: it belongs to the profile on screen.
-    if (state.drafts.size || document.querySelector('.modal-backdrop:not([hidden])')) return;
+    const inst = shown(), here = inst && `${ownerOf(inst)}/`;
+    if ([...state.drafts.keys()].some(key => here && key.startsWith(here)) || document.querySelector('.modal-backdrop:not([hidden])')) return;
     switchProfile(id);
   };
   await tauri.event.listen('open-profile', () => { openProfileFromTray(); });

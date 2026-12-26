@@ -1,6 +1,6 @@
 //! Inputs to the device renderer, owned by the tick thread.
 
-use super::draw::{self, Foot, Icon, Label, Main, Moment, Settings, Top};
+use super::draw::{self, Foot, Icon, Knob, Label, Main, Moment, Settings, Top};
 use super::{DIMMEST, LCD, Lcd, Picture, nudge};
 use crate::{config::COMMON_PROFILE, icons, music, runtime::Shared};
 use image::{ImageEncoder, RgbaImage};
@@ -197,15 +197,39 @@ impl Device {
         ("標準".into(), Some(image_url(bytes)), Some(icon))
     }
 
-    fn draw_frame(&self, settings: &Settings, now: Moment, profile: Label<'_>) -> draw::Canvas {
-        draw::draw(&draw::screen(
+    /// Where the MASTER knob is, when the profile of the app in front has presets (A-07).
+    fn knob(&self, lcd: &Lcd) -> Option<Knob> {
+        if !lcd.has_master() {
+            return None;
+        }
+        let shared = lcd.app.try_state::<Arc<Shared>>()?;
+        let rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
+        let id = self.profile_id.as_deref().unwrap_or(COMMON_PROFILE);
+        // The one that was just deleted: the common one is shown, as in `profile`.
+        let profile = (rt.config.profile(id)).or_else(|| rt.config.profile(COMMON_PROFILE))?;
+        let used = profile.side_in_use(profile.knob_device()?, rt.side());
+        Some(Knob {
+            at: rt.side().unwrap_or(used),
+            used,
+        })
+    }
+
+    fn draw_frame(
+        &self,
+        settings: &Settings,
+        now: Moment,
+        profile: Label<'_>,
+        knob: Option<Knob>,
+    ) -> draw::Canvas {
+        let screen = draw::screen(
             settings,
             now,
             Some(profile),
             self.picture.image.as_ref(),
             self.cover.image.as_ref(),
             self.music.song["name"].as_str(),
-        ))
+        );
+        draw::draw(&screen.with_knob(settings, knob))
     }
 
     pub(super) fn update(&mut self, lcd: &Lcd, active: bool) -> Duration {
@@ -237,7 +261,8 @@ impl Device {
             return delay;
         }
         let (name, url, dots) = self.profile(lcd);
-        let live = json!({"name":name, "image":url, "dots": dots.map(|i| if i == Icon::Laptop {"laptop"} else {"monitor"}), "song": self.music.song});
+        let knob = self.knob(lcd);
+        let live = json!({"knob": knob, "name":name, "image":url, "dots": dots.map(|i| if i == Icon::Laptop {"laptop"} else {"monitor"}), "song": self.music.song});
         let live_changed = {
             let mut store = lcd.store();
             if store.profile == live {
@@ -272,7 +297,7 @@ impl Device {
             dots,
             ..Label::default()
         };
-        let canvas = self.draw_frame(&settings, now, profile);
+        let canvas = self.draw_frame(&settings, now, profile, knob);
         let pixels = Arc::new(canvas.rgb565());
         lcd.update(|state| {
             state.picture = Some(Picture { pixels, light });
@@ -288,22 +313,23 @@ impl Device {
 }
 
 /// The picture as a data URL, whether only the strip above is used, whether its window is offered,
-/// and what to tell about the firmware, with its name.
+/// what to tell about the firmware, with its name, and whether the MASTER knob can be used.
 pub type Board = (
     Option<String>,
     bool,
     bool,
     Option<(super::FirmwareNotice, String)>,
+    bool,
 );
 
 pub fn board() -> Result<Board, String> {
     let Some(lcd) = LCD.get() else {
-        return Ok((None, false, false, None));
+        return Ok((None, false, false, None, false));
     };
-    let (shown, notice) = (lcd.shown(), lcd.firmware_notice());
+    let (shown, notice, master) = (lcd.shown(), lcd.firmware_notice(), lcd.has_master());
     let saved = lcd.board.lock().unwrap_or_else(|p| p.into_inner()).clone();
     let Some((canvas, blank)) = saved else {
-        return Ok((None, false, shown, notice));
+        return Ok((None, false, shown, notice, master));
     };
     let mut bytes = Vec::new();
     image::codecs::png::PngEncoder::new(&mut bytes)
@@ -314,7 +340,7 @@ pub fn board() -> Result<Board, String> {
             image::ExtendedColorType::Rgba8,
         )
         .map_err(|e| e.to_string())?;
-    Ok((Some(image_url(&bytes)), blank, shown, notice))
+    Ok((Some(image_url(&bytes)), blank, shown, notice, master))
 }
 
 #[cfg(test)]
@@ -336,7 +362,7 @@ mod tests {
             name: "Photoshop".into(),
             ..Label::default()
         };
-        let frame = d.draw_frame(&Settings::from_json(&settings), now, profile);
+        let frame = d.draw_frame(&Settings::from_json(&settings), now, profile, None);
         let preview = draw::preview::picture(
             &settings,
             [2026, 12, 21, 12, 30],

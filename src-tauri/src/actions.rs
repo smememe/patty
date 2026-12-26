@@ -168,9 +168,8 @@ impl Executor {
         let buttons: Vec<String> = active
             .values()
             .filter(|r| {
-                r.button
-                    .split_once('/')
-                    .is_some_and(|(device, _)| devices.iter().any(|d| d == device))
+                let device = crate::config::device_of(crate::config::split_preset(&r.button).0);
+                devices.iter().any(|d| d == device)
             })
             .map(|r| r.button.clone())
             .collect();
@@ -838,6 +837,7 @@ mod tests {
             name: "CLIP STUDIO PAINT".into(),
             app: Some("CLIP STUDIO PAINT".into()),
             bindings: BTreeMap::new(),
+            action_sets: Default::default(),
         });
 
         assert!(

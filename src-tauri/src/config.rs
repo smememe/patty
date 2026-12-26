@@ -1,7 +1,7 @@
 //! The settings file: registered devices and the bindings of each profile.
 //! Stored as JSON in the app's config folder; written atomically (temp file + rename).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -17,6 +17,7 @@ pub const LABEL_MAX: usize = 40;
 /// A button's display name (tap and long press).
 pub const DISPLAY_NAME_MAX: usize = 20;
 pub const DEVICE_NAME_MAX: usize = 16;
+pub const PRESET_NAME_MAX: usize = 10;
 
 /// One line of at most `LABEL_MAX` characters, whatever an imported file holds.
 pub fn clean_account_name(name: &str) -> String {
@@ -557,8 +558,213 @@ pub struct Profile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
     /// Key: `<instance id>/<control id>` or `<instance id>/<control id>:cw|ccw` for knobs.
+    /// A control of a preset other than the first one has the preset after the instance: `fm1@left/btn.FX`.
     #[serde(default)]
     pub bindings: BTreeMap<String, Binding>,
+    /// The presets of each device (A-07), by its instance id. Those without one are not here.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub action_sets: BTreeMap<String, ActionSets>,
+}
+
+/// The presets of one device in one profile. The first one has no mark in the keys of its bindings.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ActionSets {
+    /// Those made besides the first one, each on its side of the knob.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub on: BTreeSet<Preset>,
+    /// Turned off by the user, the first one as well: the bindings are kept, and the nearest that is
+    /// on is used in its place. One is always on.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub off: BTreeSet<Preset>,
+    /// The side of the first one, when it is not `first_side`. While it is the only one of a device
+    /// with a knob it goes with the knob, and this is not used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<Preset>,
+    /// The names given to them: `left`, `top`, `right`, and `default` for the first one.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub names: BTreeMap<String, String>,
+}
+
+/// A side of the MASTER knob, and the preset made for it (A-07). On a device without the knob they are
+/// the buttons 1, 2 and 3.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Preset {
+    Left,
+    #[default]
+    Top,
+    Right,
+}
+
+impl Preset {
+    const ALL: [Preset; 3] = [Preset::Left, Preset::Top, Preset::Right];
+
+    fn mark(self) -> &'static str {
+        match self {
+            Preset::Left => "@left:",
+            Preset::Top => "@top:",
+            Preset::Right => "@right:",
+        }
+    }
+
+    /// `left`, as it is written in the settings.
+    fn named(name: &str) -> Option<Preset> {
+        Preset::ALL
+            .into_iter()
+            .find(|p| p.mark()[1..].trim_end_matches(':') == name)
+    }
+}
+
+/// Whether the preset of this device is picked with its knob. Told by the id, which starts with the
+/// model: the bindings of a device that was removed are still here.
+pub fn has_knob(device: &str) -> bool {
+    device == "fm1" || device.starts_with("fm1-")
+}
+
+/// Where the first preset of a device is until the user has it elsewhere.
+fn first_side(device: &str) -> Preset {
+    if has_knob(device) {
+        Preset::Top
+    } else {
+        Preset::Left
+    }
+}
+
+/// `fm1/btn.FX` in the preset: `@left:fm1/btn.FX`. In front of the id: version 1.1.0 takes what
+/// follows one for the id of another unit.
+pub fn key_in(preset: Option<Preset>, key: &str) -> String {
+    format!("{}{key}", preset.map_or("", Preset::mark))
+}
+
+/// A profile and one of the presets of a device under one name, for the pictures of the cheat sheet.
+pub fn sheet_name(profile: &str, preset: Option<Preset>) -> String {
+    key_in(preset, profile)
+}
+
+/// The other way round, for a key as well.
+pub fn split_preset(name: &str) -> (&str, Option<Preset>) {
+    Preset::ALL
+        .into_iter()
+        .find_map(|p| Some((name.strip_prefix(p.mark())?, Some(p))))
+        .unwrap_or((name, None))
+}
+
+/// The device of `fm1/btn.FX`.
+pub fn device_of(key: &str) -> &str {
+    key.split_once('/').map_or(key, |(device, _)| device)
+}
+
+/// What a button of the cheat sheet that picks a preset sends: `smc-1/set:top`.
+pub fn picked_set(key: &str) -> Option<(&str, Preset)> {
+    let (device, name) = key.split_once("/set:")?;
+    Some((device, Preset::named(name)?))
+}
+
+impl ActionSets {
+    /// The side of the first one.
+    fn home_on(&self, device: &str) -> Preset {
+        self.home
+            .filter(|_| has_knob(device))
+            .unwrap_or_else(|| first_side(device))
+    }
+
+    pub fn is_on(&self, device: &str, side: Preset) -> bool {
+        if side == self.home_on(device) {
+            !self.off.contains(&side)
+        } else {
+            self.on.contains(&side)
+        }
+    }
+
+    /// The one to use on this side: `None` is the first one, which has no mark in its keys. On a side
+    /// without one that is on, and while the side is not known, the nearest: with three sides that is
+    /// the top, then the left. Without the knob it is the one with the lowest number.
+    pub fn in_use(&self, device: &str, side: Option<Preset>) -> Option<Preset> {
+        let home = self.home_on(device);
+        let nearest = if has_knob(device) {
+            [Preset::Top, Preset::Left, Preset::Right]
+        } else {
+            Preset::ALL
+        };
+        side.into_iter()
+            .chain(nearest)
+            .find(|s| self.is_on(device, *s))
+            .filter(|s| *s != home)
+    }
+}
+
+impl Profile {
+    /// The preset this device uses on this side (`ActionSets::in_use`).
+    /// `side` is `None` while the place of the knob is not known.
+    pub fn preset(&self, device: &str, side: Option<Preset>) -> Option<Preset> {
+        self.action_sets.get(device)?.in_use(device, side)
+    }
+
+    /// Whether this side has a preset that is on.
+    fn has_set(&self, device: &str, side: Preset) -> bool {
+        self.action_sets
+            .get(device)
+            .is_some_and(|sets| sets.is_on(device, side))
+    }
+
+    /// The side of what is in use.
+    pub fn side_in_use(&self, device: &str, side: Option<Preset>) -> Preset {
+        self.preset(device, side)
+            .or_else(|| Some(self.action_sets.get(device)?.home_on(device)))
+            .unwrap_or_else(|| first_side(device))
+    }
+
+    /// Whether the knob of a device has something to switch to.
+    pub fn knob_device(&self) -> Option<&str> {
+        self.action_sets
+            .iter()
+            .find(|(device, sets)| {
+                let on = Preset::ALL.iter().filter(|s| sets.is_on(device, **s));
+                has_knob(device) && on.count() > 1
+            })
+            .map(|(device, _)| device.as_str())
+    }
+
+    /// Older versions keep the bindings of the presets, but not that there are any.
+    pub fn find_presets(&mut self) {
+        let mut marked = BTreeSet::new();
+        for key in self.bindings.keys() {
+            if let (key, Some(p)) = split_preset(key) {
+                let sets = self
+                    .action_sets
+                    .entry(device_of(key).to_string())
+                    .or_default();
+                marked.insert((device_of(key).to_string(), p));
+                if !sets.off.contains(&p) {
+                    sets.on.insert(p);
+                }
+            }
+        }
+        // The side of the first one is not kept by them either. It must be one that no other has.
+        for (device, sets) in &mut self.action_sets {
+            // Off wins, as on the pages (`presetState`).
+            sets.on.retain(|p| !sets.off.contains(p));
+            let other = |p: &Preset| sets.on.contains(p) || marked.contains(&(device.clone(), *p));
+            let made = |p: &Preset| other(p) || sets.off.contains(p);
+            let sides: &[Preset] = if has_knob(device) {
+                &[Preset::Top, Preset::Left, Preset::Right]
+            } else {
+                sets.home = None;
+                &[Preset::Left]
+            };
+            if other(&sets.home.unwrap_or(sides[0])) {
+                let free = *sides.iter().find(|p| !made(p)).unwrap_or(&sides[0]);
+                sets.home = has_knob(device).then_some(free);
+                sets.on.remove(&free);
+                sets.off.remove(&free);
+            }
+            // One is always on.
+            if sets.on.is_empty() {
+                let home = sets.home_on(device);
+                sets.off.remove(&home);
+            }
+        }
+    }
 }
 
 pub fn validate_profile(p: &Profile) -> Result<(), String> {
@@ -567,6 +773,13 @@ pub fn validate_profile(p: &Profile) -> Result<(), String> {
     }
     if p.name.trim().is_empty() || p.name.chars().count() > LABEL_MAX {
         return Err(format!("プロファイル名は1〜{LABEL_MAX}文字にしてください"));
+    }
+    for name in p.action_sets.values().flat_map(|s| s.names.values()) {
+        if name.trim().is_empty() || name.chars().count() > PRESET_NAME_MAX {
+            return Err(format!(
+                "アクションセット名は1〜{PRESET_NAME_MAX}文字にしてください"
+            ));
+        }
     }
     if p.id != COMMON_PROFILE {
         let app = p.app.as_deref().unwrap_or("").trim();
@@ -615,6 +828,10 @@ pub struct Config {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub declined_layouts: Vec<String>,
     pub profiles: Vec<Profile>,
+    /// The preset picked on a device without a knob for it: by profile, and by device. Not in the
+    /// profiles, which the page writes as a whole: one picked on the cheat sheet meanwhile stays.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sets_in_use: BTreeMap<String, BTreeMap<String, Preset>>,
 }
 
 /// How many declined units / models are kept: the oldest go first.
@@ -658,7 +875,9 @@ impl Default for Config {
                 name: "共通プロファイル".into(),
                 app: None,
                 bindings: BTreeMap::new(),
+                action_sets: Default::default(),
             }],
+            sets_in_use: Default::default(),
         }
     }
 }
@@ -701,6 +920,60 @@ impl Config {
             let target = p.app.as_deref().unwrap_or(&p.name);
             app_matches(target, &needle)
         })
+    }
+
+    /// The side of a device without a knob for it.
+    pub fn picked_side(&self, profile: &str, device: &str) -> Option<Preset> {
+        self.sets_in_use.get(profile)?.get(device).copied()
+    }
+
+    /// Picks a preset of a device without a knob for it. False when that changes nothing.
+    pub fn pick_set(&mut self, profile: &str, device: &str, side: Preset) -> bool {
+        let before = self.picked_side(profile, device);
+        let made = self
+            .profile(profile)
+            .is_some_and(|p| p.has_set(device, side));
+        // An older picture of the cheat sheet can still offer one that was turned off.
+        if !made {
+            return false;
+        }
+        // The first number needs no note: without one it is used.
+        if side == Preset::Left {
+            if let Some(devices) = self.sets_in_use.get_mut(profile) {
+                devices.remove(device);
+            }
+        } else {
+            self.sets_in_use
+                .entry(profile.into())
+                .or_default()
+                .insert(device.into(), side);
+        }
+        self.sets_in_use.retain(|_, devices| !devices.is_empty());
+        before != self.picked_side(profile, device)
+    }
+
+    /// Makes the presets fit the bindings, and forgets what was picked and is not there any more.
+    pub fn tidy_sets(&mut self) {
+        self.profiles.iter_mut().for_each(Profile::find_presets);
+        let profiles = &self.profiles;
+        self.sets_in_use.retain(|id, devices| {
+            let profile = profiles.iter().find(|p| p.id == *id);
+            devices.retain(|device, side| {
+                !has_knob(device) && profile.is_some_and(|p| p.has_set(device, *side))
+            });
+            !devices.is_empty()
+        });
+        // While 1 is off, another one is in use: that is noted, so 1 does not take over when it is on
+        // again. The same as for the others.
+        for p in &self.profiles {
+            for (device, sets) in &p.action_sets {
+                if !has_knob(device) && !sets.is_on(device, Preset::Left) {
+                    let used = p.side_in_use(device, None);
+                    let picked = self.sets_in_use.entry(p.id.clone()).or_default();
+                    picked.entry(device.clone()).or_insert(used);
+                }
+            }
+        }
     }
 
     /// Looks up the binding in the active profile and reports whether it is the common profile.
@@ -950,12 +1223,13 @@ pub fn load(path: &Path) -> Result<Config, String> {
             ));
         }
     };
-    let config: Config = serde_json::from_str(&text).map_err(|e| {
+    let mut config: Config = serde_json::from_str(&text).map_err(|e| {
         format!(
             "設定ファイルの形が正しくありません ({}): {e}",
             path.display()
         )
     })?;
+    config.tidy_sets();
     config.validate()?;
     Ok(config)
 }
@@ -1412,6 +1686,7 @@ mod tests {
             name: "CLIP STUDIO PAINT".into(),
             app: Some("CLIP STUDIO PAINT".into()),
             bindings: csp_bindings,
+            action_sets: Default::default(),
         });
         c.validate().unwrap();
 
@@ -1615,6 +1890,7 @@ mod tests {
             name: "CLIP STUDIO PAINT".into(),
             app: Some("CLIP STUDIO PAINT".into()),
             bindings: app_bindings,
+            action_sets: Default::default(),
         });
 
         // Common profile -> from_common is true.
@@ -1668,6 +1944,7 @@ mod tests {
                 name: id.into(),
                 app: Some(app.into()),
                 bindings: BTreeMap::new(),
+                action_sets: Default::default(),
             });
         }
         assert!(cfg.validate().is_ok());
@@ -1682,6 +1959,7 @@ mod tests {
             name: "Finder".into(),
             app: Some("Adobe Photoshop".into()),
             bindings: BTreeMap::new(),
+            action_sets: Default::default(),
         });
         assert!(cfg.profile_for_app("Finder").is_none());
         assert_eq!(
@@ -2246,6 +2524,190 @@ mod tests {
             assert!(!action.allows_knob_repeat());
         }
         assert!(validate_action(&Action::Sound { id: "moo".into() }, false).is_err());
+    }
+
+    #[test]
+    fn presets_survive_a_version_that_does_not_know_them() {
+        let dir = std::env::temp_dir().join(format!("patty-presets-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        let mut cfg = Config::default();
+        let plain = serde_json::to_string(&cfg).unwrap();
+        assert!(!plain.contains("actionSets") && !plain.contains("setsInUse"));
+        let b = Binding {
+            label: Some("a".into()),
+            ..Default::default()
+        };
+        for key in ["@right:fm1/btn.FX", "@right:smc-1/pad.1"] {
+            cfg.profiles[0].bindings.insert(key.into(), b.clone());
+            let device = device_of(split_preset(key).0).to_string();
+            let sets = cfg.profiles[0].action_sets.entry(device).or_default();
+            sets.on.insert(Preset::Right);
+        }
+        assert!(cfg.pick_set("common", "smc-1", Preset::Right));
+        let mut json = serde_json::to_value(&cfg).unwrap();
+        assert_eq!(
+            json["profiles"][0]["actionSets"]["fm1"],
+            serde_json::json!({"on": ["right"]})
+        );
+        fs::write(&path, json.to_string()).unwrap();
+        assert_eq!(load(&path).unwrap(), cfg);
+        json["profiles"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("actionSets");
+        json.as_object_mut().unwrap().remove("setsInUse");
+        cfg.sets_in_use.clear();
+        fs::write(&path, json.to_string()).unwrap();
+        assert_eq!(load(&path).unwrap(), cfg);
+
+        // Turned off by the user: it is kept, and the one that is on is used.
+        let right = Some(Preset::Right);
+        assert_eq!(cfg.profiles[0].preset("fm1", right), right);
+        let sets = cfg.profiles[0].action_sets.get_mut("fm1").unwrap();
+        sets.off = std::mem::take(&mut sets.on);
+        sets.names.insert("right".into(), "カラー".into());
+        fs::write(&path, serde_json::to_string(&cfg).unwrap()).unwrap();
+        assert_eq!(load(&path).unwrap(), cfg);
+        assert_eq!(cfg.profiles[0].preset("fm1", right), None);
+        assert_eq!(cfg.profiles[0].preset("smc-1", right), right);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_first_preset_has_a_side_of_its_own() {
+        let (l, t, r) = (Preset::Left, Preset::Top, Preset::Right);
+        let mut p = Config::default().profiles.remove(0);
+        // Alone, or on a side that nothing was made for: the first one.
+        assert_eq!(p.preset("fm1", Some(l)), None);
+        assert_eq!(p.side_in_use("fm1", None), t);
+        assert_eq!(p.side_in_use("smc-1", None), l);
+        let sets = p.action_sets.entry("fm1".into()).or_default();
+        sets.home = Some(l);
+        sets.on.insert(t);
+        p.find_presets();
+        assert_eq!(p.action_sets["fm1"].home, Some(l));
+        assert_eq!(p.preset("fm1", Some(t)), Some(t));
+        // Nothing on the right: the nearest, as while the side is not known.
+        assert_eq!(p.preset("fm1", Some(r)), Some(t));
+        assert_eq!(p.side_in_use("fm1", Some(l)), l);
+        assert_eq!(p.side_in_use("fm1", Some(t)), t);
+        assert_eq!(p.side_in_use("fm1", None), t);
+
+        // Saved by a version that drops the side: the one made for the top keeps it.
+        p.action_sets.get_mut("fm1").unwrap().home = None;
+        p.find_presets();
+        assert_eq!(p.action_sets["fm1"].home, Some(l));
+        assert!(p.action_sets["fm1"].on.contains(&t));
+
+        // Never without a side, whatever the file says. The first one of the others is always 1.
+        for device in ["fm1", "smc-1"] {
+            let sets = p.action_sets.entry(device.into()).or_default();
+            sets.on.extend(Preset::ALL);
+        }
+        p.find_presets();
+        assert_eq!(p.action_sets["fm1"].home, Some(t));
+        assert_eq!(p.preset("fm1", Some(t)), None);
+        assert_eq!(p.preset("smc-1", Some(l)), None);
+        assert_eq!(p.preset("smc-1", Some(t)), Some(t));
+        assert_eq!(p.action_sets["smc-1"].home, None);
+    }
+
+    #[test]
+    fn a_number_that_is_off_is_not_picked() {
+        let (l, t, r) = (Preset::Left, Preset::Top, Preset::Right);
+        let mut cfg = Config::default();
+        let sets = cfg.profiles[0]
+            .action_sets
+            .entry("smc-1".into())
+            .or_default();
+        sets.on.extend([t, r]);
+        assert!(cfg.pick_set("common", "smc-1", r));
+        let sets = cfg.profiles[0].action_sets.get_mut("smc-1").unwrap();
+        sets.off.insert(l);
+        // An older picture of the cheat sheet still has the 1.
+        assert!(!cfg.pick_set("common", "smc-1", l));
+        assert_eq!(cfg.sets_in_use["common"]["smc-1"], r);
+
+        // On and off at once, in a file changed by hand: off, as on the pages.
+        let sets = cfg.profiles[0].action_sets.get_mut("smc-1").unwrap();
+        sets.off = [t].into();
+        cfg.profiles[0].find_presets();
+        assert!(!cfg.profiles[0].action_sets["smc-1"].is_on("smc-1", t));
+        assert!(cfg.profiles[0].action_sets["smc-1"].is_on("smc-1", r));
+    }
+
+    #[test]
+    fn any_preset_can_be_turned_off_but_the_last() {
+        let (l, t, r) = (Preset::Left, Preset::Top, Preset::Right);
+        let mut p = Config::default().profiles.remove(0);
+        let set = |p: &mut Profile, device: &str, home, on: &[Preset], off: &[Preset]| {
+            let sets = ActionSets {
+                on: on.iter().copied().collect(),
+                off: off.iter().copied().collect(),
+                home,
+                ..Default::default()
+            };
+            p.action_sets.insert(device.into(), sets);
+            p.find_presets();
+            let used = [Some(l), Some(t), Some(r), None].map(|s| p.side_in_use(device, s));
+            (used, p.knob_device().is_some())
+        };
+        // The first one is on the left.
+        assert_eq!(
+            set(&mut p, "fm1", Some(l), &[t, r], &[]),
+            ([l, t, r, t], true)
+        );
+        assert_eq!(
+            set(&mut p, "fm1", Some(l), &[t, r], &[l]),
+            ([t, t, r, t], true)
+        );
+        assert_eq!(
+            set(&mut p, "fm1", Some(l), &[r], &[t]),
+            ([l, l, r, l], true)
+        );
+        assert_eq!(set(&mut p, "fm1", Some(l), &[r], &[l, t]), ([r; 4], false));
+        assert_eq!(set(&mut p, "fm1", Some(l), &[t], &[l]), ([t; 4], false));
+        // Never all of them, whatever the file says.
+        assert_eq!(set(&mut p, "fm1", Some(l), &[], &[l, t]), ([l; 4], false));
+        // Without the knob: 1, 2 and 3.
+        assert_eq!(set(&mut p, "smc-1", None, &[t, r], &[]).0, [l, t, r, l]);
+        assert_eq!(set(&mut p, "smc-1", None, &[t, r], &[l]).0, [t, t, r, t]);
+        assert_eq!(set(&mut p, "smc-1", None, &[], &[l, r]).0, [l; 4]);
+
+        // The bindings of the one that is on are used, and none are moved.
+        assert_eq!(p.preset("smc-1", Some(t)), None);
+        set(&mut p, "smc-1", None, &[t], &[l]);
+        assert_eq!(p.preset("smc-1", Some(l)), Some(t));
+
+        // On again, 1 does not take over from the one that is in use.
+        let mut cfg = Config::default();
+        cfg.profiles[0] = p;
+        cfg.tidy_sets();
+        assert_eq!(cfg.picked_side("common", "smc-1"), Some(t));
+        let sets = cfg.profiles[0].action_sets.get_mut("smc-1").unwrap();
+        sets.off.clear();
+        cfg.tidy_sets();
+        assert_eq!(cfg.picked_side("common", "smc-1"), Some(t));
+    }
+
+    #[test]
+    fn keys_and_sheets_name_their_preset() {
+        assert_eq!(key_in(None, "fm1/btn.FX"), "fm1/btn.FX");
+        // Only the first slash: a control can have one in its name.
+        let key = key_in(Some(Preset::Left), "fm1/btn.PLAY/STOP");
+        assert_eq!(key, "@left:fm1/btn.PLAY/STOP");
+        assert_eq!(device_of(split_preset(&key).0), "fm1");
+        for preset in [None].into_iter().chain(Preset::ALL.map(Some)) {
+            assert_eq!(
+                split_preset(&sheet_name("app:csp", preset)),
+                ("app:csp", preset)
+            );
+        }
+        assert_eq!(picked_set("smc-1/set:top"), Some(("smc-1", Preset::Top)));
+        assert_eq!(picked_set("smc-1/set:up"), None);
+        assert_eq!(picked_set("smc-1/pad.1"), None);
+        assert!(has_knob("fm1") && has_knob("fm1-x") && !has_knob("smc-1"));
     }
 
     #[test]

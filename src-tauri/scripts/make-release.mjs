@@ -65,6 +65,11 @@ const checkFresh = file => {
   if (!testing && fs.statSync(file).mtimeMs < committedAt) fail(`最後のコミットより前に作られています。ビルドし直してください: ${file}`);
 };
 
+/** The folder of the user who built it must not go out with the program. */
+const checkNoHome = file => {
+  if (fs.readFileSync(file).includes(os.homedir())) fail(`ビルドした人のフォルダ名が入っています。build:mac か build:win で作り直してください: ${file}`);
+};
+
 const checkApp = bundle => {
   if (!fs.existsSync(bundle)) fail(`アプリがありません: ${bundle}`);
   const built = run('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', path.join(bundle, 'Contents/Info.plist')]);
@@ -78,6 +83,7 @@ const checkApp = bundle => {
 };
 checkApp(app);
 checkFresh(path.join(app, 'Contents/MacOS/patty'));
+checkNoHome(path.join(app, 'Contents/MacOS/patty'));
 
 /** A text of the version information in a Windows program. */
 const exeText = (bytes, name) => {
@@ -95,6 +101,7 @@ const checkSetup = (setup, program) => {
     const found = exeText(fs.readFileSync(file), 'ProductVersion');
     if (found !== version && found !== `${version}.0`) fail(`Windows のファイルの版が違います (${found} / 設定 ${version}): ${file}`);
   }
+  checkNoHome(program);
   const exe = fs.readFileSync(program);
   if (exe.readUInt16LE(exe.readUInt32LE(0x3c) + 4) !== 0x8664) fail(`Windows のプログラムが x64 ではありません: ${program}`);
 };
@@ -145,7 +152,8 @@ const add = (name, keys) => {
 const arch = run('lipo', ['-archs', path.join(app, 'Contents/MacOS/patty')]).split(' ');
 const macKeys = arch.map(a => ({ arm64: 'darwin-aarch64', x86_64: 'darwin-x86_64' })[a] ?? fail(`知らない種類です: ${a}`));
 const macName = `Patty_${version}_${arch.length > 1 ? 'universal' : arch[0] === 'arm64' ? 'aarch64' : 'x64'}.app.tar.gz`;
-run('tar', ['--no-xattrs', '--no-mac-metadata', '-czf', path.join(out, macName), '-C', path.dirname(app), path.basename(app)], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+// Without the name of the user who packs it.
+run('tar', ['--no-xattrs', '--no-mac-metadata', '--uid', '0', '--gid', '0', '--uname', '', '--gname', '', '-czf', path.join(out, macName), '-C', path.dirname(app), path.basename(app)], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
 // What people get is the packed one.
 const unpacked = fs.mkdtempSync(path.join(os.tmpdir(), 'patty-release-'));
 try {
