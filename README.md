@@ -360,7 +360,7 @@ v2.3.0 以降のファームウェアを書き込んだ FM-1 では、MASTER ノ
 
 文字を大きく表示できるため、複雑な漢字の形の確認にも使用できます。
 
-<img src="docs/images/11_memo_kanji.png" alt="漢字を大きく表示したフロートメモ" width="476">
+<img src="docs/images/11_memo_kanji.png" alt="漢字を大きく表示したフロートメモ" width="280">
 
 ### WIP画像
 
