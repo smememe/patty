@@ -135,6 +135,8 @@ const fonts = [
   ['Misaki', 'misaki/LICENSE.txt'],
   ['Noto Sans JP', 'notosansjp/OFL.txt'],
   ['Special Elite', 'specialelite/LICENSE.txt'],
+  ['Racing Sans One', 'racingsansone/OFL.txt'],
+  ['Sedgwick Ave', 'sedgwickave/OFL.txt'],
   ['Yellowtail', 'yellowtail/LICENSE.txt'],
 ];
 for (const [name, file] of fonts) {

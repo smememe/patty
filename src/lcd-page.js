@@ -1,8 +1,9 @@
 // The window that sets what the FM-1 screen shows, and its brightness.
 // The device and this preview share the Rust renderer.
 import { date, draw, SIZE } from './js/lcd-draw.js';
-import { addPicture, choose, FIRST, isOff as off, PICTURES, readSettings, removePicture, screen, thing } from './js/lcd-state.js';
+import { addPicture, asChosen, choose, covered, FIRST, focusAfterSync, isOff as off, PICTURES, readSettings, removePicture, screen, stripOptions } from './js/lcd-state.js';
 import { loadLcdFonts, readImage } from './js/lcd-run.js';
+import { ACCENT } from './js/accent.js';
 import { isImeKey } from './js/keys.js';
 import { blockBrowserKeys } from './js/browser-keys.js';
 import { IMAGE_MAX_BYTES, IMAGE_TOO_LARGE, IMAGE_UNREADABLE } from './js/image-limits.js';
@@ -15,13 +16,8 @@ const TILES = {
 // The strips have little room: what they show is chosen by its name, from a list.
 const SONG = [['song', '曲名', 'music']];
 const STRIPS = {
-  top: [['profile', 'アプリ名', 'app-window'], ['date', '日時', 'clock'], ...SONG],
+  top: [['profile', 'アプリケーション名', 'app-window'], ['date', '日時', 'clock'], ...SONG],
   foot: [['clock', '日時', 'clock'], ...SONG],
-};
-// Which parts of an icon are drawn in orange, counted from 0.
-const ACCENT = {
-  'app-window': [1, 2, 3], clock: [1], 'calendar-days': [4, 5, 6, 7, 8, 9],
-  image: [1], music: [1, 2],
 };
 const $ = s => document.querySelector(s);
 const tauri = window.__TAURI__;
@@ -32,9 +28,20 @@ const el = (tag, props) => Object.assign(document.createElement(tag), props);
 // Heard before what is shown is asked for: a song that changes while the window opens is not missed.
 let early = null, live = null;
 await tauri?.event.listen('lcd-live', e => { if (live) live(e.payload); else early = e.payload; });
+// The MASTER knob switched the screen while this is open: what is saved from here must not take it back.
+let switched = false, onSwitched = null;
+await tauri?.event.listen('lcd-switched', () => { if (onSwitched) onSwitched(); else switched = true; });
 const view = await tauri?.core.invoke('lcd_view');
 const fresh = !view?.settings;
 const state = { ...readSettings(view?.settings), ...(fresh ? FIRST : {}) };
+/** What is chosen for the strips but gives way to the middle for now. */
+let kept = covered(view?.settings);
+/** Goes on with `next`: what gave way comes back when it can. */
+function settle(next) {
+  const all = { ...next, ...kept };
+  kept = covered(all);
+  Object.assign(state, readSettings(all));
+}
 let profile = null, picture = null, song = null, cover = null;
 
 /** Its own undo: the main window's does not reach the pictures, and this one reaches nothing else. */
@@ -43,13 +50,20 @@ const isMacos = /Mac/i.test(navigator.platform);
 blockBrowserKeys(() => isMacos);
 
 let saving = 0;
+/** What is chosen here and not saved yet, and how often that was: what MASTER sets meanwhile can be from before or after. */
+let onTheWay = Promise.resolve(), saves = 0;
+function saveWith(work) {
+  saves += 1;
+  onTheWay = Promise.allSettled([onTheWay, work]);
+  return work;
+}
 /** Whether it was saved. The title says when it was not. */
 async function save() {
   clearTimeout(saving);
   saving = 0;
   let saved = true;
   try {
-    await tauri?.core.invoke('set_lcd_settings', { settings: state });
+    await saveWith(tauri?.core.invoke('set_lcd_settings', { settings: { ...state, ...kept } }));
   } catch (e) {
     saved = false;
     console.error('could not save the screen:', e);
@@ -62,7 +76,8 @@ const saveSoon = () => { undo.clear(); saving ||= setTimeout(save, 150); };
 const set = (key, value) => {
   undo.clear();
   wake();
-  Object.assign(state, choose(state, key, value));
+  delete kept[key];
+  settle(choose(state, key, value));
   render();
   save();
 };
@@ -138,7 +153,7 @@ const OPTIONS = {
     for (let i = 0; i < PICTURES; i += 1) {
       const url = state.images[i], slot = el('div', { className: 'lcd-picture' });
       const b = el('button', { type: 'button', className: url ? '' : 'is-free' });
-      b.setAttribute('aria-label', url ? `画像${i + 1}` : '画像を選ぶ');
+      b.setAttribute('aria-label', url ? `画像${i + 1}` : '画像を選択');
       b.addEventListener('click', url ? () => change({ image: i }) : () => $('#file').click());
       slot.append(b);
       if (url) {
@@ -182,20 +197,36 @@ function closeList({ focus = false } = {}) {
   if (focus) opener(key).focus();
 }
 
+const listEntries = key => [[null, 'なし'], ...STRIPS[key]];
+
+/** Keeps an open strip menu aligned with `state` without moving it or stealing focus unless the focused item becomes disabled. */
+function syncList() {
+  if (!listed) return;
+  const items = [...menu.querySelectorAll('button')];
+  const options = stripOptions(state, listed, listEntries(listed).map(([value]) => value));
+  const focused = items.indexOf(document.activeElement);
+  options.forEach(({ checked, disabled }, i) => {
+    const b = items[i];
+    if (!b) return;
+    b.disabled = disabled;
+    b.setAttribute('aria-checked', String(checked));
+    b.querySelector('.check').textContent = checked ? '✓' : '';
+  });
+  const next = focusAfterSync(options, focused);
+  if (next >= 0 && next !== focused) items[next]?.focus();
+}
+
 /** `keys`: opened with the keyboard. With the mouse no item is marked: the ring is for the keys alone. */
 function openList(key, keys) {
   closeList();
   listed = key;
-  const shown = ['top', 'main', 'foot'].filter(other => other !== key).map(other => thing(other, state[other]));
   menu.setAttribute('aria-label', key === 'top' ? '上' : '下');
-  menu.replaceChildren(...[[null, 'なし'], ...STRIPS[key]].map(([value, name, file]) => {
-    const on = value === (state[key] ?? null);
-    const b = el('button', { type: 'button', className: 'menu-item', disabled: Boolean(value) && shown.includes(thing(key, value)) });
+  menu.replaceChildren(...listEntries(key).map(([value, name, file]) => {
+    const b = el('button', { type: 'button', className: 'menu-item' });
     b.setAttribute('role', 'menuitemradio');
-    b.setAttribute('aria-checked', String(on));
     const icon = el('span', { className: 'lcd-menu-icon' });
     if (file) setIcon(icon, file);
-    b.append(el('span', { className: 'check', textContent: on ? '✓' : '' }), icon, el('span', { className: 'txt', textContent: name }));
+    b.append(el('span', { className: 'check' }), icon, el('span', { className: 'txt', textContent: name }));
     b.addEventListener('click', e => {
       closeList();
       waking = isOff(); // choosing here lights the screen too
@@ -206,6 +237,7 @@ function openList(key, keys) {
     });
     return b;
   }));
+  syncList();
   menu.hidden = false;
   const r = opener(key).getBoundingClientRect(), gap = 4;
   menu.style.left = `${r.left}px`;
@@ -276,11 +308,11 @@ async function paintFromApp() {
     }
     const d = new Date();
     // The pictures that may be chosen are not needed to draw, only the one handed over.
-    const { images: _, ...settings } = state;
+    const { images: _, ...settings } = asChosen(state);
     const ask = {
       settings,
       now: [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()],
-      profile: profile && { name: profile.name, knob: profile.knob ?? null, dots: profile.dots ?? null, image: Boolean(profile.image) },
+      profile: profile && { name: profile.name, dots: profile.dots ?? null, image: Boolean(profile.image) },
       song: song?.name ?? null,
     };
     const key = JSON.stringify(ask);
@@ -300,7 +332,7 @@ async function paintFromApp() {
 
 function paint() {
   if (tauri) { paintFromApp(); return; }
-  draw(ctx, screen(state, Date.now(), { profile, image: picture, cover, song: song?.name }));
+  draw(ctx, screen(asChosen(state), Date.now(), { profile, image: picture, cover, song: song?.name }));
 }
 
 const LIGHTS = [[0, '100%'], [1, '50%'], [2, '25%'], ['off', 'OFF']];
@@ -325,6 +357,7 @@ function render() {
   $('#light').replaceWith(Object.assign(chips('ディスプレイの明るさ', 'light', LIGHTS), { id: 'light', className: 'lcd-either', title: 'ディスプレイの明るさ' }));
   $('#main-box').hidden = !state.main;
   $('#empty').hidden = isOff() || state.main !== 'picture' || Boolean(picture);
+  syncList();
   paint();
 }
 
@@ -344,10 +377,11 @@ async function runUndo(way) {
   const to = way === 'undo' ? entry.before : entry.after;
   // Not saved: the title says so, and nothing claims it went back.
   if (!await show({ images: [...to.images], image: to.image })) return;
-  toast(way === 'undo' ? '元に戻しました' : 'やり直しました');
+  toast(way === 'undo' ? '元に戻しました' : 'やり直しました', { done: true });
 }
 
-async function show(pictures) {
+const show = pictures => saveWith(showPictures(pictures));
+async function showPictures(pictures) {
   wake();
   Object.assign(state, pictures);
   // At once: the buttons of the old list would change the wrong picture while the next one is read.
@@ -361,8 +395,10 @@ async function show(pictures) {
 }
 
 let toastTimer = 0;
-function toast(message) {
+/** `done`: what was asked for went well. */
+function toast(message, { done = false } = {}) {
   $('#toast').textContent = message;
+  $('#toast').classList.toggle('is-done', done);
   $('#toast').hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 5000);
@@ -377,7 +413,7 @@ async function pick(file) {
     const url = await new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(new Error(`画像ファイルを読めませんでした: ${file.name}`));
+      reader.onerror = () => reject(new Error(`画像を開けません: ${file.name}`));
       reader.readAsDataURL(file);
     });
     if (request !== pictureRequest) return;
@@ -385,7 +421,7 @@ async function pick(file) {
     const pictureUrl = await tauri.core.invoke('lcd_import_picture', { encoded });
     if (request !== pictureRequest) return;
     if (isOff()) state.light = state.lit;
-    state.main = 'picture';
+    settle({ ...state, main: 'picture' });
     await change(addPicture(state, pictureUrl));
   } catch (e) {
     console.error('could not import the picture:', e);
@@ -416,7 +452,7 @@ async function showLive(next) {
   const playing = next.profile?.song ?? null;
   const art = song?.art === playing?.art ? cover : await readImage(playing?.art);
   if (newest !== next) return; // a newer one came while the image was read
-  profile = next.profile && { name: next.profile.name, url: next.profile.image, image, dots: next.profile.dots, knob: next.profile.knob };
+  profile = next.profile && { name: next.profile.name, url: next.profile.image, image, dots: next.profile.dots };
   cover = art;
   if (JSON.stringify(song) === JSON.stringify(playing)) { paint(); return; }
   song = playing;
@@ -448,5 +484,27 @@ if (!tauri) loadLcdFonts().then(paint);
 function atNextMinute() { setTimeout(() => { paint(); atNextMinute(); }, 60_000 - Date.now() % 60_000 + 50); }
 atNextMinute();
 await tauri?.event.listen('lcd-tick', () => paint());
+const showSwitched = next => {
+  const { light, lit, main, top, foot, topHidden, footHidden } = readSettings(next);
+  kept = covered(next);
+  Object.assign(state, { light, lit, main, top, foot, topHidden, footHidden });
+  render();
+};
+/** Asked for again and not taken from the event: that one can be older than what was chosen here since. */
+onSwitched = async () => {
+  try {
+    for (;;) {
+      await onTheWay;
+      const before = saves;
+      const now = await tauri.core.invoke('lcd_view');
+      if (saves !== before) continue; // chosen meanwhile
+      if (now?.settings) showSwitched(now.settings);
+      return;
+    }
+  } catch (e) {
+    console.error('could not read what MASTER set:', e);
+  }
+};
+if (switched) onSwitched();
 live = showLive;
 if (early ?? view) await showLive(early ?? view);

@@ -12,7 +12,7 @@ import {
   hasDateTimeToken,
 } from './text-template.js';
 
-export const COMMON_MENU_MESSAGE = 'メニューはアプリ別プロファイルで設定してください';
+export const COMMON_MENU_MESSAGE = 'メニューは、アプリケーション別のプロファイルで設定してください';
 export const WINDOWS_MENU_MESSAGE = 'Windowsではメニューのアクションは使えません。ショートカットのアクションを使ってください';
 
 const ICON_VOLUME = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS['volume-2']}</svg>`;
@@ -27,10 +27,14 @@ const ICON_TEXT = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="
 const ICON_OPEN = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M2 15.4V4.8a1.6 1.6 0 0 1 1.6-1.6h3.3l1.9 2.2h6a1.6 1.6 0 0 1 1.6 1.6v1.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.2 16.6 4.6 9.6a1.6 1.6 0 0 1 1.5-1.1h11a1.2 1.2 0 0 1 1.1 1.6l-2 5.6a1.6 1.6 0 0 1-1.5 1.1H2.6Z" fill="#F2601F" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
 const ICON_MACRO = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M11.4 1.8 3.8 11.4h5.4l-.8 6.8 7.8-9.8h-5.6Z" fill="#F2601F" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
 
+const ICON_OPEN_FILE = '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><rect x="2.6" y="2.6" width="14.8" height="14.8" rx="3.4" fill="#F2601F" stroke="currentColor" stroke-width="1.6"/></svg>';
+const ICON_OPEN_FOLDER = '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M2 15V5a1.7 1.7 0 0 1 1.7-1.7h3.2l1.9 2.3h7.5A1.7 1.7 0 0 1 18 7.3V15a1.7 1.7 0 0 1-1.7 1.7H3.7A1.7 1.7 0 0 1 2 15Z" fill="#F2601F" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+const ICON_OPEN_URL = '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M5 3.6A1.6 1.6 0 0 1 6.6 2h6.8A1.6 1.6 0 0 1 15 3.6V18l-5-3.6L5 18Z" fill="#F2601F" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+
 const OPEN_KINDS = [
-  { id: 'file', name: 'アプリ・ファイル', blank: { type: 'open', target: '' } },
-  { id: 'folder', name: 'フォルダ', blank: { type: 'open', target: '', folder: true } },
-  { id: 'url', name: 'URL', blank: { type: 'url', url: '' } },
+  { id: 'file', name: 'アプリケーション・ファイル', icon: ICON_OPEN_FILE, blank: { type: 'open', target: '' } },
+  { id: 'folder', name: 'フォルダ', icon: ICON_OPEN_FOLDER, blank: { type: 'open', target: '', folder: true } },
+  { id: 'url', name: 'URL', icon: ICON_OPEN_URL, blank: { type: 'url', url: '' } },
 ];
 /** Types edited under another type's chip. */
 const TYPE_GROUP = { media: 'music', sound: 'music', url: 'open' };
@@ -42,13 +46,13 @@ export const ACTION_TYPES = [
   { id: 'text', name: 'テキスト', title: 'テキスト', icon: ICON_TEXT },
   { id: 'open', name: '開く', title: '開く', icon: ICON_OPEN },
   { id: 'sequence', name: 'マクロ', title: 'マクロ', icon: ICON_MACRO },
-  { id: 'memo', name: 'フロートメモ', title: 'フロートメモを出す / 隠す', icon: ICON_FLOATING_WINDOW },
+  { id: 'memo', name: 'フロートメモ', title: 'フロートメモを表示 / 隠す', icon: ICON_FLOATING_WINDOW },
   { id: 'wip', name: 'WIP画像', title: 'WIP画像', icon: ICON_WIP },
   { id: 'music', name: 'Music', title: 'Music', icon: ICON_MUSIC },
 ];
 /** What Patty shows or plays itself: small underlined names below the framed buttons of the others. */
 const LINK_TYPES = ['memo', 'wip', 'music'];
-const KNOB_TYPES = ['key', 'menu'];
+const KNOB_TYPES = ['key', 'menu', 'mouse'];
 /** All a knob takes of 「Music」. */
 const KNOB_VOLUME = { id: 'music', name: '音量', title: '音量', icon: ICON_VOLUME };
 const STEP_TYPES = [...ACTION_TYPES.filter(t => !['sequence', 'music', 'memo', 'wip'].includes(t.id)), { id: 'wait', name: '待機' }];
@@ -83,7 +87,7 @@ export function blankAction(type) {
   switch (type) {
     case 'key': return { type: 'key', key: '', mods: [], hold: false };
     case 'menu': return { type: 'menu', path: [] };
-    case 'mouse': return { type: 'mouse', at: 'cursor', x: null, y: null, button: 'left', clicks: 1, restore: true };
+    case 'mouse': return { type: 'mouse', at: 'cursor', x: null, y: null, button: 'left', clicks: 1 };
     case 'text': return { type: 'text', text: '' };
     case 'open': return { type: 'open', target: '' };
     case 'url': return { type: 'url', url: '' };
@@ -100,18 +104,39 @@ export function blankAction(type) {
 
 /** As in `validate_action` in config.rs. */
 const TEXT_MAX = 100;
+const TEXT_PROBLEM = `${TEXT_MAX}文字以内で入力してください`;
+const GRAYED_HINT = '現在は使用できないメニュー項目はグレーで表示されます。\nアクションに設定することは可能です';
 const SEQUENCE_MAX = 10;
 const OPEN_MAX = 1024;
 
 /** Why this text cannot be saved, or null. */
-export const textProblem = text => [...text].length > TEXT_MAX ? `入力するテキストは${TEXT_MAX}文字までです` : null;
+export const textProblem = text => [...text].length > TEXT_MAX ? TEXT_PROBLEM : null;
 
 /** Why this path cannot be saved, or null. */
 export function targetProblem(target) {
   const t = target.trim();
   if ([...target].length > OPEN_MAX) return `場所は${OPEN_MAX}文字までです`;
-  return /^(\/|\\\\|[A-Za-z]:[\\/])/.test(t) && !/\p{Cc}/u.test(t) ? null : '開くアプリかファイルは絶対パスで指定してください';
+  return /^(\/|\\\\|[A-Za-z]:[\\/])/.test(t) && !/\p{Cc}/u.test(t) ? null : '場所は絶対パスで指定してください';
 }
+
+let home = null;
+export const setHome = path => { home = path; };
+
+/** The path that `~/…` stands for, as in `expand` in home_path.rs, or null when it is no such path. */
+export function fromHome(target, folder = home) {
+  if (!folder || !/^~($|[\\/])/.test(target)) return null;
+  const windows = /^([A-Za-z]:|\\\\)/.test(folder);
+  const separator = windows ? '\\' : '/';
+  const rest = target.slice(2);
+  // A name on a Mac can have a `\` in it, but then the path does not start with one.
+  const tidied = windows ? rest.replaceAll('/', '\\') : target[1] === '\\' ? rest.replaceAll('\\', '/') : rest;
+  const path = target === '~' ? folder : folder.replace(windows ? /\\+$/ : /\/+$/, '') + separator + tidied;
+  return targetProblem(path) === null ? path : null;
+}
+
+/** The path that was last put right for the user, while the same control is chosen: it says so under the field. */
+let putRight = null;
+export const forgetPutRight = () => { putRight = null; };
 
 /** Whether the action can be saved (the backend checks again). */
 export function isComplete(a) {
@@ -145,19 +170,76 @@ export function isEmptied(a) {
   }
 }
 
-/**
- * A macro without the steps still being filled in, or null when none is ready or it is no macro. Also null when one of
- * those in `saved` is being changed into another: it is kept until the new one is ready. So is anything else in `saved`,
- * until the whole macro is.
- */
-export function readySteps(a, saved) {
-  const steps = a?.type === 'sequence' ? a.steps.filter(isComplete) : [];
-  const unfinished = steps.length < (a?.steps?.length ?? 0);
-  const replaces = unfinished && saved && (saved.type !== 'sequence' || steps.length < saved.steps.length);
-  return steps.length && !replaces ? { ...a, steps } : null;
+/** Whether what was typed is wrong, as opposed to not there yet. */
+const isMistyped = a => ['text', 'open', 'url'].includes(a?.type) && !isEmptied(a) && !isComplete(a);
+
+/** What an action last was when it could be saved, for one that has something wrong typed over it: that goes on running until it is put right. */
+const lastReady = new WeakMap();
+export function changedAction(before, after) {
+  const ready = isComplete(before) ? before : isMistyped(before) ? lastReady.get(before) : null;
+  if (after !== before && ready && isMistyped(after)) lastReady.set(after, ready);
+  return after;
 }
 
-/** True when a cleaned binding carries no label, icon, image, action, or knob repeat (> 1). */
+/** An action as it runs: without what was there before under other kinds (`was`, see `chooseKind`). */
+export function bare(a) {
+  if (!a) return a;
+  const { was, ...rest } = a;
+  return rest.type === 'sequence' ? { ...rest, steps: rest.steps.map(bare) } : rest;
+}
+
+/** What a macro on screen does: the steps that are ready, in order. Null when none is, and when it is no macro. */
+export function runningMacro(a) {
+  if (a?.type !== 'sequence') return null;
+  const steps = a.steps.map(s => (isComplete(s) ? s : lastReady.get(s))).filter(Boolean);
+  return steps.length ? bare({ ...a, steps }) : null;
+}
+
+/**
+ * `~/…` typed for a path is wrong here, but in the settings file it stands for the home folder: read again, it would be
+ * right, and run. With a space before it, it is kept as it was typed.
+ */
+const asTyped = s => (s.type === 'open' && s.target.startsWith('~') ? { ...s, target: ` ${s.target}` } : s);
+
+/**
+ * What is kept in the settings beside the action that runs (`pressDraft`, `longPressDraft`), as it is on screen: a macro
+ * with steps still to be set, and anything with something from before to go back to. Else undefined.
+ */
+export function unfinished(a) {
+  if (a?.type !== 'sequence') return a?.was?.length ? a : undefined;
+  // Something wrong typed over what is right is not kept, as in a single action.
+  const steps = a.steps.map(s => (isMistyped(s) && lastReady.get(s)) || asTyped(s));
+  return steps.some(s => s.was?.length || !isComplete(s)) ? { ...a, steps } : undefined;
+}
+
+/** The action of one side of `b` as it is on screen: with what was there before under other kinds. */
+export function savedForm(b, slot) {
+  const draft = b[`${slot}Draft`];
+  return draft && sameAction(bare(draft), b[slot]) ? draft : b[slot];
+}
+
+/** `b` for another place: steps still to be set go with it, what was there before under other kinds does not. */
+export function forElsewhere(b) {
+  const copy = structuredClone(b);
+  for (const field of ['pressDraft', 'longPressDraft']) {
+    const left = copy[field] && unfinished(bare(copy[field]));
+    if (left) copy[field] = left;
+    else delete copy[field];
+  }
+  return copy;
+}
+
+/** What the app leaves out when it saves, because it is what stands for nothing there (`Action` in src-tauri/src/config.rs). */
+const LEFT_OUT = { mouse: { at: 'point', button: 'left', clicks: 1 }, music: { kind: 'track' } };
+/** The same for an action as it is here and as it came back from the app: without what is empty or left out, in one order. */
+const actionKey = action => JSON.stringify(action ?? null, (_, v) => (v && typeof v === 'object' && !Array.isArray(v)
+  ? Object.fromEntries(Object.entries(v)
+    .filter(([k, x]) => x != null && x !== false && x !== '' && !(Array.isArray(x) && !x.length) && LEFT_OUT[v.type]?.[k] !== x)
+    .sort(([a], [b]) => (a < b ? -1 : 1)))
+  : v));
+export const sameAction = (a, b) => actionKey(a) === actionKey(b);
+
+/** True when a cleaned binding carries no label, icon, image or action. */
 export function isBindingEmpty(b) {
   if (!b) return true;
   return !b.label
@@ -168,7 +250,8 @@ export function isBindingEmpty(b) {
     && !b.longIconImage
     && !b.press
     && !b.longPress
-    && !(b.repeat > 1);
+    && !b.pressDraft
+    && !b.longPressDraft;
 }
 
 /**
@@ -257,11 +340,59 @@ export function applyActionUpdate(actionOrUpdater, savedAction, draftAction = un
   return actionOrUpdater(base) ?? undefined;
 }
 
+/** The drafts that were completed and saved: an update that was made on one goes on what is saved now. */
+const savedDrafts = new WeakSet();
+export const draftSaved = draft => { if (draft) savedDrafts.add(draft); };
+
+/**
+ * `saved => action to save` for an update made on `draft`. It can be asked again when it could not be written: it gives
+ * the same action as long as the same is saved, whatever is on screen by then, and else only makes its change to that.
+ */
+export function actionToSave(update, draft) {
+  let first = null;
+  return saved => {
+    if (first && sameAction(first.saved, saved)) return first.made;
+    const made = applyActionUpdate(update, saved, first || savedDrafts.has(draft) ? undefined : draft);
+    first ??= { saved, made };
+    return made;
+  };
+}
+
+/**
+ * What macros are on their way to the file as, by profile, button and side. Until one is there, what is saved is older
+ * than what the user made: the panel is drawn from this, and the next edit goes on it.
+ */
+export function createMacrosOnTheWay() {
+  const all = new Map();
+  return {
+    /**
+     * `over`: the draft it was made from, which it hides; null when the draft is the newer one, with steps this leaves out.
+     * Returns what to call once it is written, or could not be.
+     */
+    set(slot, action, over) {
+      const mine = { action, over };
+      all.set(slot, mine);
+      return () => { if (all.get(slot) === mine) all.delete(slot); };
+    },
+    /** The action the slot has, or is about to have. */
+    current(slot, saved) {
+      const mine = all.get(slot);
+      return (mine ? mine.action : saved) ?? null;
+    },
+    /** What the panel shows. `isSaved`: the draft is only what is saved, and so older than what is on its way. */
+    shown(slot, draft, saved, isSaved = false) {
+      const mine = all.get(slot);
+      if (mine && (!draft || isSaved || draft === mine.over)) return mine.action;
+      return draft ?? saved ?? null;
+    },
+  };
+}
+
 /** Marks an update that sets one thing of an action without looking at what was there. */
 export const setting = (what, update) => Object.assign(update, { sets: what });
 
 /** Everything a long press keeps in a binding. */
-export const LONG_FIELDS = ['longPress', 'longLabel', 'longIcon', 'longIconImage', 'longHighlight', 'longHighlightStart', 'longHighlightEnd'];
+export const LONG_FIELDS = ['longPress', 'longPressDraft', 'longLabel', 'longIcon', 'longIconImage', 'longHighlight', 'longHighlightStart', 'longHighlightEnd'];
 
 /** A knob direction's binding key; a knob has one line per direction, a small icon at its start. */
 export const isKnobKey = key => /:(cw|ccw)$/.test(key);
@@ -285,7 +416,7 @@ export function actionText(a) {
     case 'text': return a.text.replace(/\s+/g, ' ');
     case 'open': return openName(a.target);
     case 'url': return urlHostName(a.url);
-    case 'memo': return 'ウィンドウ';
+    case 'memo': return 'フロートメモ';
     case 'wip': return 'WIP画像';
     case 'media': return ALL_MEDIA_KEYS.find(k => k.id === a.key)?.name ?? '';
     case 'music': return `♪ ${a.name || (a.service === 'spotify' ? 'Spotify' : '')}`.trim();
@@ -312,6 +443,8 @@ export function spotifyTarget(raw) {
   return m ? { kind: m[1].toLowerCase(), id: m[2] } : null;
 }
 
+/** What is shown under the field, whatever is wrong with the address. */
+const URL_PROBLEM = 'URLが正しくありません';
 const URL_MAX_LEN = 2048;
 
 /**
@@ -388,7 +521,7 @@ let countdownBusy = false;
 let countdownController = null;
 let lastRecordedUntil = 0;
 
-/** Cancels any active 3-second countdown ("試す" or mouse position recording). True when one was running. */
+/** Cancels any active countdown ("試す" or mouse position recording). True when one was running. */
 export function cancelCountdown() {
   if (!countdownController) return false;
   countdownController.abort();
@@ -444,22 +577,27 @@ function hideCountdown() {
  * ctx: {
  *   onChange(action|null)   save (only called with complete actions or null),
  *   onDraft(action, emptied) keep an incomplete action on screen; `emptied`: the user took out what it does,
- *   allowHold, toast(msg), backend {mousePosition(), tryAction(a, delay)},
+ *   removing(fn)            optional: runs `fn`, and what it saves can be taken back (the × of a part, a STEP that is moved),
+ *   allowHold, toast(msg), backend {mousePosition(), showMain(), tryAction(a, delay)},
  *   recording: {get(), set(ctrl|null)}
  * }
  */
 export function actionBody(action, ctx, { inSequence = false } = {}) {
   const box = el('div', 'action-body');
   let latest = action; // with the edits made here since it was drawn, saved or not
-  ctx = { ...ctx, latest: () => latest };
+  ctx = { removing: fn => fn(), ...ctx, latest: () => latest };
   const commit = nextOrUpdater => {
     if (typeof nextOrUpdater === 'function') {
-      const preview = nextOrUpdater(latest);
+      const update = nextOrUpdater;
+      nextOrUpdater = Object.assign(prev => withWas(prev, update(prev)), update);
+      const preview = changedAction(latest, nextOrUpdater(latest));
       latest = preview;
-      if (isComplete(preview)) ctx.onChange(nextOrUpdater);
+      // A macro is saved as it is on screen: a change to its rows by their place could hit another one later.
+      if (isComplete(preview)) ctx.onChange(preview?.type === 'sequence' ? preview : nextOrUpdater);
       else ctx.onDraft(preview, isEmptied(preview));
       return;
     }
+    nextOrUpdater = withWas(latest, nextOrUpdater);
     latest = nextOrUpdater;
     if (isComplete(nextOrUpdater)) ctx.onChange(nextOrUpdater);
     else ctx.onDraft(nextOrUpdater, isEmptied(nextOrUpdater));
@@ -489,7 +627,7 @@ function keyEditor(action, commit, ctx, inSequence) {
   const row = el('div', 'action-row');
   const has = !!action.key;
   const rec = el('button', 'shortcut' + (has ? '' : ' empty'), has ? shortcutText(action) : 'クリックしてキーを押す');
-  rec.title = 'クリックしてから、割り当てたいキーを押します (修飾キーだけでも可)';
+  rec.title = 'クリックしてから、設定するキーを押します。修飾キーのみも設定することができます';
   const resetRecLabel = () => {
     rec.classList.remove('recording');
     rec.textContent = has ? shortcutText(action) : 'クリックしてキーを押す';
@@ -615,10 +753,10 @@ function tryButton(drawn, ctx) {
   b.title = action.type === 'media' || opens
     ? 'すぐに実行します'
     : action.type === 'music'
-      ? 'すぐに再生します。どこかを押すと止まります'
+      ? '設定した曲をすぐに再生します。Pattyのウィンドウ内をクリックすると停止します'
     : immediate
-      ? '対象アプリを前面に出して、このメニューを一度だけ実行します'
-      : '3秒後に一度だけ実行します。その間に試したいアプリを前に出してください';
+      ? '対象アプリケーションを自動で前面に表示して、メニューを実行します'
+      : '5秒後に実行します。その間に対象アプリケーションを前面に表示してください';
   b.disabled = !isComplete(action);
   const tryOpts = {
     isCommon: Boolean(ctx.isCommonProfile),
@@ -628,7 +766,7 @@ function tryButton(drawn, ctx) {
   const startsWithClick = action.type === 'mouse' || (action.type === 'sequence' && action.steps?.[0]?.type === 'mouse');
   const countdownText = startsWithClick
     ? 'アクションを実行します'
-    : `${tryOpts.isCommon || !tryOpts.profileApp ? 'Patty以外のアプリ' : tryOpts.profileApp}を\n前面にしてください`;
+    : `${tryOpts.isCommon || !tryOpts.profileApp ? 'Patty以外のアプリケーション' : tryOpts.profileApp}を\n前面に表示してください`;
   b.addEventListener('click', async () => {
     if (countdownBusy) return;
     // This click also ended the typing in a field: what was typed is newer than what was drawn.
@@ -640,7 +778,7 @@ function tryButton(drawn, ctx) {
     b.disabled = true;
     try {
       if (!immediate) {
-        for (let n = 3; n > 0; n--) {
+        for (let n = 5; n > 0; n--) {
           b.textContent = `${n}…`;
           showCountdown(String(n), countdownText);
           await sleepAbortable(1000, ctrl.signal);
@@ -707,7 +845,7 @@ function menuEditor(action, commit, ctx, inSequence) {
   const chosenLabel = el(
     'span',
     'menu-picked' + (hasPath ? '' : ' empty'),
-    hasPath ? '' : 'メニュー項目を選んでください',
+    hasPath ? '' : 'メニュー項目を選択してください',
   );
   if (hasPath) {
     withMenuPath(chosenLabel, action.path);
@@ -728,12 +866,12 @@ function menuEditor(action, commit, ctx, inSequence) {
   const appIconEl = el('img', 'app-icon');
   appIconEl.alt = '';
   appIconEl.hidden = true;
-  const appNameEl = el('span', 'menu-app-name', targetAppDisplay || '(対象アプリなし)');
+  const appNameEl = el('span', 'menu-app-name', targetAppDisplay || '(対象アプリケーションなし)');
   appFixed.append(appIconEl, appNameEl);
 
   const reloadBtn = iconButton(
     '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>',
-    'メニューを再読み込み',
+    'メニュー項目を再取得',
     () => loadTargetAppMenus(),
   );
   reloadBtn.type = 'button';
@@ -804,7 +942,7 @@ function menuEditor(action, commit, ctx, inSequence) {
         );
         withMenuPath(btn, item.path);
         btn.type = 'button';
-        if (!item.enabled) btn.title = '今は無効 (灰色) ですが、選んで割り当てられます';
+        if (!item.enabled) btn.title = GRAYED_HINT;
         btn.addEventListener('click', () => selectPath(item.path));
         treeBox.append(btn);
       }
@@ -835,7 +973,7 @@ function menuEditor(action, commit, ctx, inSequence) {
         node.title,
       );
       btn.type = 'button';
-      if (!en) btn.title = '今は無効 (灰色) ですが、選んで割り当てられます';
+      if (!en) btn.title = GRAYED_HINT;
       btn.addEventListener('click', () => selectPath(path));
       return btn;
     };
@@ -851,11 +989,11 @@ function menuEditor(action, commit, ctx, inSequence) {
     currentTree = [];
     treeBox.replaceChildren();
     if (!targetAppKey) {
-      setStatus('対象アプリが見つかりません', true);
+      setStatus('対象アプリケーションが見つかりません', true);
       reloadBtn.disabled = false;
       return;
     }
-    setStatus('メニューを読み込んでいます…');
+    setStatus('メニューを読み込み中…');
     try {
       if (!ctx.backend?.runningApps) {
         throw new Error('この環境ではメニューの一覧取得に対応していません');
@@ -870,7 +1008,7 @@ function menuEditor(action, commit, ctx, inSequence) {
           const fallbackIcon = await ctx.backend.appIcon(targetAppKey).catch(() => null);
           if (seq === loadSeq) setFixedAppIcon(fallbackIcon);
         }
-        setStatus(`${targetAppDisplay || targetAppKey}を起動してから再読み込みしてください`);
+        setStatus(`${targetAppDisplay || targetAppKey}を起動してから、メニュー項目を再取得してください`);
         return;
       }
       appNameEl.textContent = targetApp.label || targetAppDisplay || targetApp.name;
@@ -893,7 +1031,7 @@ function menuEditor(action, commit, ctx, inSequence) {
   pickBtn.addEventListener('click', () => {
     const opening = picker.hidden;
     picker.hidden = !opening;
-    pickBtn.textContent = opening ? '閉じる' : (hasPath ? '変更…' : '選ぶ…');
+    pickBtn.textContent = opening ? '閉じる' : (hasPath ? '変更…' : '選択…');
     if (opening) loadTargetAppMenus();
   });
 
@@ -901,11 +1039,7 @@ function menuEditor(action, commit, ctx, inSequence) {
     loadTargetAppMenus();
   }
 
-  const out = [
-    summaryRow,
-    picker,
-    el('p', 'hint-small', 'このプロファイルのアプリのメニューから実行する項目を選びます。'),
-  ];
+  const out = [summaryRow, picker];
   if (!inSequence) out.push(tryButton(action, ctx));
   return out;
 }
@@ -956,7 +1090,7 @@ function mouseEditor(action, commit, ctx, inSequence) {
   out.push(checkField('ダブルクリック', action.clicks > 1, on => patch({ clicks: on ? 2 : 1 })));
 
   const hasPos = action.at !== 'cursor' && Number.isFinite(action.x) && Number.isFinite(action.y);
-  const recLabel = hasPos ? '設定し直す' : 'カーソル位置を設定';
+  const recLabel = hasPos ? '設定し直す' : 'クリックする位置を設定';
   const pos = el('div', 'action-row');
   if (hasPos) {
     const justRecorded = Date.now() < lastRecordedUntil;
@@ -964,10 +1098,10 @@ function mouseEditor(action, commit, ctx, inSequence) {
     if (justRecorded) {
       setTimeout(() => where.classList.remove('just-recorded'), Math.max(0, lastRecordedUntil - Date.now()));
     }
-    pos.append(where, iconButton(ICON_CLOSE, 'カーソル位置の設定を消す', () => place({ at: 'cursor', x: null, y: null })));
+    pos.append(where, iconButton(ICON_CLOSE, 'クリックする位置をクリア', () => ctx.removing(() => place({ at: 'cursor', x: null, y: null }))));
   }
   const rec = el('button', 'btn-tonal small-btn', recLabel);
-  rec.title = '押してから3秒以内に、クリックしたい場所へマウスを動かしてください';
+  rec.title = 'クリックしてから5秒以内に、記録したい位置にカーソルを移動してください';
   rec.addEventListener('click', async () => {
     if (countdownBusy) return;
     const ctrl = new AbortController();
@@ -975,9 +1109,9 @@ function mouseEditor(action, commit, ctx, inSequence) {
     countdownBusy = true;
     rec.disabled = true;
     try {
-      for (let n = 3; n > 0; n--) {
+      for (let n = 5; n > 0; n--) {
         rec.textContent = `${n}秒後に設定…`;
-        showCountdown(String(n), 'カーソル位置を設定します');
+        showCountdown(String(n), 'クリックする位置を設定します');
         await sleepAbortable(1000, ctrl.signal);
         if (ctrl.signal.aborted) return;
       }
@@ -988,6 +1122,8 @@ function mouseEditor(action, commit, ctx, inSequence) {
       lastRecordedUntil = Date.now() + 1400;
       finishCountdown(coordText, '設定しました', 900);
       place({ at: 'point', x, y }, display);
+      // The app to click in was brought to the front meanwhile: Patty comes back to show what was recorded.
+      ctx.backend.showMain?.().catch(e => console.error(e));
     } catch (e) {
       if (!ctrl.signal.aborted) {
         hideCountdown();
@@ -1002,9 +1138,60 @@ function mouseEditor(action, commit, ctx, inSequence) {
   });
   pos.append(rec);
   out.push(pos);
-  if (hasPos) out.push(checkField('クリック後カーソルを元の位置に戻す', !!action.restore, restore => patch({ restore })));
   if (!inSequence) out.push(tryButton(action, ctx));
   return out;
+}
+
+const CAUTION_MARK = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path class="caution-sign" d="M12 4 21.5 20h-19Z"/><path class="caution-bang" d="M12 10v4.6M12 17.6v.01"/></svg>';
+const NOTICE_MARK = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle class="caution-sign" cx="12" cy="12" r="9"/><path class="caution-bang" d="M12 7v6.2M12 16.8v.01"/></svg>';
+/** The mark and a few words: for what is still missing or wrong, or with another `mark` for what was done. */
+function cautionNote(tag, cls, text, mark = CAUTION_MARK) {
+  const note = el(tag, 'caution' + (cls ? ` ${cls}` : ''));
+  note.innerHTML = mark;
+  note.append(el('span', 'caution-text', text));
+  return note;
+}
+
+/** Runs `fn` once no pointer is down: what moves between the press and the release makes the click miss. */
+let pressed = false;
+const afterPresses = [];
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', () => { pressed = true; }, true);
+  for (const type of ['pointerup', 'pointercancel']) {
+    document.addEventListener(type, () => setTimeout(() => {
+      pressed = false;
+      for (const fn of afterPresses.splice(0)) fn();
+    }), true);
+  }
+}
+const afterPress = fn => { if (pressed) afterPresses.push(fn); else fn(); };
+
+let problemNotes = 0;
+/**
+ * Why a field is red, in a line under it. `live`: it comes and goes while typing. Otherwise it comes
+ * after the click that left the field, and `show(false)` keeps its place, so nothing moves while typing.
+ * `show(true, why)` changes the line.
+ */
+function problemNote(input, text, { wrong = false, live = false } = {}) {
+  const note = cautionNote('p', 'field-problem', text);
+  note.id = `field-problem-${++problemNotes}`;
+  note.hidden = !wrong;
+  let isWrong = wrong;
+  const show = (on, why = null) => {
+    isWrong = on;
+    if (why) note.querySelector('.caution-text').textContent = why;
+    input.classList.toggle('is-invalid', on);
+    if (live) note.hidden = !on;
+    else {
+      note.classList.toggle('is-off', !on);
+      if (on) afterPress(() => { if (isWrong) note.hidden = false; });
+    }
+    input.setAttribute('aria-invalid', String(on));
+    if (on) input.setAttribute('aria-describedby', note.id);
+    else input.removeAttribute('aria-describedby');
+  };
+  show(wrong);
+  return { note, show };
 }
 
 function textEditor(action, commit, ctx) {
@@ -1013,10 +1200,11 @@ function textEditor(action, commit, ctx) {
   area.value = action.text;
   area.setAttribute('aria-label', '入力するテキスト');
 
+  const problem = problemNote(area, TEXT_PROBLEM, { live: true });
   const preview = el('p', 'text-preview');
   const updatePreview = () => {
     const val = area.value;
-    area.classList.toggle('is-invalid', textProblem(val) !== null);
+    problem.show(textProblem(val) !== null);
     if (hasDateTimeToken(val)) {
       preview.hidden = false;
       preview.textContent = `入力イメージ: ${expandTextTemplate(val)}`;
@@ -1029,8 +1217,7 @@ function textEditor(action, commit, ctx) {
 
   area.addEventListener('input', updatePreview);
   const save = () => {
-    const text = area.value, problem = textProblem(text);
-    if (problem) ctx.toast(problem);
+    const text = area.value;
     commit(setting('text', prev => ({ ...(prev?.type === 'text' ? prev : action), text })));
   };
   area.addEventListener('change', save);
@@ -1050,7 +1237,7 @@ function textEditor(action, commit, ctx) {
     area.setSelectionRange?.(start + token.length, start + token.length);
     menu.hidden = true;
     toggleBtn.setAttribute('aria-expanded', 'false');
-    updatePreview();
+    area.dispatchEvent(new Event('input', { bubbles: true }));
     save();
   };
 
@@ -1111,20 +1298,69 @@ function textEditor(action, commit, ctx) {
   // The field keeps the focus: leaving it saves and draws all this again, without the menu and the place to insert.
   insertWrap.addEventListener('mousedown', e => e.preventDefault());
 
-  return [area, insertWrap, preview];
+  return [area, problem.note, insertWrap, preview];
 }
 
-/** アプリ・ファイル / フォルダ / URL, all under 「開く」. */
+const groupOf = type => TYPE_GROUP[type] ?? type;
+/** Whether both are set under the same type's chip: a file and a URL are. */
+export const sameGroup = (a, b) => !!a && !!b && groupOf(a.type) === groupOf(b.type);
+function kindOf(a) {
+  switch (a.type) {
+    case 'open': return a.folder ? 'folder' : 'file';
+    case 'music': return a.service;
+    case 'media': return isVolume(a) ? 'volume' : 'media';
+    default: return a.type;
+  }
+}
+
+/**
+ * What is on screen once another kind is chosen in place of `left`. Only what is on screen runs, so `left` stops; it goes
+ * along in `was`, one of each kind and the latest last, and is back once its kind is chosen again: the latest that `fits`,
+ * or else `blank`. It stays there until the action is cleared, also when what was chosen has been set.
+ */
+export function chooseKind(left, blank, fits = a => kindOf(a) === kindOf(blank)) {
+  const { was = [], ...mine } = left;
+  const others = was.filter(a => kindOf(a) !== kindOf(left));
+  const seen = isMistyped(left) ? bare(lastReady.get(left) ?? mine) : mine;
+  // A click where the cursor is and the first wait are there without being set.
+  const asGiven = ['mouse', 'wait'].includes(seen.type) && sameAction(seen, blankAction(seen.type));
+  const isSet = isComplete(seen) && !asGiven;
+  const all = isSet ? [...others, seen] : others;
+  const back = [...all].reverse().find(fits);
+  const rest = all.filter(a => a !== back);
+  return { ...(back ?? blank), ...(rest.length && { was: rest }) };
+}
+
+/** `next`, just set in place of `prev`, with what there is to go back to. */
+function withWas(prev, next) {
+  if (!prev || !next || next.type === 'sequence') return next;
+  const kept = kindOf(prev) === kindOf(next) ? prev.was : chooseKind(prev, next, () => false).was;
+  const was = (kept ?? []).filter(a => kindOf(a) !== kindOf(next));
+  const { was: _, ...rest } = next;
+  return was.length ? { ...rest, was } : rest;
+}
+
+/** Puts what `chooseKind` gave on screen, in place of what was there. */
+function show(next, ctx) {
+  if (isComplete(next)) ctx.onChange(next);
+  else ctx.onDraft(next, true);
+}
+
+/** アプリケーション・ファイル / フォルダ / URL, all under 「開く」. */
 function openKindChips(action, ctx) {
-  const current = action.type === 'url' ? 'url' : action.folder ? 'folder' : 'file';
-  const row = el('div', 'chips');
+  const current = kindOf(action);
+  const row = el('div', 'chips open-kinds');
   for (const k of OPEN_KINDS) {
     const on = k.id === current;
     const b = el('button', 'chip-filter' + (on ? ' on' : ''), k.name);
+    const mark = el('span', 'open-mark');
+    mark.innerHTML = k.icon;
+    b.prepend(mark);
     b.type = 'button';
     b.setAttribute('aria-pressed', String(on));
     b.addEventListener('click', () => {
-      if (!on) ctx.onDraft({ ...k.blank });
+      if (on) return;
+      show(chooseKind(ctx.latest(), k.blank), ctx);
     });
     row.append(b);
   }
@@ -1133,9 +1369,10 @@ function openKindChips(action, ctx) {
 
 function openEditor(action, commit, ctx) {
   const row = el('div', 'action-row');
-  const name = el('span', 'open-name' + (action.target ? '' : ' empty'), action.target ? openName(action.target) : '未選択');
-  name.title = action.target;
-  const pick = el('button', 'btn-tonal small-btn', '選ぶ…');
+  const target = action.target.trim();
+  const name = el('span', 'open-name' + (target ? '' : ' empty'), target ? openName(target) : '未選択');
+  name.title = target;
+  const pick = el('button', 'btn-tonal small-btn', '選択…');
   pick.addEventListener('click', async () => {
     try {
       const path = await ctx.backend.pickPath(!!action.folder);
@@ -1147,18 +1384,36 @@ function openEditor(action, commit, ctx) {
   row.append(name, pick);
   const input = el('input', 'text-input path');
   input.type = 'text';
-  input.value = action.target;
-  input.setAttribute('aria-label', action.folder ? '開くフォルダの場所' : '開くアプリかファイルの場所');
-  input.classList.toggle('is-invalid', action.target !== '' && targetProblem(action.target) !== null);
-  input.addEventListener('change', () => {
-    const target = input.value.trim();
-    const problem = target ? targetProblem(target) : null;
-    input.classList.toggle('is-invalid', problem !== null);
-    if (problem) ctx.toast(problem);
-    commit(setting('target', prev => ({ ...(prev?.type === 'open' ? prev : action), target })));
+  input.value = target;
+  input.setAttribute('aria-label', action.folder ? '開くフォルダの場所' : '開くアプリケーションかファイルの場所');
+  const why = value => (value ? targetProblem(value) : null);
+  const problem = problemNote(input, why(target) ?? '', { wrong: why(target) !== null });
+  const check = () => { const wrong = why(input.value.trim()); problem.show(wrong !== null, wrong); };
+  const fixed = cautionNote('p', 'field-fixed', '正しいパスに修正しました', NOTICE_MARK);
+  const showFixed = () => { fixed.hidden = input.value !== putRight; };
+  showFixed();
+  const save = () => {
+    const typed = input.value.trim();
+    const path = fromHome(typed);
+    if (path) {
+      input.value = path;
+      putRight = path;
+    }
+    check();
+    commit(setting('target', prev => ({ ...(prev?.type === 'open' ? prev : action), target: path ?? typed })));
+    if (path) afterPress(showFixed);
+  };
+  // As with an address: a place is wrong until it is nearly complete.
+  input.addEventListener('input', () => {
+    problem.show(false);
+    forgetPutRight();
+    showFixed();
   });
+  // One typed before it was put right is there again without a change.
+  input.addEventListener('blur', () => { if (fromHome(input.value.trim())) save(); else check(); });
+  input.addEventListener('change', save);
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && !isImeKey(e)) input.blur(); });
-  return [row, input];
+  return [row, input, problem.note, fixed];
 }
 
 function urlEditor(action, commit, ctx) {
@@ -1168,28 +1423,24 @@ function urlEditor(action, commit, ctx) {
   input.value = action.url ?? '';
   input.title = action.url ?? '';
   input.setAttribute('aria-label', '開くURL');
-  if (action.url && validateUrl(action.url) !== null) {
-    input.classList.toggle('is-invalid', true);
-  }
+  const isWrong = url => url !== '' && validateUrl(url) !== null;
+  const problem = problemNote(input, URL_PROBLEM, { wrong: isWrong(action.url ?? '') });
+  // Not while it is typed: every address is wrong until it is nearly complete.
   input.addEventListener('input', () => {
     input.title = input.value.trim();
-    input.classList.toggle('is-invalid', false);
+    problem.show(false);
   });
+  // Also when what was typed is back to what it was, which is no change.
+  input.addEventListener('blur', () => problem.show(isWrong(input.value.trim())));
   input.addEventListener('change', () => {
     const url = input.value.trim();
     input.value = url;
     input.title = url;
-    if (url) {
-      const err = validateUrl(url);
-      input.classList.toggle('is-invalid', err !== null);
-      if (err) ctx.toast(err);
-    } else {
-      input.classList.toggle('is-invalid', false);
-    }
+    problem.show(isWrong(url));
     commit(setting('url', prev => ({ ...(prev?.type === 'url' ? prev : action), url })));
   });
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && !isImeKey(e)) input.blur(); });
-  return [input];
+  return [input, problem.note];
 }
 
 const MUSIC_SERVICES = [
@@ -1202,6 +1453,7 @@ const MEDIA_KEYS = [
   { id: 'playPause', name: '再生 / 停止', path: 'M3 5v14l9-7zM14 5h3v14h-3zM19 5h3v14h-3z' },
   { id: 'next', name: '次の曲', path: 'M6 18l8.5-6L6 6zM16 6h2v12h-2z' },
   { id: 'shuffle', name: 'シャッフル', svg: ICONS.shuffle, macOnly: true },
+  { id: 'repeat', name: 'リピート', svg: ICONS.repeat, macOnly: true },
 ];
 
 /** The volume of the computer. A knob turns it up and down; muting on every notch would make no sense. */
@@ -1227,11 +1479,19 @@ export function blankMusic({ isMacos, musicService }) {
   return { ...blankAction('music'), service: MUSIC_SERVICES.some(s => s.id === last) ? last : 'spotify' };
 }
 
+/** What moves between the songs, and apart from it what is turned on and off (macOS). */
 function mediaKeyRow(list, action, commit) {
-  const keys = el('div', 'chips');
+  const keys = el('div', 'media-keys');
+  const groups = [list.filter(k => !k.macOnly), list.filter(k => k.macOnly)].filter(g => g.length);
+  keys.append(...groups.map(g => mediaKeyGroup(g, action, commit)));
+  return keys;
+}
+
+function mediaKeyGroup(list, action, commit) {
+  const group = el('div', 'sound-kinds');
   for (const k of list) {
     const on = action.type === 'media' && k.id === action.key;
-    const b = el('button', 'chip-filter media-key' + (on ? ' on' : ''));
+    const b = el('button', 'sound-kind media-key' + (on ? ' on' : ''));
     b.type = 'button';
     b.innerHTML = k.svg
       ? `<svg class="lined" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">${k.svg}</svg>`
@@ -1242,9 +1502,9 @@ function mediaKeyRow(list, action, commit) {
     b.addEventListener('click', () => {
       if (!on) commit(() => ({ type: 'media', key: k.id }));
     });
-    keys.append(b);
+    group.append(b);
   }
-  return keys;
+  return group;
 }
 
 function musicEditor(action, save, ctx) {
@@ -1269,7 +1529,7 @@ function musicEditor(action, save, ctx) {
     b.addEventListener('click', () => {
       if (on) return;
       ctx.musicService?.set(s.id);
-      ctx.onDraft({ ...blankAction('music'), service: s.id });
+      show(chooseKind(ctx.latest(), { ...blankAction('music'), service: s.id }), ctx);
     });
     services.append(b);
   }
@@ -1290,12 +1550,12 @@ function musicEditor(action, save, ctx) {
     if (sub) text.append(el('div', 'music-artist', sub));
     song.append(text);
     if (editable) {
-      const change = el('button', 'music-change');
+      const change = el('button', 'icon-small music-change');
       change.type = 'button';
       change.innerHTML = ICON_CLOSE;
-      change.title = '曲を選び直す';
+      change.title = '曲をクリア';
       change.setAttribute('aria-label', change.title);
-      change.addEventListener('click', () => ctx.onDraft({ ...blankAction('music'), service: action.service }));
+      change.addEventListener('click', () => ctx.onDraft(withWas(ctx.latest(), { ...blankAction('music'), service: action.service }), true));
       song.append(change);
     }
     out.push(song);
@@ -1310,7 +1570,7 @@ function musicEditor(action, save, ctx) {
 
   const input = el('input', 'text-input');
   input.type = 'text';
-  input.placeholder = spotify ? 'Spotifyのリンク' : '曲・プレイリストを探す';
+  input.placeholder = spotify ? 'Spotifyのリンク' : '曲・プレイリストを検索';
   input.setAttribute('aria-label', input.placeholder);
   // A chosen song takes the place of the empty field, which would look as if nothing were set.
   if (!chosen) out.push(input);
@@ -1323,7 +1583,7 @@ function musicEditor(action, save, ctx) {
       if (!raw) return;
       const target = spotifyTarget(raw);
       input.classList.toggle('is-invalid', !target);
-      if (!target) { ctx.toast('Spotifyの曲・アルバム・プレイリストのリンクを貼ってください'); return; }
+      if (!target) { ctx.toast('Spotifyの曲・アルバム・プレイリストのリンクを貼り付けてください'); return; }
       pick(target);
     };
     input.addEventListener('input', () => {
@@ -1371,7 +1631,7 @@ function musicEditor(action, save, ctx) {
   if (isMacos) {
     const now = el('button', 'btn-tonal small-btn mini-btn', '再生中の曲');
     now.type = 'button';
-    now.title = `${spotify ? 'Spotify' : 'ミュージック'}で今流れている曲を使う`;
+    now.title = `${spotify ? 'Spotify' : 'Apple Music'}で再生中の曲を設定`;
     now.addEventListener('click', async () => {
       now.disabled = true;
       const before = edits;
@@ -1408,7 +1668,7 @@ function volumeEditor(action, commit, ctx) {
   };
   const [up, down, mute] = VOLUME_KEYS;
   const keys = el('div', 'chips volume-keys'), way = el('div', 'sound-kinds music-services');
-  way.append(button(up, 'sound-kind'), button(down, 'sound-kind'));
+  way.append(button(down, 'sound-kind'), button(up, 'sound-kind')); // louder to the right, as on a slider
   keys.append(way);
   if (!ctx.isKnob) {
     const other = el('div', 'sound-kinds music-services');
@@ -1422,15 +1682,16 @@ function volumeEditor(action, commit, ctx) {
 function soundKindChips(action, ctx) {
   const row = el('div', 'sound-kinds');
   const song = blankMusic(ctx);
-  for (const [name, on, blank] of [
-    ['曲', action.type !== 'sound' && !isVolume(action), song],
+  const isSong = a => a.type === 'music' || kindOf(a) === 'media';
+  for (const [name, on, blank, fits] of [
+    ['曲', action.type !== 'sound' && !isVolume(action), song, isSong],
     ['効果音', action.type === 'sound', blankAction('sound')],
     ['音量', isVolume(action), blankVolume()],
   ]) {
     const b = el('button', 'sound-kind' + (on ? ' on' : ''), name);
     b.type = 'button';
     b.setAttribute('aria-pressed', String(on));
-    b.addEventListener('click', () => { if (!on) ctx.onDraft(blank); });
+    b.addEventListener('click', () => { if (!on) show(chooseKind(ctx.latest(), blank, fits), ctx); });
     row.append(b);
   }
   return row;
@@ -1475,7 +1736,7 @@ function soundEditor(action, commit, ctx) {
   label.append(el('span', null, '音量'), range);
   const hear = el('button', 'swap-switch sound-hear');
   hear.type = 'button';
-  hear.title = '選ぶと鳴らす';
+  hear.title = '選択時に再生';
   hear.setAttribute('role', 'switch');
   hear.setAttribute('aria-checked', String(ctx.sound.hears()));
   const track = el('span', 'swap-switch-track');
@@ -1565,7 +1826,40 @@ function dragToReorder(handle, li, list, i, order, editStep) {
   });
 }
 
+/** Whether nothing has been put in this step yet. Something typed wrong is not empty: its field says so itself. */
+export const isUnset = step => isEmptied(step)
+  || (step?.type === 'menu' && !step.path.length)
+  || (step?.type === 'mouse' && step.at !== 'cursor' && step.x == null && step.y == null);
+
+/** Whether something is typed in this field for the step itself: spaces are a text, a search for a menu is not anything. */
+const isTyped = f => !f.matches?.('.menu-search') && !!(f.tagName === 'TEXTAREA' ? f.value : f.value?.trim());
+
+/** Empty steps that are not marked yet, just added, emptied or changed to another type: they are once another is added to their macro or another control is shown. */
+let freshSteps = new WeakSet();
+/** The latest forms of each macro on screen, by `ctx.slot`: ⌘Z puts back copies of the steps, and those are marked as they were. */
+const macroForms = new Map();
+export const endFreshSteps = () => { freshSteps = new WeakSet(); macroForms.clear(); };
+/** `macro` was pasted into `slot`: its empty steps are marked, even when the same macro was there with steps not marked yet. */
+export function markPasted(slot, macro) {
+  if (macro?.type !== 'sequence') return;
+  for (const form of macroForms.get(slot) ?? []) if (sameAction(form, macro)) form.steps.forEach(s => freshSteps.delete(s));
+}
+function rememberForm(slot, macro) {
+  const others = (macroForms.get(slot) ?? []).filter(f => !sameAction(f, macro));
+  macroForms.set(slot, [...others.slice(-19), macro]);
+  return macro;
+}
+function keepMarks(slot, macro) {
+  const forms = macroForms.get(slot) ?? [];
+  const form = forms.find(f => sameAction(f, macro));
+  const isCopy = s => !forms.some(f => f.steps.includes(s));
+  form?.steps.forEach((s, i) => { if (freshSteps.has(s) && isCopy(macro.steps[i])) freshSteps.add(macro.steps[i]); });
+  rememberForm(slot, macro);
+}
+const marksUnset = step => isUnset(step) && !freshSteps.has(step);
+
 function sequenceEditor(action, commit, ctx) {
+  keepMarks(ctx.slot, action);
   const out = [];
   const list = el('ol', 'steps');
   const steps = action.steps;
@@ -1577,16 +1871,22 @@ function sequenceEditor(action, commit, ctx) {
     if (at < 0) return; // already deleted
     commit(prev => {
       const cur = prev?.type === 'sequence' ? prev : action;
-      return { ...cur, steps: change([...cur.steps], at) };
+      return rememberForm(ctx.slot, { ...cur, steps: change([...cur.steps], at) });
     });
   };
-  const setStep = (i, stepOrFn) => editStep(i, (next, at) =>
-    next.map((s, j) => (j !== at ? s : typeof stepOrFn === 'function' ? stepOrFn(s) : stepOrFn)));
+  const setStep = (i, stepOrFn, emptied = false) => editStep(i, (next, at) => next.map((s, j) => {
+    if (j !== at) return s;
+    const after = changedAction(s, typeof stepOrFn === 'function' ? stepOrFn(s) : stepOrFn, emptied);
+    // Unless it was marked already.
+    if (isUnset(after) && !marksUnset(s)) freshSteps.add(after);
+    return after;
+  }));
   const stepTypes = availableStepTypes({
     allowMenu: isMenuAllowed({ isCommonProfile: !!ctx.isCommonProfile, isMacos: ctx.isMacos !== false }),
   });
   steps.forEach((step, i) => {
-    const li = el('li', 'step');
+    const unset = marksUnset(step);
+    const li = el('li', 'step' + (unset ? ' is-unset' : ''));
     const head = el('div', 'step-head');
     const sel = el('select', 'step-type');
     const options = step.type === 'menu' && !stepTypes.some(t => t.id === 'menu')
@@ -1598,45 +1898,63 @@ function sequenceEditor(action, commit, ctx) {
       o.selected = t.id === (TYPE_GROUP[step.type] ?? step.type);
       sel.append(o);
     }
-    sel.addEventListener('change', () => setStep(i, blankAction(sel.value)));
+    sel.addEventListener('change', () => setStep(i, s => chooseKind(s, blankAction(sel.value), a => groupOf(a.type) === sel.value)));
     const grip = el('span', 'step-grip');
     grip.innerHTML = '<svg viewBox="3.6 0 16.8 24" width="14" height="20"><path d="M7.5 4.5h3.5v3.5H7.5zm5.5 0h3.5v3.5H13zM7.5 10.25h3.5v3.5H7.5zm5.5 0h3.5v3.5H13zM7.5 16h3.5v3.5H7.5zm5.5 0h3.5v3.5H13z"/></svg>';
     grip.title = 'ドラッグで並べ替え';
-    head.append(grip, el('span', 'step-no', `STEP ${i + 1}`), el('span', 'spacer'));
-    dragToReorder(head, li, list, i, order, editStep);
+    head.append(grip, el('span', 'step-no', `STEP ${i + 1}`));
+    if (unset) {
+      const mark = cautionNote('span', '', '未設定');
+      head.append(mark);
+      // Not drawn again while another field is typed in: what is typed takes the mark away at once, and it is back when that is deleted.
+      li.addEventListener('input', e => {
+        mark.hidden = isTyped(e.target);
+        li.classList.toggle('is-unset', !mark.hidden);
+      });
+    }
+    head.append(el('span', 'spacer'));
+    dragToReorder(head, li, list, i, order, (i, change) => ctx.removing(() => editStep(i, change)));
     const swap = (list, a, b) => list.map((s, j) => (j === a ? list[b] : j === b ? list[a] : s));
     const move = (d) => {
       const at = order.indexOf(i);
       if (at < 0 || at + d < 0 || at + d >= order.length) return;
-      editStep(i, (next, from) => swap(next, from, from + d));
+      ctx.removing(() => editStep(i, (next, from) => swap(next, from, from + d)));
       order.splice(0, order.length, ...swap(order, at, at + d));
     };
     const up = iconButton('<svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 15.5l8-8 8 8z"/></svg>', '上へ', () => move(-1));
     up.disabled = i === 0;
     const down = iconButton('<svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 8.5l8 8 8-8z"/></svg>', '下へ', () => move(1));
     down.disabled = i === steps.length - 1;
-    const del = iconButton(ICON_CLOSE, 'この STEP を消す', () => {
-      editStep(i, (next, at) => next.filter((_, j) => j !== at));
+    const del = iconButton(ICON_CLOSE, 'STEPを削除', () => {
+      ctx.removing(() => editStep(i, (next, at) => next.filter((_, j) => j !== at)));
       const at = order.indexOf(i);
       if (at >= 0) order.splice(at, 1);
     });
+    del.classList.add('step-clear');
     head.append(up, down, del);
     li.append(head, sel);
     li.append(actionBody(step, {
       ...ctx,
       allowHold: false,
       onChange: a => setStep(i, a),
-      onDraft: a => setStep(i, a),
+      onDraft: (a, emptied) => setStep(i, a, emptied),
     }, { inSequence: true }));
     list.append(li);
   });
   out.push(list);
   if (action.steps.length < SEQUENCE_MAX) {
-    const add = el('button', 'btn-tonal small-btn', '+ STEP を追加');
-    add.addEventListener('click', () => commit(prev => {
-      const cur = prev?.type === 'sequence' ? prev : action;
-      return cur.steps.length < SEQUENCE_MAX ? { ...cur, steps: [...cur.steps, blankAction('key')] } : cur;
-    }));
+    const add = el('button', 'btn-tonal small-btn', '+ STEPを追加');
+    add.addEventListener('click', () => {
+      const added = blankAction('key');
+      commit(prev => {
+        const cur = prev?.type === 'sequence' ? prev : action;
+        if (cur.steps.length >= SEQUENCE_MAX) return cur;
+        cur.steps.forEach(s => freshSteps.delete(s));
+        macroForms.delete(ctx.slot);
+        freshSteps.add(added);
+        return { ...cur, steps: [...cur.steps, added] };
+      });
+    });
     out.push(add);
   }
   out.push(tryButton(action, ctx));
@@ -1656,7 +1974,7 @@ function typeChip(tag, className, t) {
  * When `current` is chosen, shows only that type chip with a clear (×) button next to it;
  * when nothing is chosen yet, shows every type: framed buttons in two columns, then `LINK_TYPES` as underlined names.
  */
-export function typeChips(current, onPick, onClear, { allowMenu = true, allowMusic = false, allowFloat = false, knob = false, clearLabel = 'このアクションを消す' } = {}) {
+export function typeChips(current, onPick, onClear, { allowMenu = true, allowMusic = false, allowFloat = false, knob = false, clearLabel = 'アクションをクリア' } = {}) {
   if (current) {
     const row = el('div', 'chips type-chips picked');
     const id = TYPE_GROUP[current] ?? current;

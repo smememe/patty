@@ -429,6 +429,15 @@ pub fn shuffle() -> Result<(), String> {
     Err("シャッフルはMacだけで使えます".into())
 }
 
+/// Turns repeat on or off, in the same player as `shuffle`. On, it is all the songs that repeat: Spotify can be asked
+/// for nothing else.
+pub fn repeat() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    return imp::repeat();
+    #[cfg(not(target_os = "macos"))]
+    Err("リピートはMacだけで使えます".into())
+}
+
 /// Calls `changed` whenever another song starts, or one is paused or ends.
 #[cfg(target_os = "macos")]
 pub fn watch(changed: impl Fn() + Send + Sync + 'static) {
@@ -817,8 +826,8 @@ function run([pid, id, most]) {
 }
 "#;
 
-    /// `name`: the property of the app for it.
-    const SHUFFLE: &str = r#"
+    /// Turns the property `name` of the app on or off.
+    const SWITCH: &str = r#"
 function run([pid, name]) {
     const app = player(pid);
     app(name, undefined, D.descriptorWithBoolean(!app(name).booleanValue));
@@ -826,12 +835,27 @@ function run([pid, name]) {
 }
 "#;
 
+    /// Repeating the one song counts as on.
+    const REPEAT_APPLE: &str = r#"
+function run([pid]) {
+    const app = player(pid), off = code('kRpO');
+    app('pRpt', undefined, D.descriptorWithEnumCode(app('pRpt').enumCodeValue === off ? code('kAll') : off));
+    return '';
+}
+"#;
+
     #[cfg(test)]
     pub(super) fn player_scripts() -> Vec<String> {
-        [PLAYING_APPLE, PLAYING_SPOTIFY, COVER_APPLE, SHUFFLE]
-            .iter()
-            .map(|script| format!("{PLAYER}{script}"))
-            .collect()
+        [
+            PLAYING_APPLE,
+            PLAYING_SPOTIFY,
+            COVER_APPLE,
+            SWITCH,
+            REPEAT_APPLE,
+        ]
+        .iter()
+        .map(|script| format!("{PLAYER}{script}"))
+        .collect()
     }
 
     #[cfg(test)]
@@ -895,6 +919,7 @@ function run([pid, name]) {
         script: &str,
         args: &[&str],
     ) -> Result<String, String> {
+        let failed = || format!("{}を操作できませんでした", label(service));
         let mut child = Command::new("/usr/bin/osascript")
             .args(["-l", language, "-e", script, "--"])
             .args(args)
@@ -902,7 +927,10 @@ function run([pid, name]) {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("osascriptを起動できませんでした: {e}"))?;
+            .map_err(|e| {
+                eprintln!("Patty: osascript did not start: {e}");
+                failed()
+            })?;
         // Read on threads so a long reply cannot fill the pipe and stall the child.
         let drain = |pipe: Option<Box<dyn Read + Send>>| {
             std::thread::spawn(move || {
@@ -923,15 +951,21 @@ function run([pid, name]) {
                 Ok(None) => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(format!("{}から返事がありません", label(service)));
+                    return Err(format!("{}から応答がありません", label(service)));
                 }
-                Err(e) => return Err(format!("osascriptを待てませんでした: {e}")),
+                Err(e) => {
+                    eprintln!("Patty: osascript could not be waited for: {e}");
+                    return Err(failed());
+                }
             }
         };
         let text = |h: std::thread::JoinHandle<std::io::Result<String>>| match h.join() {
             Ok(Ok(s)) => Ok(s),
-            Ok(Err(e)) => Err(format!("osascriptの結果を読めませんでした: {e}")),
-            Err(_) => Err("osascriptの結果を読めませんでした".to_string()),
+            Ok(Err(e)) => {
+                eprintln!("Patty: the answer of osascript could not be read: {e}");
+                Err(failed())
+            }
+            Err(_) => Err(failed()),
         };
         let (out, err) = (text(out)?, text(err)?);
         if status.success() {
@@ -1078,21 +1112,38 @@ function run([pid, name]) {
     }
 
     pub fn shuffle() -> Result<(), String> {
+        let (service, pid) = player_to_ask()?;
+        let name = match service {
+            MusicService::Spotify => "pShu",
+            MusicService::AppleMusic => "pShE",
+        };
+        ask(service, SWITCH, pid, &[name]).map(|_| ())
+    }
+
+    pub fn repeat() -> Result<(), String> {
+        let (service, pid) = player_to_ask()?;
+        match service {
+            MusicService::Spotify => ask(service, SWITCH, pid, &["pRep"]),
+            MusicService::AppleMusic => ask(service, REPEAT_APPLE, pid, &[]),
+        }
+        .map(|_| ())
+    }
+
+    /// The player that plays, or else one that is paused, or one that is open.
+    fn player_to_ask() -> Result<(MusicService, i32), String> {
         let open: Vec<_> = [
-            (MusicService::Spotify, PLAYING_SPOTIFY, "pShu"),
-            (MusicService::AppleMusic, PLAYING_APPLE, "pShE"),
+            (MusicService::Spotify, PLAYING_SPOTIFY),
+            (MusicService::AppleMusic, PLAYING_APPLE),
         ]
         .into_iter()
-        .filter_map(|(service, playing, name)| {
-            process(service).map(|pid| (service, pid, playing, name))
-        })
+        .filter_map(|(service, playing)| process(service).map(|pid| (service, pid, playing)))
         .collect();
-        let state = |(service, pid, playing, _): &(MusicService, i32, &str, &str)| {
+        let state = |(service, pid, playing): &(MusicService, i32, &str)| {
             let out = ask(*service, playing, *pid, &[]).unwrap_or_default();
             super::parse_playing(*service, &out).map(|(on, _)| on)
         };
-        let (service, pid, _, name) = match open[..] {
-            [] => return Err("Spotifyかミュージックを開いてください".into()),
+        let (service, pid, _) = match open[..] {
+            [] => return Err("Spotifyかミュージックを起動してください".into()),
             [only] => only,
             _ => {
                 let states: Vec<_> = open.iter().map(state).collect();
@@ -1100,7 +1151,7 @@ function run([pid, name]) {
                 open[at(Some(true)).or(at(Some(false))).unwrap_or(0)]
             }
         };
-        ask(service, SHUFFLE, pid, &[name]).map(|_| ())
+        Ok((service, pid))
     }
 }
 
@@ -1142,7 +1193,8 @@ mod imp {
             } else if hr == RPC_E_CHANGED_MODE {
                 Ok(Self(false))
             } else {
-                Err(format!("COMを初期化できませんでした ({hr:?})"))
+                eprintln!("Patty: COM did not start: {hr:?}");
+                Err("Spotifyを操作できませんでした".into())
             }
         }
     }

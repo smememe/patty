@@ -4,6 +4,12 @@
 /** The long side of the copy that is worked on. */
 export const WIP_WORK_SIDE = 2000;
 
+/** The picture among pasted files, or null: one of a kind that can be opened first. A file of another kind is given too: opening it tells why it is refused. */
+export function pastedPicture(files) {
+  const all = [...(files ?? [])];
+  return all.find(f => f.type === 'image/png' || f.type === 'image/jpeg') ?? all.find(f => f.type.startsWith('image/')) ?? all[0] ?? null;
+}
+
 /** The size of the working copy: the picture as it is, or shrunk so the long side is `WIP_WORK_SIDE`. */
 export function workSize(width, height, side = WIP_WORK_SIDE) {
   const k = Math.min(1, side / Math.max(width, height));

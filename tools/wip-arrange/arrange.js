@@ -80,7 +80,7 @@ button('決める', 'btn-filled', async b => {
 });
 
 // A sample picture, as nothing can be moved without one. Another can be dropped on it.
-while ($('stamps').querySelector('button')?.disabled !== false) await wait(100);
+while ($('stamp-list').querySelector('button')?.disabled !== false) await wait(100);
 document.querySelector('[data-taste="cool"]').click();
 const c = document.createElement('canvas');
 c.width = c.height = 1200;

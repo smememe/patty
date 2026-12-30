@@ -41,9 +41,9 @@ export const WIP_TASTES = [
       { id: 'brown', label: '茶', color: '#AAE1C3', ink: '#4A2A1C', light: '#AAE1C3', frames: { square: 'wip/simple/brown/square.png', tall: 'wip/simple/brown/tall.png', wide: 'wip/simple/brown/wide.png' } },
     ],
     stamps: [
-      ['wip', 'WIP', 0.3], ['checklist', 'チェックリスト', 0.22], ['check', 'チェック', 0.06], ['ok', 'OK!'], ['arrow', '矢印', 0.25], ['scribble', '走り書き', 0.7],
-      ['bubble', '吹き出し', 0.35], ['bolt', '稲妻'], ['label', 'ラベル', 0.35], ['squares', '四角'], ['cassette', 'カセットテープ', 0.3], ['cameo', '横顔'],
-      ['heart-pink', '薄いハート', 0.12], ['heart-black', '濃いハート', 0.12], ['man', '立つ人', 0.35], ['sitting', '座る人', 0.25],
+      ['wip', 'WIP', 0.3], ['checklist', 'チェックリスト', 0.22], ['check', 'チェック', 0.045], ['ok', 'OK!', 0.144], ['arrow', '矢印', 0.25], ['scribble', '走り書き', 0.7],
+      ['bubble', '吹き出し', 0.252], ['bolt', '稲妻', 0.162], ['label', 'ラベル', 0.21], ['squares', '四角', 0.06], ['cassette', 'カセットテープ', 0.24], ['cameo', '横顔', 0.18],
+      ['heart-pink', '薄いハート', 0.096], ['heart-black', '濃いハート', 0.096], ['man', '立つ人', 0.196], ['sitting', '座る人', 0.14],
     ].map(([name, label, size]) => ({ id: `simple-${name}`, label, size, src: `wip/simple/${name}.png`, blue: `wip/simple/blue/${name}.png`, brown: `wip/simple/brown/${name}.png` })),
   },
   {
@@ -61,8 +61,8 @@ export const WIP_TASTES = [
       },
     ],
     stamps: drawn('cute', [
-      ['bear', 'くま'], ['bow', 'リボン'], ['icecream', 'アイス'], ['heart', 'ハート'], ['stars', '星'], ['sparkle', 'キラキラ', undefined, true],
-      ['cherry', 'さくらんぼ'], ['ribbon', '帯', 0.6], ['label-scallop', '波形のラベル', 0.35], ['label-round', '角丸のラベル', 0.35],
+      ['bear', 'くま'], ['bow', 'リボン', 0.18], ['icecream', 'アイス'], ['heart', 'ハート'], ['stars', '星', 0.12], ['sparkle', 'キラキラ', undefined, true],
+      ['cherry', 'さくらんぼ', 0.18], ['ribbon', '帯', 0.6], ['label-scallop', '波形のラベル', 0.193], ['label-round', '角丸のラベル', 0.2625],
     ]),
   },
   {
@@ -74,13 +74,20 @@ export const WIP_TASTES = [
       { id: 'pink', label: 'ピンク', color: '#E11DB3', ink: '#E11DB3', light: '#FFB91F', grains: ['#FFF04A', '#FF8C42', '#FFD21F'], frames: { square: 'wip/cool/pink/square.png', tall: 'wip/cool/pink/tall.png', wide: 'wip/cool/pink/wide.png' } },
     ],
     stamps: [
-      ['wip', 'WIP', 0.25], ['label', 'ラベル', 0.35], ['window', 'ウィンドウ', 0.35], ['folder', 'フォルダ'], ['arrow', '矢印', 0.12], ['hand', '指', 0.2],
-      ['cross', 'バツ', 0.1], ['heart', 'ハート', 0.12], ['stars', '星'], ['sparkle', 'キラキラ'], ['planet', '惑星'], ['bubble', '吹き出し', 0.35], ['burst', 'ギザギザの吹き出し', 0.35],
+      ['wip', 'WIP', 0.25], ['label', 'ラベル', 0.252], ['window', 'ウィンドウ', 0.2362], ['folder', 'フォルダ', 0.144], ['arrow', '矢印', 0.09], ['hand', '指', 0.09],
+      ['cross', 'バツ', 0.075], ['heart', 'ハート', 0.108], ['stars', '星', 0.16], ['sparkle', 'キラキラ', 0.16], ['planet', '惑星', 0.18], ['bubble', '吹き出し', 0.315], ['burst', 'ギザギザの吹き出し', 0.21],
     ].map(([name, label, size]) => ({ id: `cool-${name}`, label, size, src: `wip/cool/${name}.png`, pink: `wip/cool/pink/${name}.png`, black: `wip/cool/black/${name}.png` })),
   },
 ];
 /** The stamps of all tastes: those on a picture stay when another taste is chosen. */
 export const WIP_STAMPS = WIP_TASTES.flatMap(t => t.stamps.map(s => ({ ...s, taste: t.id, noisy: t.noisy })));
+
+/** Drawn smaller or larger than the rest in the list to choose from. The size on the picture is another matter (`size`). */
+export const SMALL_IN_LIST = new Set([
+  'simple-check', 'simple-squares', 'simple-heart-pink', 'simple-heart-black',
+  'cool-arrow', 'cool-hand', 'cool-cross', 'cool-heart',
+]);
+export const LARGE_IN_LIST = new Set(['simple-scribble', 'cute-ribbon']);
 
 /** The stamps that others are put on lie under the rest, and those that nobody could tell with a part hidden lie over it, whichever was added first. */
 const UNDER = new Set([

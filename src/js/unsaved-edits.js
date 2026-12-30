@@ -50,6 +50,8 @@ export function createUnsavedEdits() {
       edits.push({ key, madeAt, failedAt: clock, write, part, whole, sets });
     },
     saved,
+    /** Whether something of `key` could not be written. */
+    has: key => edits.some(e => e.key === key),
     /** What the edits belonged to is gone. */
     forget(matches = () => true) {
       edits = edits.filter(e => !matches(e.key));

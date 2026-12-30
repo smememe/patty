@@ -24,7 +24,7 @@ const MAX_PACKAGE_BYTES: u64 = 200 * 1000 * 1000;
 const PACKAGES_URL: &str = "https://github.com/smememe/patty/releases/download/";
 
 const DOWNLOAD_FAILED: &str = "ダウンロードできませんでした";
-const INSTALL_FAILED: &str = "入れ替えられませんでした";
+const INSTALL_FAILED: &str = "更新できませんでした";
 
 struct Ready {
     update: Update,
@@ -101,7 +101,7 @@ fn blocked() -> Option<Step> {
         .components()
         .any(|c| c.as_os_str() == "AppTranslocation");
     (read_only || moved).then_some(Step::Blocked {
-        reason: "Pattyをアプリケーションフォルダに移してから、もう一度開いてください",
+        reason: "Pattyをアプリケーションフォルダに移動してから、Pattyを再起動してください",
         page: false,
     })
 }
@@ -111,7 +111,7 @@ fn blocked() -> Option<Step> {
 fn blocked() -> Option<Step> {
     let exe = std::env::current_exe().ok()?;
     (!exe.with_file_name("uninstall.exe").exists()).then_some(Step::Blocked {
-        reason: "ダウンロードページから新しいバージョンを入れてください",
+        reason: "ダウンロードページから最新バージョンをインストールしてください",
         page: true,
     })
 }
@@ -307,10 +307,23 @@ fn before_installer(app: &AppHandle) {
     show_tray(app, false);
 }
 
-/// Replaces the app and starts the new one. Comes back only when that failed: the old app is still
+/// How long the main thread may take for what it still has to do.
+const MAIN_THREAD_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Replaces the app and starts the new one. Away from the main thread. Comes back only when that failed: the old app is still
 /// in place then and goes on running.
 pub fn install(app: &AppHandle) -> Outcome {
-    if !save_memo() {
+    // What the MASTER knob set last: nothing more comes from it now.
+    crate::master::finish();
+    let (done, seen) = std::sync::mpsc::channel();
+    // The cheat sheet takes it on the main thread, in the order it was sent there.
+    let asked = app.run_on_main_thread(move || {
+        let _ = done.send(());
+    });
+    if asked.is_err() || seen.recv_timeout(MAIN_THREAD_WAIT).is_err() {
+        eprintln!("Patty: the cheat sheet may not have what the MASTER knob set last");
+    }
+    if !save_memo() || !crate::float::flush() {
         return Outcome::Unsaved;
     }
     let state = app.state::<State>();

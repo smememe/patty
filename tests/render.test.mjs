@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   adjustHighlightRange, autoHighlightTextColor, remapHighlightRangeForTrim, fit,
-  hexToGrayscale, iconNode, renderLayout, resolveHighlightRange, resolveHighlightStyle,
-  textWidth, utf16ToCodePointOffset, wrapTextLines, turnAngle } from '../src/js/render.js';
+  hexToGrayscale, iconNode, KNOB_ACTIONS, renderLayout, resolveHighlightRange, resolveHighlightStyle,
+  textWidth, utf16ToCodePointOffset, wrapTextLines } from '../src/js/render.js';
 
 const fm1Layout = JSON.parse(readFileSync(new URL('../src/layouts/fm1.json', import.meta.url), 'utf8'));
 const smcLayout = JSON.parse(readFileSync(new URL('../src/layouts/smc-pad-pocket.json', import.meta.url), 'utf8'));
@@ -966,23 +966,24 @@ describe('render.js icon and label layout', () => {
     assert.equal(remapHighlightRangeForTrim('   ', { start: 0, end: 3 }), null);
   });
 
-  test('the MASTER knob has a square around it down to its name, whatever that is (A-07)', () => {
-    const c = fm1Layout.controls.find(x => x.id === 'knob.MASTER');
-    const theme = { body: '#FF6B2B', ink: '#FFFFFF', key: '#EE9977', keyDepth: 4, bodyDepth: 10 };
-    const all = el => [el, ...el.children.filter(x => x.children).flatMap(all)];
-    const place = title => {
-      const svg = renderLayout(fm1Layout, () => null, { deviceTheme: theme, knob: { used: 'left', title } });
-      const frame = all(svg).find(e => e.getAttribute('data-ring-for') === 'knob.MASTER'), num = (e, k) => Number(e.getAttribute(k));
-      assert.equal(frame.tag, 'rect');
-      assert.equal(frame.getAttribute('width'), frame.getAttribute('height'));
-      const name = title && findControl(svg, 'knob.MASTER').children.find(e => e.tag === 'rect');
-      return { x: num(frame, 'x'), size: num(frame, 'width'), bottom: num(frame, 'y') + num(frame, 'height') + 1.25, name: name ? num(name, 'y') : null };
-    };
-    const none = place(undefined), short = place('Left'), long = place('ABCDEFGHIJ');
-    assert.deepEqual({ ...short, name: null }, none);
-    assert.deepEqual(short, long);
-    assert.equal(short.name, short.bottom);
-    assert.equal(short.bottom, c.y + c.r + 13);
+  test('the MASTER knob has nothing to set, and is drawn like the controls that have not', () => {
+    const g = findControl(renderLayout(fm1Layout, () => ({ tap: 'A' })), 'knob.MASTER');
+    assert.ok(hasClass(g, 'inactive'));
+    assert.equal(findAssignTexts(g).length, 0);
+  });
+
+  test('the MASTER knob is drawn as it is turned once it can be used', () => {
+    const pointer = turn => findControl(renderLayout(fm1Layout, () => null, { knob: { turn } }), 'knob.MASTER');
+    assert.ok(!hasClass(pointer(63), 'inactive'));
+    const angle = turn => pointer(turn).children.find(c => hasClass(c, 'master')).getAttribute('transform').match(/rotate\((\S+)/)[1];
+    assert.deepEqual([0, 14, 63, 112, 127, null].map(angle), ['-142', '-90', '0', '90', '142', '0']);
+  });
+
+  test('what the MASTER knob sets stands under it in two lines, dashes while it sets nothing', () => {
+    const lines = options => findAssignTexts(findControl(renderLayout(fm1Layout, () => null, options), 'knob.MASTER')).map(t => t.textContent);
+    assert.deepEqual(lines({ knob: { turn: 0, sets: ['A', 'B'] } }), ['A', 'B']);
+    assert.deepEqual(lines({ knob: { turn: 0, sets: null } }), ['—', '—']);
+    assert.deepEqual(lines({}), []);
   });
 
   test('task 70: knobs omit side triangle arrows while keeping CW/CCW label lines', () => {
@@ -1078,10 +1079,20 @@ describe('largeText: names on the device drawing', () => {
     assert.ok(lines.length <= 4 && lines.at(-1).text.endsWith('…'));
     for (const line of lines) assert.ok(textWidth(line.text, line.size) <= key.w - 6);
   });
-});
 
-test('the MASTER knob is drawn as it was measured, and level is level', () => {
-  assert.deepEqual([0, 13, 15, 63, 112, 127].map(turnAngle), [-142, -90, -90, 0, 90, 142]);
-  const all = Array.from({ length: 128 }, (_, turn) => turnAngle(turn));
-  assert.ok(all.every((angle, i) => !i || angle >= all[i - 1]));
+  test('without the name of a knob its actions are larger, and stay within their room', () => {
+    const knob = { id: 'k', kind: 'knob', label: 'KNOB1', x: 100, y: 100, r: 20 };
+    const texts = (names, options) => {
+      const svg = renderLayout({ id: 'fm1', name: 'x', width: 200, height: 200, shapes: [], controls: [knob] }, k => names[k.slice(2)] ?? null, options);
+      return findControl(svg, 'k').children.filter(e => e.tag === 'text').map(e => [e.textContent, Number(e.getAttribute('font-size')) || null]);
+    };
+    const names = { cw: '拡大', ccw: '縮小' };
+    assert.deepEqual(texts(names), [['KNOB1', null], ['↻ 拡大', 11], ['↺ 縮小', 11]]);
+    assert.deepEqual(texts(names, { knobNames: false }), [['↻ 拡大', 15], ['↺ 縮小', 15]]);
+    assert.deepEqual(texts({}, { knobNames: false }), []);
+    assert.deepEqual(texts({ ccw: '縮小' }, { knobNames: false }), [['↺ 縮小', 15]]);
+    const [[, a], [, b]] = texts({ cw: 'ブラシ大きく', ccw: '小' }, { knobNames: false });
+    assert.ok(a < 15 && a >= 9 && b === 15); // a long name does not make the other small
+    assert.ok(textWidth('↻ ブラシ大きく', a) <= KNOB_ACTIONS.width);
+  });
 });

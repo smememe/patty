@@ -67,7 +67,7 @@ export function wipLayers(makeCanvas, width, height, picture, size, view, look, 
     draw('白地', ctx => { ctx.fillStyle = empty; ctx.fillRect(...hole); }),
     behind ? draw('フチ', part({ only: 'behind' })) : null,
     draw('画像', part({ only: 'picture' })),
-    drawn('フレーム', frame?.noisy, (ctx, how) => {
+    b === 0 ? null : drawn('フレーム', frame?.noisy, (ctx, how) => {
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, width, height);
@@ -80,6 +80,6 @@ export function wipLayers(makeCanvas, width, height, picture, size, view, look, 
     }),
     ...parts.map(p => drawn(p.name, p.stamp && stamps.get(p.stamp)?.noisy, (ctx, how) => drawWipParts(ctx, width, height, [p], shapeId, stamps, how))),
   ].filter(Boolean);
-  flat.canvas.width = 0;
+  if (flat) flat.canvas.width = 0;
   return layers;
 }

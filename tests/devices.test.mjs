@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  DEFAULT_INSTANCES, buildIndex, matchNote, portMatches, learnInstance, newInstance, relearned, unknownPlugged, isOtherControl, connectedInstances, pickDefaultInstance, pickDefaultControl, controlsForList, hasVentBetween, shouldRemindPermission,
+  DEFAULT_INSTANCES, buildIndex, matchNote, portMatches, learnInstance, newInstance, relearned, unknownPlugged, askKey, metKey, connectedKeys, shouldAsk, pluggedSince, stillAsked, isOtherControl, connectedInstances, everConnected, pickDefaultInstance, pickDefaultControl, controlsForList, hasVentBetween, shouldRemindPermission,
 } from '../src/js/devices.js';
 
 const load = id => JSON.parse(readFileSync(new URL(`../src/layouts/${id}.json`, import.meta.url)));
@@ -254,4 +254,66 @@ test('plugged in with no device: asked about by model, then by unit; not while a
   assert.deepEqual(told([fm, smcOf('a', 'AAA'), smcOf('w')], [port('AAA'), port('BBB'), port('CCC')]), []);
   // No unit on the ports (Windows): a second pad is not told from the first by plugging it in.
   assert.deepEqual(told([fm, smcOf('a')], [{ id: '1', name: 'SMC-PAD Pocket' }, { id: '2', name: '2- SMC-PAD Pocket' }]), []);
+});
+
+test('a device that was turned down is asked about again after it was unplugged, not before', () => {
+  const pad = (unit, since) => ({ id: unit, name: SMC_PORT, unit, since });
+  const fmPort = since => ({ id: 'f', name: 'FM-1', since });
+  const fm = askKey('fm1', null), aaa = askKey('smc-pad-pocket', 'AAA'), smc = askKey('smc-pad-pocket', null);
+  const before = [fmPort(10), pad('AAA', 20)];
+  const asked = Object.fromEntries([fm, aaa].map(key => [key, pluggedSince(key, layouts, before)]));
+  const left = ports => Object.keys(stillAsked(asked, layouts, ports));
+  // Another device comes or goes: what stays plugged in is not asked about again.
+  assert.deepEqual(left([...before, pad('BBB', 30)]), [fm, aaa]);
+  assert.deepEqual(left([fmPort(10), pad('BBB', 30)]), [fm]);
+  assert.deepEqual(left([]), []);
+  // Unplugged and plugged in again, also while nobody looked (the window was closed), or Patty was started again.
+  assert.deepEqual(left([fmPort(40), pad('AAA', 20)]), [aaa]);
+  // No unit on the ports (Windows without a serial number): by model.
+  const named = since => [{ id: '1', name: '2- SMC-PAD Pocket', since }];
+  const byModel = { [smc]: pluggedSince(smc, layouts, named(5)) };
+  assert.deepEqual(Object.keys(stillAsked(byModel, layouts, named(5))), [smc]);
+  assert.deepEqual(Object.keys(stillAsked(byModel, layouts, named(6))), []);
+});
+
+test('a device never plugged in before is asked about once, also with the question turned off', () => {
+  const pad = (unit, since) => ({ id: unit ?? 'x', name: SMC_PORT, unit, since });
+  const smc = layouts['smc-pad-pocket'], { fm1 } = layouts;
+  const A = metKey(smc, 'AAA');
+  const ask = (found, ports, o) => shouldAsk(found, { always: false, asked: {}, met: [], ...o }, layouts, ports);
+  const second = { newUnit: smc, unit: 'AAA' }, kind = unit => ({ newKind: smc, unit });
+  assert.equal(ask(second, [pad('AAA', 1)]), true);
+  assert.equal(ask(second, [pad('AAA', 2)], { met: [A] }), false);
+  // On: again each time it is plugged in.
+  assert.equal(ask(second, [pad('AAA', 2)], { met: [A], asked: { [A]: [1] }, always: true }), true);
+  assert.equal(ask(second, [pad('AAA', 1)], { met: [A], asked: { [A]: [1] }, always: true }), false);
+  // Another unit of a model that was turned down is a new one, while the first stays plugged in too.
+  const asked = { [askKey(smc.id, null)]: [1] }, both = [pad('AAA', 1), pad('BBB', 2)];
+  for (const always of [true, false]) {
+    assert.equal(ask(kind('BBB'), both, { met: [A], asked, always }), true);
+    assert.equal(ask(kind('AAA'), both, { met: [A], asked, always }), false);
+  }
+  assert.equal(unknownPlugged([], layouts, both, [A])[0].unit, 'BBB');
+  // Its unit could not be read when it was asked about.
+  assert.equal(ask(kind('AAA'), [pad('AAA', 1)], { met: [askKey(smc.id, null)], asked }), false);
+  // By model where no unit is told, and for the FM-1.
+  assert.equal(ask(kind(null), [pad(undefined, 5)], { met: [askKey(smc.id, null)] }), false);
+  assert.equal(ask({ newKind: fm1, unit: null }, [{ id: 'f', name: 'FM-1', unit: 'F', since: 1 }], { met: [askKey('fm1', null)] }), false);
+});
+
+test('a device counts as plugged in before only when it was, not for being in the list', () => {
+  const smcOf = unit => ({ id: 's', layout: 'smc-pad-pocket', name: 'S', shift: 0, channel: null, unit });
+  const pad = unit => ({ id: 'p', name: SMC_PORT, unit });
+  assert.deepEqual(connectedKeys(DEFAULT_INSTANCES, layouts, []), []);
+  assert.deepEqual(connectedKeys(DEFAULT_INSTANCES, layouts, [{ id: 'f', name: 'FM-1', unit: 'F' }]), ['layout:fm1']);
+  assert.deepEqual(connectedKeys([smcOf('AAA')], layouts, [pad('AAA'), pad('BBB')]), ['unit:AAA']);
+  assert.deepEqual(connectedKeys([smcOf()], layouts, [pad()]), ['layout:smc-pad-pocket']);
+});
+
+test('nothing is called missing until a device was plugged in once', () => {
+  const both = DEFAULT_INSTANCES;
+  assert.equal(everConnected(both, new Set(), false), false);
+  assert.equal(everConnected(both, new Set(['fm1']), false), true);
+  assert.equal(everConnected(both, new Set(), true), true);
+  assert.equal(everConnected([{ id: 'smc-1', layout: 'smc-pad-pocket', unit: '123' }], new Set(), false), true);
 });

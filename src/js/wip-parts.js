@@ -14,6 +14,8 @@ export const WIP_FONTS = [
   { name: 'Abril Fatface', scale: 0.95 },
   { name: 'Yellowtail', scale: 1.1 },
   { name: 'DotGothic16 Latin', label: 'DotGothic16', scale: 1.05 },
+  { name: 'Racing Sans One', scale: 1 },
+  { name: 'Sedgwick Ave', scale: 1 },
 ];
 export const WIP_TEXT_SIZE = 0.024;
 const SIZE_MIN = 0.012;

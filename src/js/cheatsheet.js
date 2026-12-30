@@ -4,7 +4,7 @@
 import { untitledIcon } from './actions-ui.js';
 import { deviceThemesForLayout, resolveDeviceTheme } from './device-themes.js';
 import { ICONS } from './icon-data.js';
-import { fit, renderLayout, textWidth, wrapTextLines } from './render.js';
+import { SCREEN_RIM, fit, renderLayout, textWidth, wrapTextLines } from './render.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -27,6 +27,16 @@ export const PAPER_SIZES = [
 ];
 
 export const DEFAULT_PAPER_SIZE = 'b5';
+
+/**
+ * The ids to print: those ticked before, or the first device until one is ticked or unticked.
+ * `excluded` is what Patty 1.2.0 saved instead, the ids that were unticked.
+ */
+export function pickedDevices(ids, saved, excluded = []) {
+  if (saved && (!saved.length || ids.some(id => saved.includes(id)))) return ids.filter(id => saved.includes(id));
+  if (ids.some(id => excluded.includes(id))) return ids.filter(id => !excluded.includes(id));
+  return ids.slice(0, 1);
+}
 
 const FONT_STACK = 'system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif';
 const NAME_FONT_URL = new URL('../fonts/fredoka/Fredoka-ASCII.woff2', import.meta.url);
@@ -124,29 +134,32 @@ const MONO_PALETTE = {
 
 /**
  * Formats a binding for the printed cheat sheet.
- * Controls with only a label/icon and no assigned action are left blank on paper.
+ * Controls with only a label/icon and no assigned action are left blank on paper. With `showNoAction`
+ * (the floating cheat sheet) they are kept and marked `tapNoAction` / `longNoAction`, to be greyed out.
  */
-export function printDisplayEntry(binding, actionTextFn, resolveIconImage = null, { textOnly = false } = {}) {
+export function printDisplayEntry(binding, actionTextFn, resolveIconImage = null, { textOnly = false, showNoAction = false } = {}) {
   if (!binding) return null;
-  const iconImage = binding.press && binding.iconImage && resolveIconImage
+  const showTap = Boolean(binding.press) || showNoAction;
+  const showLong = Boolean(binding.longPress) || showNoAction;
+  const iconImage = showTap && binding.iconImage && resolveIconImage
     ? (resolveIconImage(binding.iconImage) ?? null)
     : null;
   const tapMark = textOnly ? null : untitledIcon(binding.press, binding.label, binding.icon, iconImage);
-  const tap = binding.press && !tapMark ? (binding.label || actionTextFn(binding.press)) : null;
-  const icon = !iconImage && binding.press && binding.icon && Object.hasOwn(ICONS, binding.icon)
+  const tap = showTap && !tapMark ? (binding.label || (binding.press ? actionTextFn(binding.press) : null)) : null;
+  const icon = !iconImage && showTap && binding.icon && Object.hasOwn(ICONS, binding.icon)
     ? binding.icon
     : tapMark;
-  const longIconImage = binding.longPress && binding.longIconImage && resolveIconImage
+  const longIconImage = showLong && binding.longIconImage && resolveIconImage
     ? (resolveIconImage(binding.longIconImage) ?? null)
     : null;
   const longMark = textOnly ? null : untitledIcon(binding.longPress, binding.longLabel, binding.longIcon, longIconImage);
-  const long = binding.longPress && !longMark ? (binding.longLabel || actionTextFn(binding.longPress)) : null;
-  const longIcon = !longIconImage && binding.longPress && binding.longIcon && Object.hasOwn(ICONS, binding.longIcon)
+  const long = showLong && !longMark ? (binding.longLabel || (binding.longPress ? actionTextFn(binding.longPress) : null)) : null;
+  const longIcon = !longIconImage && showLong && binding.longIcon && Object.hasOwn(ICONS, binding.longIcon)
     ? binding.longIcon
     : longMark;
   if (!tap && !icon && !iconImage && !long && !longIcon && !longIconImage) return null;
-  const hasTapLabel = Boolean(binding.press && binding.label);
-  const hasLongLabel = Boolean(binding.longPress && binding.longLabel);
+  const hasTapLabel = Boolean(showTap && binding.label);
+  const hasLongLabel = Boolean(showLong && binding.longLabel);
   const highlight = hasTapLabel && binding.highlight ? binding.highlight : null;
   const highlightStart = hasTapLabel && Number.isInteger(binding.highlightStart) ? binding.highlightStart : null;
   const highlightEnd = hasTapLabel && Number.isInteger(binding.highlightEnd) ? binding.highlightEnd : null;
@@ -166,6 +179,10 @@ export function printDisplayEntry(binding, actionTextFn, resolveIconImage = null
     longHighlight,
     longHighlightStart,
     longHighlightEnd,
+    ...(showNoAction && {
+      tapNoAction: !binding.press && Boolean(tap || icon || iconImage),
+      longNoAction: !binding.longPress && Boolean(long || longIcon || longIconImage),
+    }),
   };
 }
 
@@ -299,7 +316,7 @@ ${s} .shape.body-bevel { fill: ${t.bodyBevel || t.body}; stroke: none; }
 ${s} .shape.body { fill: ${t.body}; stroke: none; }
 ${s} .shape.group { fill: ${t.panel || 'none'}; stroke: none; }
 ${s} .shape.vent { fill: #000; fill-opacity: .45; stroke: none; }
-${s} .shape.dashed { fill: ${t.screen || '#3A3533'}; stroke: ${t.bezel || '#57514E'}; stroke-width: 34; stroke-dasharray: none; }
+${s} .shape.dashed { fill: ${t.screen || '#3A3533'}; stroke: ${t.bezel || '#57514E'}; stroke-width: ${SCREEN_RIM}; stroke-dasharray: none; }
 ${s} .shape-text { fill: ${t.ink}; font-size: 13px; }
 ${s} .control { cursor: default; }
 ${s} .control .face-side { fill: ${t.offSide}; stroke: none; }
@@ -324,6 +341,7 @@ ${s} .control .caption { fill: ${t.offInk}; }
 ${s} .control .assign { fill: ${t.at}; font-weight: 700; }
 ${s} .control .assign.empty { fill: ${t.ink}; font-weight: 400; opacity: .75; }
 ${s} .control.knob .caption { display: none; }
+${s} .control.tap-no-action :is(.assign, .assign-icon):not(.long), ${s} .control.long-no-action :is(.assign, .assign-icon).long, ${s} .control.knob :is(.assign, .assign-icon).no-action { opacity: .55; font-weight: 500; }
 ${nameCss(s)}
 ${s} .control.inactive { opacity: .55; }
 ${s} .control.inactive .face { fill: ${t.knob || '#57514E'}; stroke: none; }
@@ -423,18 +441,20 @@ export function buildCheatsheetPageSvg({
         deviceTheme: screenTheme,
         hideUnassignedCaptions: false,
         wrapLongText: true,
+        knobNames: false,
+        knob: entry.masterSets ? { turn: null, sets: entry.masterSets } : null,
         monochromeHighlight: false,
         highlightSurface: { tap: screenTheme.key, long: screenTheme.key, knob: screenTheme.body },
         idPrefix,
-        knob: entry.knob,
       }
     : {
         hideUnassignedCaptions: true,
         wrapLongText: true,
+        knobNames: false,
+        knob: entry.masterSets ? { turn: null, sets: entry.masterSets } : null,
         monochromeHighlight: true,
         highlightSurface: { tap: '#FFFFFF', long: '#EFEFEF', knob: MONO_PALETTE.bodyFill },
         idPrefix,
-        knob: entry.knob,
       });
   deviceSvg.setAttribute('x', String(margin));
   deviceSvg.setAttribute('y', String(boardTop));
@@ -444,28 +464,6 @@ export function buildCheatsheetPageSvg({
   root.append(deviceSvg);
 
   return root;
-}
-
-/** The buttons 1, 2 and 3 of the action sets (A-07), small, in the free strip above the controls. `floatHits` finds them by `data-set`. */
-function appendSets(root, layout, sets, theme) {
-  const body = layout.shapes.find(s => s.style === 'body'), W = 22, H = 15, R = 4, last = sets.length - 1;
-  // Where they are drawn: a theme can make the pads larger.
-  const faces = [...root.querySelectorAll('[data-control] .face')].map(f => {
-    const n = name => Number(f.getAttribute(name));
-    return f.tagName === 'circle' ? { x: n('cx') - n('r'), y: n('cy') - n('r') } : { x: n('x'), y: n('y') };
-  });
-  // A little inside the edge of the pad, whose corner is round.
-  const x = Math.min(...faces.map(f => f.x)) + 4, y = (body.y + (theme.bodyBevelWidth ?? 0) + Math.min(...faces.map(f => f.y)) - H) / 2;
-  root.append(svgEl('rect', { x, y, width: W * sets.length, height: H, rx: R, fill: theme.ink, 'fill-opacity': 0.14 }));
-  sets.forEach(({ side, number, used }, i) => {
-    // Like the tabs in the window, only the ends of the row are round.
-    const l = i === 0 ? R : 0, r = i === last ? R : 0;
-    if (used) root.append(svgEl('path', { d: `M${x + W * i + l} ${y}h${W - l - r}a${r} ${r} 0 0 1 ${r} ${r}v${H - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${l + r - W}a${l} ${l} 0 0 1 ${-l} ${-l}v${2 * l - H}a${l} ${l} 0 0 1 ${l} ${-l}z`, fill: theme.ink, 'fill-opacity': 0.8 }));
-    root.append(svgEl('rect', { 'data-set': side, x: x + W * i, y, width: W, height: H, fill: theme.ink, 'fill-opacity': 0 }));
-    const t = svgEl('text', { x: x + W * (i + 0.5), y: y + H / 2, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 11, 'font-weight': 700, fill: used ? theme.body : theme.ink });
-    t.textContent = number;
-    root.append(t);
-  });
 }
 
 /**
@@ -501,20 +499,22 @@ export function buildCheatsheetDeviceSvg({
         deviceTheme: screenTheme,
         hideUnassignedCaptions: false,
         wrapLongText: true,
+        knobNames: false,
+        knob: entry.masterSets ? { turn: null, sets: entry.masterSets } : null,
         monochromeHighlight: false,
         highlightSurface: { tap: screenTheme.key, long: screenTheme.key, knob: screenTheme.body },
         idPrefix,
-        knob: entry.knob,
         largeIcons,
         largeText,
       }
     : {
         hideUnassignedCaptions: true,
         wrapLongText: true,
+        knobNames: false,
+        knob: entry.masterSets ? { turn: null, sets: entry.masterSets } : null,
         monochromeHighlight: true,
         highlightSurface: { tap: '#FFFFFF', long: '#EFEFEF', knob: MONO_PALETTE.bodyFill },
         idPrefix,
-        knob: entry.knob,
         largeIcons,
         largeText,
       });
@@ -524,7 +524,6 @@ export function buildCheatsheetDeviceSvg({
   deviceSvg.setAttribute('height', String(bounds.height));
   deviceSvg.setAttribute('viewBox', `${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`);
   root.append(deviceSvg);
-  if (entry.sets && screenTheme) appendSets(root, entry.layout, entry.sets, screenTheme);
 
   return root;
 }
@@ -639,7 +638,7 @@ export async function renderPageSvgToPngBase64(svgNode, widthPx, heightPx, { tra
   const img = new Image();
   await new Promise((resolve, reject) => {
     img.onload = resolve;
-    img.onerror = () => reject(new Error('SVG画像の読み込みに失敗しました'));
+    img.onerror = () => reject(new Error('SVG画像を読み込めませんでした'));
     img.src = svgUrl;
   });
   if (typeof img.decode === 'function') {
@@ -658,7 +657,7 @@ export async function renderPageSvgToPngBase64(svgNode, widthPx, heightPx, { tra
   ctx.drawImage(img, 0, 0, widthPx, heightPx);
 
   const blob = await new Promise((resolve, reject) => {
-    canvas.toBlob(b => (b ? resolve(b) : reject(new Error('PNGデータの生成に失敗しました'))), 'image/png');
+    canvas.toBlob(b => (b ? resolve(b) : reject(new Error('画像を作成できませんでした'))), 'image/png');
   });
   const buf = new Uint8Array(await blob.arrayBuffer());
   return bytesToBase64(buf);

@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import {
   COMMON_MENU_MESSAGE,
   WINDOWS_MENU_MESSAGE,
+  endFreshSteps,
+  markPasted,
   actionBody,
   actionText,
   applyActionUpdate,
@@ -20,8 +22,7 @@ import {
   typeChips,
   spotifyTarget,
   urlHostName,
-  validateUrl,
-} from '../src/js/actions-ui.js';
+  validateUrl, fromHome } from '../src/js/actions-ui.js';
 
 class FakeEl {
   constructor(tag) {
@@ -39,6 +40,8 @@ class FakeEl {
     this.selected = false;
     this.listeners = new Map();
     this.classList = {
+      add: cls => this.classList.toggle(cls, true),
+      remove: cls => this.classList.toggle(cls, false),
       toggle: (cls, force) => {
         const set = new Set(this.className.split(/\s+/).filter(Boolean));
         if (force) set.add(cls);
@@ -51,6 +54,7 @@ class FakeEl {
   removeAttribute(k) { this.attrs.delete(k); }
   getAttribute(k) { return this.attrs.get(k) ?? null; }
   append(...nodes) { this.children.push(...nodes); }
+  prepend(...nodes) { this.children.unshift(...nodes); }
   replaceChildren(...nodes) { this.children = [...nodes]; }
   addEventListener(ev, fn) { this.listeners.set(ev, fn); }
   querySelector(sel) {
@@ -237,7 +241,7 @@ describe('menu action profile restrictions', () => {
     const seqTry = walk(seqBody, e => e.tag === 'button' && e.textContent === '試す')[0];
     assert.ok(seqTry);
     assert.equal(seqTry.disabled, false);
-    assert.match(seqTry.title, /3秒後/);
+    assert.match(seqTry.title, /5秒後/);
 
     // A macro with no menu remains available in common.
     const keySeqBody = actionBody({
@@ -272,9 +276,69 @@ describe('menu action profile restrictions', () => {
     assert.deepEqual(drafts.map(d => d[1]), [false, true]);
     await press();
     assert.equal(calls.length, 1, 'nothing runs once it is empty');
-    // Another kind under 「開く」 was only looked at: what is saved stays.
-    walk(body, e => e.tag === 'button' && e.textContent === 'フォルダ')[0].listeners.get('click')();
-    assert.equal(drafts.at(-1)[1], undefined);
+  });
+
+  test('another kind under 「開く」 stops what was there, and going back brings it again', () => {
+    const sent = [];
+    const ctx = { onChange: a => sent.push(['save', a]), onDraft: (a, emptied) => sent.push([emptied ? 'stop' : 'draft', a]), toast() {}, backend: {} };
+    /** Presses each chip in turn, or types into the field, drawing again what came of it. */
+    const go = (action, ...steps) => {
+      for (const step of steps) {
+        const body = actionBody(action, ctx);
+        if (step.type !== undefined) {
+          const input = walk(body, e => String(e.attrs?.get('aria-label')).startsWith('開く') && e.tag === 'input')[0];
+          input.value = step.type;
+          input.listeners.get('change')();
+        } else walk(body, e => e.tag === 'button' && e.textContent === step)[0].listeners.get('click')();
+        const [, a] = sent.at(-1);
+        action = typeof a === 'function' ? a(action) : a;
+      }
+      return [sent.at(-1)[0], action];
+    };
+    const url = { type: 'url', url: 'https://example.com/' };
+    const file = { type: 'open', target: '/a.txt' };
+    const noFolder = { type: 'open', target: '', folder: true };
+    assert.deepEqual(go(url, 'フォルダ'), ['stop', { ...noFolder, was: [url] }]);
+    assert.deepEqual(go(url, 'フォルダ', 'URL'), ['save', url]);
+    assert.deepEqual(go(url, 'フォルダ', 'アプリケーション・ファイル', 'URL'), ['save', url], 'by way of the third');
+    assert.deepEqual(go(file, 'フォルダ', 'アプリケーション・ファイル'), ['save', file]);
+    assert.deepEqual(go(url, 'フォルダ', { type: 'wrong' }, 'URL'), ['save', url], 'after something typed wrong');
+    assert.deepEqual(go(url, { type: '' }, 'フォルダ', 'URL')[1], { type: 'url', url: '' }, 'taken out by hand');
+    assert.deepEqual(go(url, { type: 'wrong' }, 'フォルダ', 'URL'), ['save', url], 'something wrong typed over it');
+    const folder = { ...noFolder, target: '/d' };
+    assert.deepEqual(go(url, 'フォルダ', { type: '/d' }), ['save', { ...folder, was: [url] }], 'also once the other is set');
+    assert.deepEqual(go(url, 'フォルダ', { type: '/d' }, { type: '/e' }), ['save', { ...folder, target: '/e', was: [url] }]);
+    assert.deepEqual(go(url, 'フォルダ', { type: '/d' }, 'URL'), ['save', { ...url, was: [folder] }]);
+    assert.deepEqual(go(url, 'フォルダ', { type: '/d' }, 'URL', 'フォルダ'), ['save', { ...folder, was: [url] }]);
+    assert.deepEqual(go(url, 'フォルダ', { type: '/d' }, { type: '' }, 'URL'), ['save', url], 'the folder was taken out by hand');
+  });
+
+  test('the kinds of 「Music」 and its two services do the same', () => {
+    const sent = [];
+    const ctx = { isMacos: true, onChange: a => sent.push(['save', a]), onDraft: (a, emptied) => sent.push([emptied ? 'stop' : 'draft', a]), toast() {}, backend: {} };
+    const go = (action, ...names) => {
+      for (const name of names) {
+        walk(actionBody(action, ctx), e => e.tag === 'button' && (e.textContent === name || e.attrs?.get('aria-label') === name))[0].listeners.get('click')();
+        const [, a] = sent.at(-1);
+        action = typeof a === 'function' ? a(action) : a;
+      }
+      return [sent.at(-1)[0], action];
+    };
+    const song = { type: 'music', service: 'spotify', id: 'a'.repeat(22), name: 'S', artist: 'A' };
+    const none = service => ({ type: 'music', service, id: '', name: '', artist: '' });
+    assert.deepEqual(go(song, '効果音'), ['stop', { type: 'sound', id: '', was: [song] }]);
+    assert.deepEqual(go(song, '効果音', '曲'), ['save', song]);
+    assert.deepEqual(go(song, '音量', '効果音', '曲'), ['save', song]);
+    assert.deepEqual(go(song, 'Apple Music'), ['stop', { ...none('appleMusic'), was: [song] }]);
+    assert.deepEqual(go(song, 'Apple Music', 'Spotify'), ['save', song]);
+    assert.deepEqual(go(song, 'Apple Music', '効果音', '曲'), ['save', song], 'the song, whichever service was looked at last');
+    const play = { type: 'media', key: 'playPause' };
+    assert.deepEqual(go(play, '効果音', '曲'), ['save', play]);
+    assert.deepEqual(go(song, '再生 / 停止'), ['save', { ...play, was: [song] }], 'a key in place of the song');
+    assert.deepEqual(go(song, '再生 / 停止', 'Spotify'), ['save', { ...song, was: [play] }]);
+    const up = { type: 'media', key: 'volumeUp' };
+    assert.deepEqual(go(up, '曲', '音量'), ['save', up]);
+    assert.deepEqual(go(song, '曲をクリア'), ['stop', none('spotify')]);
   });
 
   test('normalizeAppId matches config.rs rules and resolves running app with path or extension', async () => {
@@ -403,15 +467,45 @@ describe('menu action profile restrictions', () => {
     }
     tryCalls = 0;
 
-    const mouseBody = actionBody({ type: 'mouse', x: null, y: null, button: 'left', clicks: 1, restore: true }, baseCtx);
-    const recBtn = walk(mouseBody, e => e.tag === 'button' && e.textContent === 'カーソル位置を設定')[0];
+    const mouseBody = actionBody({ type: 'mouse', x: null, y: null, button: 'left', clicks: 1 }, baseCtx);
+    const recBtn = walk(mouseBody, e => e.tag === 'button' && e.textContent === 'クリックする位置を設定')[0];
     assert.ok(recBtn);
     const recRun = recBtn.listeners.get('click')();
     cancelCountdown();
     await recRun;
     assert.equal(mousePosCalls, 0, 'cancelled mouse position countdown must not query mousePosition');
     assert.equal(changeCalls, 0, 'cancelled mouse position countdown must not save coordinates');
-    assert.equal(recBtn.textContent, 'カーソル位置を設定');
+    assert.equal(recBtn.textContent, 'クリックする位置を設定');
+  });
+
+  test('Patty comes to the front once a position is recorded, not when that failed or was cancelled', async () => {
+    const record = async (mousePosition, { cancel = false } = {}) => {
+      const log = [];
+      const body = actionBody(blankAction('mouse'), {
+        isMacos: true,
+        onChange: a => log.push(['save', a(null).x]),
+        onDraft() {},
+        toast: () => log.push(['toast']),
+        backend: { mousePosition, showMain: async () => { log.push(['front']); } },
+        recording: { get: () => null, set() {} },
+      });
+      const real = globalThis.setTimeout;
+      globalThis.setTimeout = (f, _ms, ...args) => real(f, 0, ...args);
+      try {
+        const run = walk(body, e => e.tag === 'button' && e.textContent === 'クリックする位置を設定')[0].listeners.get('click')();
+        if (cancel) cancelCountdown();
+        await run;
+      } finally {
+        globalThis.setTimeout = real;
+      }
+      return log;
+    };
+    const at = async () => ({ x: 10, y: 20, display: { x: 0, y: 0, w: 1920, h: 1080 } });
+    assert.deepEqual(await record(at), [['save', 10], ['front']]);
+    assert.deepEqual(await record(async () => { throw new Error('no'); }), [['toast']]);
+    assert.deepEqual(await record(at, { cancel: true }), []);
+    // Esc while the position is being read.
+    assert.deepEqual(await record(async () => { cancelCountdown(); return at(); }), []);
   });
 
   test('wait step uses 待機 label and actionText', () => {
@@ -425,11 +519,11 @@ describe('menu action profile restrictions', () => {
     const blank = blankAction('mouse');
     assert.equal(blank.at, 'cursor');
     assert.equal(isComplete(blank), true);
-    assert.equal(isComplete({ type: 'mouse', at: 'point', x: null, y: null, button: 'left', clicks: 1, restore: true }), false);
-    assert.equal(isComplete({ type: 'mouse', at: 'point', x: 10, y: 20, button: 'left', clicks: 1, restore: true }), true);
-    assert.equal(isComplete({ type: 'mouse', x: 10, y: 20, button: 'left', clicks: 1, restore: true }), true);
-    assert.equal(isComplete({ type: 'mouse', at: 'cursor', x: null, y: null, button: 'left', clicks: 1, restore: true }), true);
-    assert.equal(isComplete({ type: 'mouse', at: 'cursor', button: 'left', clicks: 1, restore: false }), true);
+    assert.equal(isComplete({ type: 'mouse', at: 'point', x: null, y: null, button: 'left', clicks: 1 }), false);
+    assert.equal(isComplete({ type: 'mouse', at: 'point', x: 10, y: 20, button: 'left', clicks: 1 }), true);
+    assert.equal(isComplete({ type: 'mouse', x: 10, y: 20, button: 'left', clicks: 1 }), true);
+    assert.equal(isComplete({ type: 'mouse', at: 'cursor', x: null, y: null, button: 'left', clicks: 1 }), true);
+    assert.equal(isComplete({ type: 'mouse', at: 'cursor', button: 'left', clicks: 1 }), true);
 
     assert.equal(actionText({ type: 'mouse', at: 'point', x: 10, y: 20, button: 'left', clicks: 1 }), 'クリック');
     assert.equal(actionText({ type: 'mouse', at: 'cursor', button: 'left', clicks: 1 }), 'その場でクリック');
@@ -456,25 +550,25 @@ describe('menu action profile restrictions', () => {
 
     // Nothing set: no coordinates and no way to clear them, but it can be tried and saved as it is
     const cursorBody = actionBody(blankAction('mouse'), baseCtx);
-    assert.ok(button(cursorBody, e => e.textContent === 'カーソル位置を設定'));
+    assert.ok(button(cursorBody, e => e.textContent === 'クリックする位置を設定'));
     assert.ok(button(cursorBody, e => e.textContent === '試す'));
-    assert.equal(button(cursorBody, e => e.title === 'カーソル位置の設定を消す'), undefined);
+    assert.equal(button(cursorBody, e => e.title === 'クリックする位置をクリア'), undefined);
     button(cursorBody, e => e.title === '中クリック').listeners.get('click')();
     assert.equal(changes.at(-1).button, 'middle');
     assert.equal(changes.at(-1).at, 'cursor');
 
     // A saved position, with and without `at` (v0.1.0)
     for (const at of [{ at: 'point' }, {}]) {
-      const body = actionBody({ type: 'mouse', ...at, x: 10, y: 20, button: 'right', clicks: 2, restore: true }, baseCtx);
+      const body = actionBody({ type: 'mouse', ...at, x: 10, y: 20, button: 'right', clicks: 2 }, baseCtx);
       assert.ok(shows(body, 'x 10 / y 20'));
       assert.ok(button(body, e => e.textContent === '設定し直す'));
-      button(body, e => e.title === 'カーソル位置の設定を消す').listeners.get('click')();
-      assert.deepEqual(changes.at(-1), { type: 'mouse', at: 'cursor', x: null, y: null, button: 'right', clicks: 2, restore: true });
+      button(body, e => e.title === 'クリックする位置をクリア').listeners.get('click')();
+      assert.deepEqual(changes.at(-1), { type: 'mouse', at: 'cursor', x: null, y: null, button: 'right', clicks: 2 });
     }
     // The display a position was recorded on leaves with it (B-03)
-    const onDisplay = actionBody({ type: 'mouse', at: 'point', x: 10, y: 20, display: { x: 0, y: 0, w: 1920, h: 1080 }, button: 'left', clicks: 1, restore: false }, baseCtx);
-    button(onDisplay, e => e.title === 'カーソル位置の設定を消す').listeners.get('click')();
-    assert.deepEqual(changes.at(-1), { type: 'mouse', at: 'cursor', x: null, y: null, button: 'left', clicks: 1, restore: false });
+    const onDisplay = actionBody({ type: 'mouse', at: 'point', x: 10, y: 20, display: { x: 0, y: 0, w: 1920, h: 1080 }, button: 'left', clicks: 1 }, baseCtx);
+    button(onDisplay, e => e.title === 'クリックする位置をクリア').listeners.get('click')();
+    assert.deepEqual(changes.at(-1), { type: 'mouse', at: 'cursor', x: null, y: null, button: 'left', clicks: 1 });
     assert.equal(drafts.length, 0);
   });
 
@@ -482,14 +576,12 @@ describe('menu action profile restrictions', () => {
     const id = '0123456789abcdef0123456789abcdef';
     assert.equal(isBindingEmpty(null), true);
     assert.equal(isBindingEmpty({}), true);
-    assert.equal(isBindingEmpty({ repeat: 1 }), true);
     assert.equal(isBindingEmpty({ iconImage: id }), false);
     assert.equal(isBindingEmpty({ longIconImage: id }), false);
     assert.equal(isBindingEmpty({ icon: 'brush' }), false);
-    assert.equal(isBindingEmpty({ repeat: 2 }), false);
   });
 
-  test('createBindingSaveQueue serializes same-key saves so action/icon/repeat edits keep title and highlight', async () => {
+  test('createBindingSaveQueue serializes same-key saves so action/icon edits keep title and highlight', async () => {
     const enqueue = createBindingSaveQueue();
     let stored = { press: { type: 'key', key: 'KeyE', mods: [], hold: false } };
     let releaseFirst;
@@ -586,11 +678,11 @@ describe('menu action profile restrictions', () => {
       for (const [title, i] of clicks) walk(body, e => e.tag === 'button' && e.title === title)[i].listeners.get('click')();
       return stored.steps.map(s => s.text).join('');
     };
-    assert.equal(edit([['下へ', 0], ['この STEP を消す', 1]]), 'AC');
-    assert.equal(edit([['この STEP を消す', 0], ['この STEP を消す', 2]]), 'B');
-    assert.equal(edit([['この STEP を消す', 1], ['この STEP を消す', 1]]), 'AC');
+    assert.equal(edit([['下へ', 0], ['STEPを削除', 1]]), 'AC');
+    assert.equal(edit([['STEPを削除', 0], ['STEPを削除', 2]]), 'B');
+    assert.equal(edit([['STEPを削除', 1], ['STEPを削除', 1]]), 'AC');
     assert.equal(edit([['下へ', 0], ['下へ', 0]]), 'BCA');
-    assert.equal(edit([['この STEP を消す', 2], ['下へ', 1]]), 'AB');
+    assert.equal(edit([['STEPを削除', 2], ['下へ', 1]]), 'AB');
   });
 
   test('task 60 (1): completing a macro draft with 2 added steps preserves intermediate steps with no null/undefined', async () => {
@@ -618,9 +710,9 @@ describe('menu action profile restrictions', () => {
 
     // Add 2 new steps (draft now has 3 steps, last 2 incomplete)
     let body = renderCurrent();
-    walk(body, e => e.tag === 'button' && e.textContent.includes('STEP を追加'))[0].listeners.get('click')();
+    walk(body, e => e.tag === 'button' && e.textContent.includes('STEPを追加'))[0].listeners.get('click')();
     body = renderCurrent();
-    walk(body, e => e.tag === 'button' && e.textContent.includes('STEP を追加'))[0].listeners.get('click')();
+    walk(body, e => e.tag === 'button' && e.textContent.includes('STEPを追加'))[0].listeners.get('click')();
     assert.equal(drafts.get(dk).steps.length, 3);
 
     // Change steps 2 and 3 to text
@@ -699,7 +791,7 @@ describe('menu action profile restrictions', () => {
       const chips = actionBody(a, { onChange() {}, onDraft: d => drafts.push(d), toast() {}, backend: {} }).children[0].children;
       return { on: chips.find(c => c.className.includes(' on'))?.textContent, pick: name => { chips.find(c => c.textContent === name).listeners.get('click')(); return drafts.at(-1); } };
     };
-    assert.equal(kinds({ type: 'open', target: '/a.app' }).on, 'アプリ・ファイル');
+    assert.equal(kinds({ type: 'open', target: '/a.app' }).on, 'アプリケーション・ファイル');
     assert.equal(kinds({ type: 'open', target: '/a', folder: true }).on, 'フォルダ');
     assert.equal(kinds({ type: 'url', url: 'https://example.com' }).on, 'URL');
     assert.deepEqual(kinds(blankAction('open')).pick('URL'), { type: 'url', url: '' });
@@ -743,19 +835,21 @@ describe('menu action profile restrictions', () => {
       recording: { get: () => null, set: () => {} },
     };
     const body = actionBody(blank, ctx);
-    assert.equal(body.children.length, 3);
-    assert.equal(body.children[2].textContent, '試す');
+    assert.equal(body.children.length, 4);
+    assert.equal(body.children[2].hidden, true);
+    assert.equal(body.children[3].textContent, '試す');
     const input = body.children[1];
     assert.equal(input.tag, 'input');
     assert.equal(input.placeholder, 'https://');
 
-    // Missing scheme -> error toast, not auto-fixed, kept as draft
+    // Missing scheme -> said under the field, not auto-fixed, kept as draft
     input.value = '  youtube.com/watch?v=abc  ';
     input.listeners.get('change')();
     assert.equal(input.value, 'youtube.com/watch?v=abc');
     assert.equal(saved, null);
     assert.deepEqual(drafted, { type: 'url', url: 'youtube.com/watch?v=abc' });
-    assert.equal(toasts.length, 1);
+    assert.equal(hasClass(walk(body, e => hasClass(e, 'field-problem'))[0], 'is-off'), false);
+    assert.deepEqual(toasts, []);
 
     // Valid URL with surrounding spaces -> trimmed, title set, saved verbatim with query/fragment
     input.value = '  https://www.youtube.com/watch?v=abc&t=83s#p1  ';
@@ -767,17 +861,109 @@ describe('menu action profile restrictions', () => {
 });
 
 
-test('a step of a macro being changed into another is kept until the new one is ready', async () => {
-  const { readySteps } = await import('../src/js/actions-ui.js');
-  const [one, two, empty] = [{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }, { type: 'text', text: '' }];
+test('a macro does what is on screen: a step still to be set is left out, and nothing of what it was runs', async () => {
+  const { blankAction, changedAction, chooseKind, forElsewhere, isBindingEmpty, runningMacro, sameAction, unfinished } = await import('../src/js/actions-ui.js');
+  const text = t => ({ type: 'text', text: t });
+  const [a, b, wait] = [text('a'), text('b'), { type: 'wait', ms: 300 }];
+  const empty = () => blankAction('key');
   const macro = (...steps) => ({ type: 'sequence', steps });
-  const saved = macro(one, two);
-  assert.equal(readySteps(macro(one, empty), saved), null);
-  assert.deepEqual(readySteps(macro(one, two, empty), saved).steps, [one, two], 'a new one does not hold back the others');
-  assert.deepEqual(readySteps(macro(one), saved).steps, [one], 'taken away');
-  assert.deepEqual(readySteps(macro(one, empty), null).steps, [one]);
-  assert.equal(readySteps(macro(one, empty), one), null, 'a shortcut stays until the whole macro is ready');
-  assert.deepEqual(readySteps(macro(one, two), one).steps, [one, two]);
+  const steps = (...shown) => runningMacro(macro(...shown))?.steps ?? null;
+  const type = (step, t) => chooseKind(step, blankAction(t), x => (x.type === 'url' ? 'open' : x.type) === t);
+
+  assert.deepEqual(steps(a, b, empty()), [a, b], 'a new one does not hold back the others');
+  assert.equal(steps(empty()), null);
+  const changing = changedAction(b, type(b, 'key'));
+  assert.deepEqual(steps(a, changing, wait), [a, wait], 'another type was chosen');
+  assert.equal(steps(changing), null);
+  assert.deepEqual(type(changing, 'text'), b, 'and back');
+  assert.deepEqual(type(type(changing, 'open'), 'text'), b, 'by way of a third');
+  assert.deepEqual(type(type(b, 'mouse'), 'text'), b, 'also from one that is ready as it is');
+  assert.deepEqual(steps(a, changedAction(b, text(''))), [a], 'its text was taken out');
+  assert.equal(chooseKind(text(''), blankAction('key')).was, undefined, 'nothing to go back to');
+
+  // Something wrong typed over what is right: that goes on, and is what is kept.
+  const wrong = changedAction(b, text('x'.repeat(101)));
+  assert.deepEqual(steps(a, wrong), [a, b]);
+  assert.deepEqual(steps(a, changedAction(wrong, text(''))), [a], 'and then taken out');
+  assert.deepEqual(type(type(wrong, 'key'), 'text'), b);
+
+  // Kept in the settings only while something is still to be set.
+  assert.equal(unfinished(macro(a, b)), undefined);
+  assert.equal(unfinished(macro(a, wrong)), undefined);
+  assert.deepEqual(unfinished(macro(wrong, empty())), macro(b, empty()));
+  assert.deepEqual(unfinished(macro(a, changing)), macro(a, changing));
+  assert.equal(unfinished(empty()), undefined);
+  // `~/…` is wrong as typed, and must not be a path that is right once it is read from the settings file.
+  const home = target => macro(a, { type: 'open', target });
+  assert.deepEqual(unfinished(home('~/a.txt')), home(' ~/a.txt'));
+  assert.deepEqual(unfinished(home(' ~/a.txt')), home(' ~/a.txt'), 'read again');
+
+  // Another button gets the steps still to be set, but not what they were.
+  const { was, ...unset } = changing;
+  assert.deepEqual(was, [b]);
+  assert.deepEqual(forElsewhere({ press: macro(a), pressDraft: macro(a, changing) }), { press: macro(a), pressDraft: macro(a, unset) });
+  const folder = chooseKind({ type: 'url', url: 'https://example.com/' }, { type: 'open', target: '', folder: true });
+  assert.ok(isBindingEmpty(forElsewhere({ pressDraft: folder })));
+  assert.ok(!isBindingEmpty({ pressDraft: folder }));
+
+  // As the app gives it back: without `at` when it is a point.
+  const click = { type: 'mouse', at: 'point', x: 1, y: 2, button: 'left', clicks: 1 };
+  assert.ok(sameAction(macro(click), macro({ x: 1, y: 2, type: 'mouse' })));
+  assert.ok(!sameAction(macro(click), macro({ ...click, at: 'cursor' })));
+  assert.ok(!sameAction(macro(a, b), macro(b, a)));
+  assert.ok(!sameAction(null, macro(a)));
+});
+
+test('an update that could not be written gives the same action when it is tried again', async () => {
+  const { actionToSave, draftSaved } = await import('../src/js/actions-ui.js');
+  const text = t => ({ type: 'text', text: t });
+  const macro = (...steps) => ({ type: 'sequence', steps });
+  const second = t => a => ({ ...a, steps: a.steps.map((s, i) => (i === 1 ? text(t) : s)) });
+  const [saved, draft] = [macro(text('a')), macro(text('a'), text(''))];
+
+  const next = actionToSave(second('b'), draft);
+  assert.deepEqual(next(saved), macro(text('a'), text('b')));
+  assert.deepEqual(next(macro({ text: 'a', type: 'text' })), macro(text('a'), text('b')), 'the same is saved');
+  assert.deepEqual(next(macro(text('x'), text('y'))), macro(text('x'), text('b')), 'another edit was saved since');
+
+  // Two edits in a row on one draft: the second goes on what the first one saved.
+  const [one, two] = [actionToSave(second('b'), draft), actionToSave(a => ({ ...a, steps: [...a.steps, text('c')] }), draft)];
+  const after = one(saved);
+  draftSaved(draft);
+  assert.deepEqual(two(after), macro(text('a'), text('b'), text('c')));
+  assert.equal(actionToSave(null, draft)(saved), undefined);
+});
+
+test('until a macro is saved, the panel and the next edit go on what it is about to be', async () => {
+  const { createMacrosOnTheWay } = await import('../src/js/actions-ui.js');
+  const macro = (...steps) => ({ type: 'sequence', steps });
+  const [saved, b, draft] = [macro('a', 'b'), macro('b'), macro('b', '')];
+  const way = createMacrosOnTheWay();
+  assert.equal(way.shown('s', undefined, saved), saved);
+  assert.equal(way.shown('s', undefined, undefined), null);
+
+  // A step was taken out; seen again before that is saved.
+  const done = way.set('s', b, undefined);
+  assert.equal(way.shown('s', undefined, saved), b);
+  assert.equal(way.current('s', saved), b);
+  assert.equal(way.current('other', saved), saved);
+  assert.equal(way.shown('s', draft, saved), draft, 'a step still being filled in is newer');
+  assert.equal(way.shown('s', draft, saved, true), b, 'one from the settings is older');
+
+  // The draft was completed: it is older than what it became.
+  const full = macro('b', 'c');
+  way.set('s', full, draft);
+  assert.equal(way.shown('s', draft, saved), full);
+  done();
+  assert.equal(way.current('s', saved), full, 'an earlier save that ends leaves the later one');
+
+  // All ready ones were taken out, and the draft with the empty one is newer.
+  const last = way.set('s', null, null);
+  assert.equal(way.current('s', saved), null);
+  assert.equal(way.shown('s', draft, saved), draft);
+  assert.equal(way.shown('s', undefined, saved), null, 'the draft is gone with its profile');
+  last();
+  assert.equal(way.shown('s', undefined, saved), saved);
 });
 
 test('music action: macOS-only ♪ chip placed last, kept out of macros, completeness, text, and Spotify links', () => {
@@ -808,7 +994,7 @@ test('music action: macOS-only ♪ chip placed last, kept out of macros, complet
 });
 
 test('media keys: complete as picked, named, and shown under the ♪ chip', () => {
-  for (const [key, name] of [['playPause', '再生 / 停止'], ['next', '次の曲'], ['previous', '前の曲'], ['shuffle', 'シャッフル']]) {
+  for (const [key, name] of [['playPause', '再生 / 停止'], ['next', '次の曲'], ['previous', '前の曲'], ['shuffle', 'シャッフル'], ['repeat', 'リピート']]) {
     assert.equal(isComplete({ type: 'media', key }), true);
     assert.equal(actionText({ type: 'media', key }), name);
   }
@@ -829,16 +1015,16 @@ test('media keys: complete as picked, named, and shown under the ♪ chip', () =
     links.children[1].listeners.get('click')();
     assert.equal(picked, 'wip');
     // A knob takes only what is fine to repeat, and no links.
-    assert.deepEqual(typeChips(null, () => {}, null, { allowMusic: true, allowFloat: true, knob: true }).children.map(c => c.children.length), [3]);
+    assert.deepEqual(typeChips(null, () => {}, null, { allowMusic: true, allowFloat: true, knob: true }).children.map(c => c.children.length), [4]);
     assert.equal(typeChips('media', () => {}, null, { knob: true }).children[0].title, '音量');
     const rows = (action, isMacos) => actionBody(action, { isMacos, onChange() {}, onDraft() {}, toast() {}, backend: {} }).children[1].children;
     const labels = (action, isMacos) => rows(action, isMacos).flatMap(x => x.children ?? []).map(x => x.textContent);
-    const keys = isMacos => rows(blankAction('media'), isMacos)[0].children.map(b => b.title);
-    assert.deepEqual(keys(true), ['前の曲', '再生 / 停止', '次の曲', 'シャッフル']);
-    assert.deepEqual(keys(false), ['前の曲', '再生 / 停止', '次の曲']);
+    const keys = isMacos => rows(blankAction('media'), isMacos)[0].children.map(group => group.children.map(b => b.title));
+    assert.deepEqual(keys(true), [['前の曲', '再生 / 停止', '次の曲'], ['シャッフル', 'リピート']]);
+    assert.deepEqual(keys(false), [['前の曲', '再生 / 停止', '次の曲']]);
     const volumeRow = ctx => actionBody({ type: 'media', key: 'volumeUp' }, { onChange() {}, onDraft() {}, toast() {}, backend: {}, ...ctx }).children.at(-1).children[0].children.flatMap(d => d.children).map(b => [b.title, b.className.includes(' on')]);
-    assert.deepEqual(volumeRow({}), [['音量 +', true], ['音量 −', false], ['ミュート', false]]);
-    assert.deepEqual(volumeRow({ isKnob: true }), [['音量 +', true], ['音量 −', false]]);
+    assert.deepEqual(volumeRow({}), [['音量 −', false], ['音量 +', true], ['ミュート', false]]);
+    assert.deepEqual(volumeRow({ isKnob: true }), [['音量 −', false], ['音量 +', true]]);
     const macLabels = labels(blankAction('music'), true);
     assert.ok(macLabels.includes('Apple Music'));
     assert.ok(macLabels.includes('Spotify'));
@@ -1018,4 +1204,103 @@ test('sound player: hits pile up, a roll starts over, a song stops, and the devi
   assert.deepEqual(took().filter(l => l !== 'resume'), ['start ode.m4a']);
   await assert.rejects(again.play('moo'));
   assert.deepEqual([undefined, 'x', -1, 101, 0, 30].map(readVolume), [50, 50, 50, 50, 0, 30]);
+});
+
+test('the empty steps of a macro that is pasted over the same one are marked at once', t => {
+  const prevDocument = globalThis.document;
+  globalThis.document = { createElement: tag => new FakeEl(tag) };
+  t.after(() => { endFreshSteps(); globalThis.document = prevDocument; });
+  const slot = 'fm1/btn.FX|press';
+  const kept = [];
+  const ctx = { slot, onChange: a => kept.push(a), onDraft: a => kept.push(a), toast() {}, backend: {}, recording: { get: () => null, set() {} } };
+  const marks = macro => walk(actionBody(macro, ctx), e => hasClass(e, 'step')).map(e => hasClass(e, 'is-unset'));
+  const body = actionBody({ type: 'sequence', steps: [{ type: 'text', text: 'a' }] }, ctx);
+  walk(body, e => e.tag === 'button' && e.textContent?.includes('STEP')).at(-1).listeners.get('click')();
+  let made = kept.at(-1);
+  if (typeof made === 'function') made = made({ type: 'sequence', steps: [{ type: 'text', text: 'a' }] });
+  assert.deepEqual(marks(made), [false, false]);
+  assert.deepEqual(marks(structuredClone(made)), [false, false]); // drawn from the settings again
+  markPasted('fm1/btn.CTL|press', made); // another button
+  assert.deepEqual(marks(structuredClone(made)), [false, false]);
+  markPasted(slot, structuredClone(made));
+  assert.deepEqual(marks(structuredClone(made)), [false, true]);
+});
+
+test('an empty step counts as not set, one typed wrong or ready does not', async () => {
+  const { isUnset } = await import('../src/js/actions-ui.js');
+  for (const type of ['key', 'menu', 'text', 'open', 'url']) assert.equal(isUnset(blankAction(type)), true, type);
+  assert.equal(isUnset({ type: 'mouse', at: 'point', x: null, y: null, button: 'left', clicks: 1 }), true);
+  assert.equal(isUnset(blankAction('mouse')), false);
+  assert.equal(isUnset(blankAction('wait')), false);
+  assert.equal(isUnset({ type: 'key', key: 'KeyA', mods: [] }), false);
+  assert.equal(isUnset({ type: 'url', url: 'example' }), false);
+});
+
+test('a field with something that cannot be saved says why under it, in a macro too', t => {
+  const prevDocument = globalThis.document;
+  globalThis.document = { createElement: tag => new FakeEl(tag) };
+  t.after(() => { globalThis.document = prevDocument; });
+  const noteOf = root => walk(root, e => hasClass(e, 'field-problem'))[0];
+  const shows = note => !note.hidden && !hasClass(note, 'is-off');
+  const ctx = { onChange() {}, onDraft() {}, toast() {}, backend: {}, recording: { get: () => null, set() {} } };
+  const inMacro = step => actionBody({ type: 'sequence', steps: [step] }, ctx);
+  const draw = step => [actionBody(step, ctx), inMacro(step)];
+
+  for (const body of draw({ type: 'url', url: 'example' })) {
+    const note = noteOf(body);
+    const input = walk(body, e => e.tag === 'input' && hasClass(e, 'path'))[0];
+    assert.equal(walk(note, e => hasClass(e, 'caution-text'))[0].textContent, 'URLが正しくありません');
+    assert.ok(shows(note));
+    input.value = 'example.';
+    input.listeners.get('input')();
+    assert.equal(shows(note), false); // gone at the first key, its place kept
+    assert.equal(note.hidden, false);
+    input.value = 'example';
+    input.listeners.get('blur')();
+    assert.ok(shows(note)); // back to what it was: no change event tells of it
+  }
+  for (const url of ['', 'https://example.com']) for (const body of draw({ type: 'url', url })) assert.equal(noteOf(body).hidden, true);
+
+  const lineOf = note => walk(note, e => hasClass(e, 'caution-text'))[0].textContent;
+  for (const folder of [false, true]) for (const body of draw({ type: 'open', target: '', ...(folder ? { folder } : {}) })) {
+    const note = noteOf(body);
+    const input = walk(body, e => e.tag === 'input' && hasClass(e, 'path'))[0];
+    assert.equal(note.hidden, true);
+    input.value = 'Applications/Safari.app';
+    input.listeners.get('blur')();
+    assert.ok(shows(note));
+    assert.equal(lineOf(note), '場所は絶対パスで指定してください');
+    input.value = '/';
+    input.listeners.get('input')();
+    assert.equal(shows(note), false);
+    input.value = `/${'a'.repeat(5000)}`;
+    input.listeners.get('blur')();
+    assert.match(lineOf(note), /文字までです$/);
+    input.value = '/Applications/Safari.app';
+    input.listeners.get('blur')();
+    assert.equal(shows(note), false);
+  }
+
+  for (const body of draw({ type: 'text', text: 'あ'.repeat(100) })) {
+    const note = noteOf(body);
+    const area = walk(body, e => e.tag === 'textarea')[0];
+    assert.equal(shows(note), false);
+    area.value += 'い';
+    area.listeners.get('input')();
+    assert.ok(shows(note));
+    assert.equal(walk(note, e => hasClass(e, 'caution-text'))[0].textContent, '100文字以内で入力してください');
+    area.value = 'あ';
+    area.listeners.get('input')();
+    assert.equal(shows(note), false);
+  }
+});
+
+test('`~/…` typed for a path is put right, as the settings file would read it', () => {
+  assert.equal(fromHome('~/絵/a b.clip', '/Users/me'), '/Users/me/絵/a b.clip');
+  assert.equal(fromHome('~', '/Users/me'), '/Users/me');
+  assert.equal(fromHome('~\\絵\\a.clip', '/Users/me/'), '/Users/me/絵/a.clip');
+  assert.equal(fromHome('~/a\\b', '/Users/me'), '/Users/me/a\\b');
+  assert.equal(fromHome('~/絵/a.clip', 'C:\\Users\\me'), 'C:\\Users\\me\\絵\\a.clip');
+  for (const other of ['~you/a', '/a/~/b', 'a.clip', '', `~/${'a'.repeat(1024)}`]) assert.equal(fromHome(other, '/Users/me'), null, other);
+  assert.equal(fromHome('~/a', null), null, 'the home folder is not known');
 });

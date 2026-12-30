@@ -167,7 +167,7 @@ fn ask(app: &AppHandle, for_update: bool) {
         Some(window) => {
             let ask = ask_main.clone();
             let handle = app.clone();
-            // `false` when the page is saving a picture or asks about one that is not saved, or could not keep the edits before an update.
+            // `false` when the page is saving a picture; before an update also when it asks about one that is not saved, or could not keep the edits.
             let kept = window.eval_with_callback(
                 format!(
                     "window.dispatchEvent(new CustomEvent('wip-before-quit', {{ cancelable: true, detail: {{ update: {for_update} }} }}))"

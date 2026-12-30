@@ -34,14 +34,14 @@ fn read(url: Option<&str>) -> Result<Option<Arc<RgbaImage>>, String> {
     let Some(url) = url else { return Ok(None) };
     let data = url
         .strip_prefix(PNG)
-        .ok_or("見本の画像は PNG で渡してください")?;
+        .ok_or("プレビューの画像はPNGにしてください")?;
     if data.len() > MOST_TEXT {
-        return Err("見本の画像が大きすぎます".into());
+        return Err("プレビューの画像が大きすぎます".into());
     }
     let bytes = crate::icons::base64_decode(data)?;
     let image = super::decode_image(&bytes, image::ImageFormat::Png).map_err(|e| match e {
-        image::ImageError::Limits(_) => "見本の画像が大きすぎます".to_string(),
-        e => format!("見本の画像を読めませんでした: {e}"),
+        image::ImageError::Limits(_) => "プレビューの画像が大きすぎます".to_string(),
+        e => format!("プレビューの画像を読み込めませんでした: {e}"),
     })?;
     Ok(Some(Arc::new(image)))
 }
@@ -58,7 +58,9 @@ pub fn set_images(
     let picture = has("picture").then(|| read(picture)).transpose()?;
     let icon = has("icon").then(|| read(icon)).transpose()?;
     let cover = has("cover").then(|| read(cover)).transpose()?;
-    let mut images = IMAGES.lock().map_err(|_| "見本の画像を置けませんでした")?;
+    let mut images = IMAGES
+        .lock()
+        .map_err(|_| "プレビューの画像を表示できませんでした")?;
     if let Some(p) = picture {
         images.picture = p;
     }
@@ -81,7 +83,7 @@ pub fn forget() {
 /// The moment the window gives, if there is such a moment.
 fn moment(now: [u32; 5]) -> Result<Moment, String> {
     let [year, month, day, hour, minute] = now;
-    let wrong = || format!("見本の日時がおかしいです: {now:?}");
+    let wrong = || format!("プレビューの日時が正しくありません: {now:?}");
     if !(1..=9999).contains(&year) || !(1..=12).contains(&month) || hour > 23 || minute > 59 {
         return Err(wrong());
     }
@@ -109,14 +111,15 @@ pub fn picture(
     let moment = moment(now)?;
     // Held only while the images are taken: drawing does not keep the next ones waiting.
     let (picture, icon, cover) = {
-        let images = IMAGES.lock().map_err(|_| "見本を描けませんでした")?;
+        let images = IMAGES
+            .lock()
+            .map_err(|_| "プレビューを表示できませんでした")?;
         (
             images.picture.clone(),
             images.icon.clone(),
             images.cover.clone(),
         )
     };
-    let knob = profile.and_then(|p| serde_json::from_value(p["knob"].clone()).ok());
     let profile = profile.and_then(|p| {
         Some(Label {
             name: p["name"].as_str()?.to_string(),
@@ -142,7 +145,7 @@ pub fn picture(
         cover.as_deref(),
         song,
     );
-    Ok(draw(&state.with_knob(&settings, knob)).rgba())
+    Ok(draw(&state).rgba())
 }
 
 #[cfg(test)]
@@ -185,7 +188,10 @@ mod tests {
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
         let url = format!("{PNG}{}", crate::icons::base64_encode(&png));
-        assert_eq!(read(Some(&url)).unwrap_err(), "見本の画像が大きすぎます");
+        assert_eq!(
+            read(Some(&url)).unwrap_err(),
+            "プレビューの画像が大きすぎます"
+        );
         let mut small = Vec::new();
         image::RgbaImage::new(4, 4)
             .write_to(

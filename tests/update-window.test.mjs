@@ -20,6 +20,8 @@ function fakeModal() {
   return { hidden: true, part, querySelector: q => part(q.match(/"(.+)"/)[1]) };
 }
 
+const settled = () => new Promise(setImmediate);
+
 function setup(over = {}) {
   const calls = [];
   const modal = fakeModal();
@@ -36,7 +38,7 @@ test('sizes are in MB, with the whole when it is known', () => {
   assert.equal(sizeText(12_340_000, null), '12.3MB');
 });
 
-test('downloads, then restarts into the new version', () => {
+test('downloads, then restarts into the new version', async () => {
   const { calls, modal, win, buttons, step } = setup();
   win.open('v0.2.0');
   assert.equal(modal.hidden, false);
@@ -48,6 +50,7 @@ test('downloads, then restarts into the new version', () => {
   assert.equal(modal.part('text').textContent, 'ダウンロード完了');
   assert.deepEqual(buttons(), ['later', 'restart']);
   modal.part('restart').click();
+  await settled();
   assert.equal(modal.part('restart').disabled, true);
   win.close();
   assert.equal(modal.hidden, false, 'stays while the app is replaced');
@@ -55,6 +58,7 @@ test('downloads, then restarts into the new version', () => {
   assert.deepEqual(buttons(), ['later', 'restart']);
   assert.equal(modal.part('restart').disabled, false);
   modal.part('restart').click();
+  await settled();
   step({ state: 'kept', saved: false });
   assert.match(modal.part('text').textContent, /保存できません/);
   assert.deepEqual(buttons(), ['later', 'restart']);
@@ -131,15 +135,17 @@ test('a critical update is offered first and downloads only when asked', () => {
   assert.deepEqual(calls, ['start 1 v0.2.0']);
 });
 
-test('a failed installation can be tried again without another download', () => {
+test('a failed installation can be tried again without another download', async () => {
   const { calls, win, modal, buttons, step } = setup();
   win.open('v0.2.0');
   step({ state: 'ready', version: '0.2.0' });
   modal.part('restart').click();
+  await settled();
   step({ state: 'failed', error: 'だめ' });
   assert.deepEqual(buttons(), ['restart', 'page', 'close']);
   assert.equal(modal.part('restart').disabled, false);
   modal.part('restart').click();
+  await settled();
   assert.deepEqual(calls, ['start 1 v0.2.0', 'install 1', 'install 1']);
 });
 
@@ -149,4 +155,24 @@ test('tells whether a critical update was really offered', () => {
   assert.equal(win.offer('v0.2.0'), false);
   win.close();
   assert.equal(win.offer('v0.2.0'), true);
+});
+
+test('restarting waits for the answer, and stays ready when it is no', async () => {
+  let answer;
+  let asked = 0;
+  const { calls, modal, win, buttons, step } = setup({ mayRestart: () => { asked++; return new Promise(resolve => { answer = resolve; }); } });
+  win.open('v0.2.0');
+  step({ state: 'ready', version: '0.2.0' });
+  assert.equal(asked, 0, 'the download does not ask');
+  modal.part('restart').click();
+  modal.part('restart').click();
+  assert.equal(asked, 1);
+  answer(false);
+  await settled();
+  assert.deepEqual([buttons(), modal.part('restart').disabled], [['later', 'restart'], false]);
+  assert.equal(calls.some(c => c.startsWith('install')), false);
+  modal.part('restart').click();
+  answer(true);
+  await settled();
+  assert.equal(calls.at(-1), 'install 1');
 });

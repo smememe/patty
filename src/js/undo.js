@@ -49,6 +49,16 @@ export function undoKey(e, isMacos) {
   return null;
 }
 
+/** Whether a keydown is ⌘ (macOS) or Ctrl (Windows) with `letter` and nothing else. */
+function isCommandKey(e, isMacos, letter) {
+  if (e.altKey || e.shiftKey) return false;
+  const main = isMacos ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  return main && String(e.key ?? '').toLowerCase() === letter;
+}
+
+export const isCopyKey = (e, isMacos) => isCommandKey(e, isMacos, 'c');
+export const isCutKey = (e, isMacos) => isCommandKey(e, isMacos, 'x');
+
 const TYPED_INPUTS = new Set(['text', 'search', 'number', 'url', 'email', 'tel', 'password', '']);
 
 /** Whether the keys go to text being typed there: its own undo is the one that must run. */
@@ -69,7 +79,8 @@ export function dropsAction(before, after) {
 
 /** The actions (the tap one, the long-press one) that differ between `before` and `after`. */
 export function changedSlots(before, after) {
-  return ['press', 'longPress'].filter(slot => JSON.stringify(before?.[slot] ?? null) !== JSON.stringify(after?.[slot] ?? null));
+  const of = (b, slot) => JSON.stringify([b?.[slot] ?? null, b?.[`${slot}Draft`] ?? null]);
+  return ['press', 'longPress'].filter(slot => of(before, slot) !== of(after, slot));
 }
 
 /** Whether a picture of `before` is gone from its place in `after` (removed, or another took its place). One more at the end loses nothing. */

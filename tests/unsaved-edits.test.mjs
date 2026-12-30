@@ -164,3 +164,14 @@ test('a title that fails after emptying did leaves the icon to be emptied', asyn
   assert.equal(await edits.retry(run), true);
   assert.deepEqual(file, { title: 'C', icon: null });
 });
+
+test('it can be asked whether something of a key could not be written', async () => {
+  const edits = createUnsavedEdits();
+  edits.failed('a', edits.mark(), broken, { part: 'press', whole: true });
+  assert.ok(edits.has('a'));
+  assert.ok(!edits.has('b'));
+  edits.saved('a', edits.mark(), { part: ['long'], whole: true });
+  assert.ok(edits.has('a'), 'only the long press was replaced');
+  edits.saved('a', edits.mark(), { part: ['title', 'icon', 'press'], whole: true });
+  assert.ok(!edits.has('a'));
+});

@@ -611,11 +611,11 @@ mod imp {
         let metainfo = Command::new("/usr/bin/lsappinfo")
             .arg("metainfo")
             .output()
-            .map_err(|e| format!("起動中のアプリ一覧を取得できませんでした: {e}"))?;
+            .map_err(|e| format!("起動中のアプリケーション一覧を取得できませんでした: {e}"))?;
         let list_out = Command::new("/usr/bin/lsappinfo")
             .arg("list")
             .output()
-            .map_err(|e| format!("起動中のアプリ一覧を取得できませんでした: {e}"))?;
+            .map_err(|e| format!("起動中のアプリケーション一覧を取得できませんでした: {e}"))?;
         let meta_str = String::from_utf8_lossy(&metainfo.stdout);
         let list_str = String::from_utf8_lossy(&list_out.stdout);
         let own_pid = std::process::id() as i32;
@@ -883,22 +883,22 @@ mod imp {
     pub fn app_icon_png_256(target: &str) -> Result<Vec<u8>, String> {
         let trimmed = target.trim();
         if trimmed.is_empty() {
-            return Err("アプリが指定されていません".into());
+            return Err("アプリケーションが指定されていません".into());
         }
         let bundle = if std::path::Path::new(trimmed).exists() {
             std::path::PathBuf::from(trimmed)
         } else {
             find_bundle_for_name(trimmed)
-                .ok_or_else(|| format!("アプリが見つかりませんでした ({trimmed})"))?
+                .ok_or_else(|| format!("アプリケーションが見つかりませんでした ({trimmed})"))?
         };
         // Resolve symlinks (e.g. /Applications/Safari.app -> /System/Cryptexes/...) so
         // NSWorkspace.iconForFile: does not overlay an alias arrow badge on the icon.
         let resolved = std::fs::canonicalize(&bundle).unwrap_or(bundle);
         let path_str = resolved
             .to_str()
-            .ok_or_else(|| "アプリのパスが正しくありません".to_string())?;
+            .ok_or_else(|| "アプリケーションのパスが正しくありません".to_string())?;
         nsworkspace_icon_png(path_str, 256.0)
-            .ok_or_else(|| format!("アプリのアイコンを取得できませんでした ({trimmed})"))
+            .ok_or_else(|| format!("アプリケーションのアイコンを取得できませんでした ({trimmed})"))
     }
 
     /// Finds a running regular (`NSApplicationActivationPolicyRegular`) `NSRunningApplication`
@@ -1013,11 +1013,11 @@ mod imp {
         let status = Command::new("/usr/bin/open")
             .args(["-a", &open_arg])
             .status()
-            .map_err(|e| format!("{target}を前面に出せませんでした: {e}"))?;
+            .map_err(|e| format!("{target}を前面に表示できませんでした: {e}"))?;
         if status.success() {
             Ok(())
         } else {
-            Err(format!("{target}を前面に出せませんでした"))
+            Err(format!("{target}を前面に表示できませんでした"))
         }
     }
 
@@ -1072,23 +1072,25 @@ mod imp {
 
     pub fn app_menus(pid: i32) -> Result<Vec<MenuNode>, String> {
         if !sender::is_trusted() {
-            return Err("アクセシビリティの許可がないため、メニューを読み取れません".into());
+            return Err(
+                "「アクセシビリティ」の許可がないため、メニュー項目を取得できませんでした".into(),
+            );
         }
         if pid <= 0 {
-            return Err("アプリが指定されていません".into());
+            return Err("アプリケーションが指定されていません".into());
         }
         let raw_app = unsafe { AXUIElementCreateApplication(pid) };
         if raw_app.is_null() {
-            return Err("アプリのメニューバーを読み取れませんでした".into());
+            return Err("アプリケーションのメニュー項目を取得できませんでした".into());
         }
         let app = Element(unsafe { CFType::wrap_under_create_rule(raw_app) });
         let bar = app.element("AXMenuBar").ok_or(
-            "このアプリのメニューバーが見つかりません (アプリが起動しているか確かめてください)",
+            "このアプリケーションのメニュー項目を取得できませんでした。アプリケーションが起動しているか確認してください",
         )?;
         let raw = read_raw_items(bar.children(), 1);
         let tree = clean_menu_tree(raw, 1, MENU_DEPTH_MAX);
         if tree.is_empty() {
-            return Err("読み取れるメニュー項目がありませんでした".into());
+            return Err("取得できるメニュー項目がありませんでした".into());
         }
         Ok(tree)
     }
@@ -2131,6 +2133,11 @@ mod imp {
         app_name_for_pid(window_pid(hwnd))
     }
 
+    /// The app that was used before the memo.
+    pub(crate) fn query_app_before_memo() -> Option<String> {
+        app_name_for_pid(window_pid(crate::memo::window_before_memo()?))
+    }
+
     pub(crate) fn query_external_frontmost_app() -> Option<String> {
         let hwnd = crate::memo::external_foreground_window()?;
         app_name_for_pid(window_pid(hwnd))
@@ -2321,13 +2328,13 @@ mod imp {
         let _com = ShellCom::init();
         let clean = target.trim();
         if clean.is_empty() {
-            return Err("アプリが指定されていません".into());
+            return Err("アプリケーションが指定されていません".into());
         }
         let exe_path = if std::path::Path::new(clean).exists() {
             clean.to_string()
         } else {
             find_exe_for_name(clean)
-                .ok_or_else(|| format!("アプリが見つかりませんでした ({clean})"))?
+                .ok_or_else(|| format!("アプリケーションが見つかりませんでした ({clean})"))?
         };
         if let Some(png) = store_app_icon_png(&exe_path, 256) {
             return Ok(png);
@@ -2390,7 +2397,9 @@ mod imp {
         {
             return Ok(png);
         }
-        Err(format!("アプリのアイコンを取得できませんでした ({clean})"))
+        Err(format!(
+            "アプリケーションのアイコンを取得できませんでした ({clean})"
+        ))
     }
 
     /// 1. Fast non-intrusive Win32 `HMENU` reader (works for standard Win32 menu bars without opening popups).
@@ -2461,7 +2470,7 @@ mod imp {
         unsafe {
             uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(control_type))
         }
-        .map_err(|e| format!("UI Automationの条件を作れませんでした ({e})"))
+        .map_err(crate::sender::uia_failed)
     }
 
     fn element_runtime_id(el: &IUIAutomationElement) -> Option<Vec<i32>> {
@@ -2713,7 +2722,7 @@ mod imp {
 
     fn read_uia_menubar_for_hwnd(uia: &IUIAutomation, hwnd: HWND) -> Result<Vec<MenuNode>, String> {
         let window = unsafe { uia.ElementFromHandle(hwnd) }
-            .map_err(|e| format!("ウィンドウを読み取れませんでした ({e})"))?;
+            .map_err(|e| format!("ウィンドウを取得できませんでした ({e})"))?;
         let bar_cond = control_type_condition(uia, UIA_MenuBarControlTypeId.0)?;
         let menu_cond = control_type_condition(uia, UIA_MenuControlTypeId.0)?;
         let item_cond = control_type_condition(uia, UIA_MenuItemControlTypeId.0)?;
@@ -2745,12 +2754,12 @@ mod imp {
 
     pub fn app_menus(pid: i32) -> Result<Vec<MenuNode>, String> {
         if pid <= 0 {
-            return Err("アプリが指定されていません".into());
+            return Err("アプリケーションが指定されていません".into());
         }
         let hwnds = visible_windows_for_pid(pid as u32);
         if hwnds.is_empty() {
             return Err(
-                "このアプリのウィンドウが見つかりません (アプリが起動しているか確かめてください)"
+                "このアプリケーションのウィンドウが見つかりません。アプリケーションが起動しているか確認してください"
                     .into(),
             );
         }
@@ -2773,7 +2782,7 @@ mod imp {
         }
         let uia: IUIAutomation =
             unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
-                .map_err(|e| format!("UI Automationを初期化できませんでした ({e})"))?;
+                .map_err(crate::sender::uia_failed)?;
 
         for &hwnd in &hwnds {
             if let Ok(raw) = read_uia_menubar_for_hwnd(&uia, hwnd) {
@@ -2784,7 +2793,7 @@ mod imp {
             }
         }
 
-        Err("このアプリのメニューバーが見つかりません".into())
+        Err("このアプリケーションのメニュー項目を取得できませんでした".into())
     }
 }
 
@@ -2792,7 +2801,7 @@ mod imp {
 mod imp {
     use super::*;
 
-    const NOT_YET: &str = "このOSではまだ一覧から選べません";
+    const NOT_YET: &str = "このOSではまだ一覧から選択できません";
 
     pub fn is_app_running(_app_name: &str) -> bool {
         false
@@ -2832,13 +2841,32 @@ pub fn frontmost_app_now() -> Option<String> {
     imp::query_frontmost_app()
 }
 
+/// The app whose actions the buttons run. That is the one in front, except that the memo leaves the app it is
+/// used next to in its place. On macOS the system does that by itself.
+pub fn app_in_use() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    if crate::memo::is_in_front() {
+        return imp::query_app_before_memo();
+    }
+    frontmost_app()
+}
+
+/// `app_in_use`, asked from the OS right now (without the 150 ms cache).
+pub fn app_in_use_now() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    if crate::memo::is_in_front() {
+        return imp::query_app_before_memo();
+    }
+    frontmost_app_now()
+}
+
 /// Checks the current frontmost application directly (without the 150 ms cache).
 pub fn is_frontmost_app(app_name: &str) -> bool {
     let target = crate::config::normalize_app_id(app_name);
     if target.is_empty() {
         return false;
     }
-    frontmost_app_now().is_some_and(|cur| crate::config::normalize_app_id(&cur) == target)
+    app_in_use_now().is_some_and(|cur| crate::config::normalize_app_id(&cur) == target)
 }
 
 #[cfg(target_os = "windows")]

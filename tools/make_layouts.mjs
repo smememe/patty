@@ -20,7 +20,9 @@ function fm1() {
   const PITCH = 57; // of the keys
   const shapes = [
     rect(M, M, bodyW, bodyH, 55, 'body'),
-    rect(288, 86, 188, 188, 17, 'dashed'), // the display, in its thick frame
+    // The display: the middle of its thick frame (SCREEN_RIM in render.js). As on the unit, the round of
+    // the corners ends level with the edges of the screen: the radius outside is as large as the rim.
+    rect(292.5, 84, 201, 201, 12, 'dashed'),
     rect(540, 182, 404, 148, 16, 'group'),
     rect(64, 284, 162, 54, 12, 'group'),
     rect(40, 358, 929, 242, 36, 'group'),

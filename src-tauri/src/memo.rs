@@ -4,6 +4,18 @@
 use serde::{Deserialize, Serialize};
 
 // Shared by the macOS and Windows windows.
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+const WINDOW_MAX_W: i32 = 600;
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+const WINDOW_MAX_H: i32 = 440;
+
+#[cfg(any(target_os = "macos", test))]
+fn clamp_mac_frame(x: f64, y: f64, width: f64, height: f64) -> (f64, f64, f64, f64) {
+    let w = width.min(f64::from(WINDOW_MAX_W));
+    let h = height.min(f64::from(WINDOW_MAX_H));
+    (x, y + (height - h), w, h)
+}
+
 const SIZE_MIN: f64 = 12.0;
 const SIZE_MAX: f64 = 110.0;
 const SIZE_DEFAULT: f64 = 18.0;
@@ -120,9 +132,37 @@ pub(crate) fn clamp_text(text: &str) -> String {
 }
 
 #[cfg(target_os = "windows")]
-pub use imp::external_foreground_window;
+pub use imp::{external_foreground_window, window_before_memo};
+
+/// Whether a window of this class comes to the front only on the way to another one: the taskbar, a menu, the
+/// list of Alt+Tab.
+#[cfg(any(target_os = "windows", test))]
+fn is_passing_class(class: &str) -> bool {
+    matches!(
+        class,
+        "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "NotifyIconOverflowWindow"
+            | "TopLevelWindowForOverflowXamlIsland"
+            | "#32768"
+            | "ForegroundStaging"
+            | "MultitaskingViewFrame"
+            | "XamlExplorerHostIslandWindow"
+    )
+}
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-pub use imp::{flush, forget_edits, init, toggle};
+pub use imp::{flush, forget_edits, hold_saves, init, is_in_front, resume_saves, toggle};
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub fn is_in_front() -> bool {
+    false
+}
+
+/// Whether the memo in front is used next to a window of Patty, not next to another app.
+#[cfg(target_os = "windows")]
+pub fn is_beside_patty() -> bool {
+    window_before_memo().is_some_and(imp::is_own_process)
+}
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn toggle() -> Result<(), String> {
@@ -134,7 +174,7 @@ mod imp {
     use super::*;
     use std::cell::RefCell;
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::{Mutex, MutexGuard, OnceLock};
     use std::time::Duration;
 
@@ -144,8 +184,9 @@ mod imp {
     use objc2_app_kit::{
         NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAutoresizingMaskOptions,
         NSBackingStoreType, NSColor, NSEvent, NSEventModifierFlags, NSFloatingWindowLevel, NSFont,
-        NSPanel, NSScrollView, NSTextDelegate, NSTextView, NSTextViewDelegate, NSWindowButton,
-        NSWindowCollectionBehavior, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility,
+        NSPanel, NSScreen, NSScrollView, NSTextDelegate, NSTextView, NSTextViewDelegate,
+        NSWindowButton, NSWindowCollectionBehavior, NSWindowDelegate, NSWindowStyleMask,
+        NSWindowTitleVisibility,
     };
     use objc2_foundation::{
         NSNotification, NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSString,
@@ -162,6 +203,8 @@ mod imp {
         memo: Mutex<Memo>,
         /// Held while writing. True while the file holds a memo that could not be read.
         write: Mutex<bool>,
+        /// Whether the file is being replaced from outside: changed only while `write` is locked.
+        held: AtomicBool,
         edits: AtomicU64,
     }
 
@@ -170,6 +213,13 @@ mod imp {
     struct Ui {
         panel: Retained<MemoPanel>,
         text: Retained<NSTextView>,
+    }
+
+    /// The memo is the window that is typed into.
+    static KEY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    pub fn is_in_front() -> bool {
+        KEY.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     thread_local! {
@@ -184,6 +234,7 @@ mod imp {
     pub fn init(app: &AppHandle, dir: &Path) {
         let path = dir.join("memo.json");
         let (mut memo, unread) = read_memo(&path);
+        let unread_message = unread.then(|| unread_message(&path));
         memo.size = clamp_size(memo.size);
         memo.text = clamp_text(&memo.text);
         let on = memo.on;
@@ -192,10 +243,11 @@ mod imp {
             path,
             memo: Mutex::new(memo),
             write: Mutex::new(unread),
+            held: AtomicBool::new(false),
             edits: AtomicU64::new(0),
         });
-        if unread {
-            tell(app, UNREAD_MESSAGE);
+        if let Some(unread) = unread_message {
+            tell(app, &unread);
         }
         if on {
             update(false);
@@ -247,10 +299,18 @@ mod imp {
         }
     }
 
-    fn write(c: &Ctx) -> bool {
+    fn write_now(c: &Ctx) -> bool {
         let mut unread = c.write.lock().unwrap_or_else(|p| p.into_inner());
+        write(c, &mut unread)
+    }
+
+    /// With `Ctx::write` locked by the caller.
+    fn write(c: &Ctx, unread: &mut bool) -> bool {
+        if c.held.load(Ordering::SeqCst) {
+            return false;
+        }
         let memo = lock(c).clone();
-        report_save(&c.app, save_memo(&c.path, &memo, &mut unread))
+        report_save(&c.app, save_memo(&c.path, &memo, unread))
     }
 
     /// Saves once typing has paused.
@@ -260,7 +320,7 @@ mod imp {
         std::thread::spawn(move || {
             std::thread::sleep(SAVE_DELAY);
             if c.edits.load(Ordering::SeqCst) == edit {
-                write(c);
+                write_now(c);
             }
         });
     }
@@ -273,9 +333,32 @@ mod imp {
         }
     }
 
+    /// Before the file is replaced from outside: saves what is not in it yet, and nothing after that. False when that
+    /// failed and nothing is held.
+    pub fn hold_saves() -> bool {
+        let Some(c) = CTX.get() else { return true };
+        let mut unread = c.write.lock().unwrap_or_else(|p| p.into_inner());
+        if c.edits.load(Ordering::SeqCst) > 0 && !write(c, &mut unread) {
+            return false;
+        }
+        c.held.store(true, Ordering::SeqCst);
+        true
+    }
+
+    /// The file was not replaced after all: saves what changed meanwhile.
+    pub fn resume_saves() {
+        if let Some(c) = CTX.get() {
+            {
+                let _write = c.write.lock().unwrap_or_else(|p| p.into_inner());
+                c.held.store(false, Ordering::SeqCst);
+            }
+            flush();
+        }
+    }
+
     pub fn flush() -> bool {
         match CTX.get() {
-            Some(c) if c.edits.load(Ordering::SeqCst) > 0 => write(c),
+            Some(c) if c.edits.load(Ordering::SeqCst) > 0 => write_now(c),
             _ => true,
         }
     }
@@ -308,6 +391,10 @@ mod imp {
                 | NSWindowCollectionBehavior::FullScreenAuxiliary,
         );
         panel.setMinSize(NSSize::new(160.0, 120.0));
+        panel.setMaxSize(NSSize::new(
+            f64::from(WINDOW_MAX_W),
+            f64::from(WINDOW_MAX_H),
+        ));
         // SAFETY: an AppKit constant that is always present; the window is owned by `Ui`.
         unsafe {
             panel.setAppearance(NSAppearance::appearanceNamed(NSAppearanceNameAqua).as_deref());
@@ -348,6 +435,28 @@ mod imp {
         panel.setContentView(Some(&scroll));
         // AppKit keeps the place and size, and brings the window back onto a screen that exists.
         panel.setFrameAutosaveName(&NSString::from_str("PattyMemo"));
+        let frame = panel.frame();
+        let (x, y, w, h) = clamp_mac_frame(
+            frame.origin.x,
+            frame.origin.y,
+            frame.size.width,
+            frame.size.height,
+        );
+        if w != frame.size.width || h != frame.size.height {
+            panel.setFrame_display(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)), false);
+            // Its left part, all that is kept, can have been off the screen.
+            let kept = panel.frame();
+            let seen = NSScreen::screens(mtm).iter().any(|s| {
+                let s = s.visibleFrame();
+                kept.origin.x < s.origin.x + s.size.width
+                    && s.origin.x < kept.origin.x + kept.size.width
+                    && kept.origin.y < s.origin.y + s.size.height
+                    && s.origin.y < kept.origin.y + kept.size.height
+            });
+            if !seen {
+                panel.center();
+            }
+        }
         Ui { panel, text }
     }
 
@@ -458,6 +567,16 @@ mod imp {
                 hide();
                 false
             }
+
+            #[unsafe(method(windowDidBecomeKey:))]
+            fn window_did_become_key(&self, _note: &NSNotification) {
+                KEY.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+
+            #[unsafe(method(windowDidResignKey:))]
+            fn window_did_resign_key(&self, _note: &NSNotification) {
+                KEY.store(false, std::sync::atomic::Ordering::Relaxed);
+            }
         }
 
         unsafe impl NSTextDelegate for MemoPanel {
@@ -529,15 +648,15 @@ mod imp {
 
 #[cfg(any(target_os = "windows", test))]
 mod win_helpers {
-    use super::Zoom;
+    use super::{WINDOW_MAX_H, WINDOW_MAX_W, Zoom};
     use serde::{Deserialize, Serialize};
 
     pub const DEFAULT_W: i32 = 360;
     pub const DEFAULT_H: i32 = 260;
     pub const MIN_W: i32 = 200;
     pub const MIN_H: i32 = 140;
-    pub const MAX_W: i32 = 4000;
-    pub const MAX_H: i32 = 4000;
+    const MAX_SAVED_W: i32 = 4000;
+    const MAX_SAVED_H: i32 = 4000;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
     pub struct WinMemoRect {
@@ -549,8 +668,14 @@ mod win_helpers {
 
     impl WinMemoRect {
         pub fn sanitized(mut self) -> Self {
-            self.width = self.width.clamp(MIN_W, MAX_W);
-            self.height = self.height.clamp(MIN_H, MAX_H);
+            self.width = self.width.clamp(MIN_W, MAX_SAVED_W);
+            self.height = self.height.clamp(MIN_H, MAX_SAVED_H);
+            self
+        }
+
+        pub fn capped(mut self, dpi: u32) -> Self {
+            self.width = self.width.min(dpi_pixels(WINDOW_MAX_W, dpi));
+            self.height = self.height.min(dpi_pixels(WINDOW_MAX_H, dpi));
             self
         }
     }
@@ -696,9 +821,10 @@ mod win_helpers {
     pub type WorkRect = (i32, i32, i32, i32);
 
     /// Ensures the memo window has at least a 40x40 corner inside some monitor work area;
-    /// otherwise centers it on the primary monitor.
+    /// otherwise centers it on the primary monitor, as large as it is first opened at `dpi`.
     pub fn place_on_monitors(
         saved: Option<WinMemoRect>,
+        dpi: u32,
         works: &[WorkRect],
         primary: WorkRect,
     ) -> WinMemoRect {
@@ -717,8 +843,8 @@ mod win_helpers {
         let (pl, pt, pr, pb) = primary;
         let pw = (pr - pl).max(MIN_W);
         let ph = (pb - pt).max(MIN_H);
-        let w = DEFAULT_W.min(pw);
-        let h = DEFAULT_H.min(ph);
+        let w = dpi_pixels(DEFAULT_W, dpi).min(pw);
+        let h = dpi_pixels(DEFAULT_H, dpi).min(ph);
         WinMemoRect {
             x: pl + (pw - w) / 2,
             y: pt + (ph - h) / 2,
@@ -726,18 +852,30 @@ mod win_helpers {
             height: h,
         }
     }
+
+    /// `rect` within the largest size, its top left corner kept. One that is then seen on no monitor goes where
+    /// `place_on_monitors` puts a window off the screen.
+    pub fn cap_on_monitors(
+        rect: WinMemoRect,
+        dpi: u32,
+        works: &[WorkRect],
+        primary: WorkRect,
+    ) -> WinMemoRect {
+        place_on_monitors(Some(rect.capped(dpi)), dpi, works, primary)
+    }
 }
 
 #[cfg(target_os = "windows")]
 mod imp {
     use super::win_helpers::{
-        MIN_H, MIN_W, Part, WinMemoRect, WorkRect, close_pixels, close_rect, dpi_pixels, part_at,
-        place_on_monitors, text_rect, to_crlf, to_lf, wheel_notches, win_ctrl_zoom,
+        MIN_H, MIN_W, Part, WinMemoRect, WorkRect, cap_on_monitors, close_pixels, close_rect,
+        dpi_pixels, part_at, place_on_monitors, text_rect, to_crlf, to_lf, wheel_notches,
+        win_ctrl_zoom,
     };
     use super::*;
     use std::cell::{Cell, RefCell};
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
     use std::sync::{Mutex, MutexGuard, OnceLock};
     use std::time::Duration;
 
@@ -755,6 +893,7 @@ mod imp {
         SHIFTJIS_CHARSET, SetBkColor, SetDIBitsToDevice, SetTextColor,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
     use windows::Win32::UI::Controls::{
         EM_GETSEL, EM_LINESCROLL, EM_REPLACESEL, EM_SCROLL, EM_SETLIMITTEXT, EM_SETMARGINS,
         EM_SETSEL, WM_MOUSELEAVE,
@@ -766,16 +905,17 @@ mod imp {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CallWindowProcW, CreateWindowExW, DefWindowProcW, EC_LEFTMARGIN, EC_RIGHTMARGIN, EN_CHANGE,
-        ES_AUTOVSCROLL, ES_MULTILINE, ES_WANTRETURN, GW_HWNDNEXT, GWL_EXSTYLE, GWLP_WNDPROC,
-        GetClassNameW, GetClientRect, GetForegroundWindow, GetWindow, GetWindowLongPtrW,
-        GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, HTBOTTOM,
-        HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT,
-        HTTOPRIGHT, HWND_TOPMOST, IDC_ARROW, IsIconic, IsWindow, IsWindowVisible, LoadCursorW,
-        MINMAXINFO, MONITORINFOF_PRIMARY, MoveWindow, RegisterClassExW, SB_PAGEDOWN, SB_PAGEUP,
-        SPI_GETWHEELSCROLLLINES, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
-        SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
-        ShowWindow, SystemParametersInfoW, WA_INACTIVE, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CHAR,
-        WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_DPICHANGED, WM_ERASEBKGND, WM_EXITSIZEMOVE,
+        ES_AUTOVSCROLL, ES_MULTILINE, ES_WANTRETURN, EVENT_SYSTEM_FOREGROUND, GW_HWNDNEXT,
+        GWL_EXSTYLE, GWLP_WNDPROC, GetClassNameW, GetClientRect, GetForegroundWindow, GetWindow,
+        GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+        GetWindowThreadProcessId, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT,
+        HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_TOPMOST, IDC_ARROW, IsIconic, IsWindow,
+        IsWindowVisible, LoadCursorW, MINMAXINFO, MONITORINFOF_PRIMARY, MoveWindow,
+        RegisterClassExW, SB_PAGEDOWN, SB_PAGEUP, SPI_GETWHEELSCROLLLINES, SW_HIDE, SW_SHOW,
+        SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
+        SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW,
+        WA_INACTIVE, WINEVENT_OUTOFCONTEXT, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE,
+        WM_COMMAND, WM_CTLCOLOREDIT, WM_DPICHANGED, WM_ERASEBKGND, WM_EXITSIZEMOVE,
         WM_GETMINMAXINFO, WM_IME_ENDCOMPOSITION, WM_IME_STARTCOMPOSITION, WM_KEYDOWN,
         WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCHITTEST,
         WM_PAINT, WM_SETFOCUS, WM_SETFONT, WM_SIZE, WNDCLASSEXW, WNDPROC, WS_CAPTION, WS_CHILD,
@@ -803,6 +943,8 @@ mod imp {
         memo: Mutex<Memo>,
         /// Held while writing. True while the file holds a memo that could not be read.
         write: Mutex<bool>,
+        /// Whether the file is being replaced from outside: changed only while `write` is locked.
+        held: AtomicBool,
         edits: AtomicU64,
     }
 
@@ -840,6 +982,7 @@ mod imp {
         let path = dir.join("memo.json");
         let rect_path = dir.join("memo-window.json");
         let (mut memo, unread) = read_memo(&path);
+        let unread_message = unread.then(|| unread_message(&path));
         memo.size = clamp_size(memo.size);
         memo.text = clamp_text(&memo.text);
         let on = memo.on;
@@ -849,10 +992,11 @@ mod imp {
             rect_path,
             memo: Mutex::new(memo),
             write: Mutex::new(unread),
+            held: AtomicBool::new(false),
             edits: AtomicU64::new(0),
         });
-        if unread {
-            tell(app, UNREAD_MESSAGE);
+        if let Some(unread) = unread_message {
+            tell(app, &unread);
         }
         if on {
             update(false);
@@ -884,6 +1028,29 @@ mod imp {
         }
     }
 
+    /// Before the file is replaced from outside: saves what is not in it yet, and nothing after that. False when that
+    /// failed and nothing is held.
+    pub fn hold_saves() -> bool {
+        let Some(c) = CTX.get() else { return true };
+        let mut unread = c.write.lock().unwrap_or_else(|p| p.into_inner());
+        if c.edits.load(Ordering::SeqCst) > 0 && !write(c, &mut unread) {
+            return false;
+        }
+        c.held.store(true, Ordering::SeqCst);
+        true
+    }
+
+    /// The file was not replaced after all: saves what changed meanwhile.
+    pub fn resume_saves() {
+        if let Some(c) = CTX.get() {
+            {
+                let _write = c.write.lock().unwrap_or_else(|p| p.into_inner());
+                c.held.store(false, Ordering::SeqCst);
+            }
+            flush();
+        }
+    }
+
     pub fn flush() -> bool {
         match CTX.get() {
             Some(c) if c.edits.load(Ordering::SeqCst) > 0 => write_now(c),
@@ -906,8 +1073,16 @@ mod imp {
 
     fn write_now(c: &Ctx) -> bool {
         let mut unread = c.write.lock().unwrap_or_else(|p| p.into_inner());
+        write(c, &mut unread)
+    }
+
+    /// With `Ctx::write` locked by the caller.
+    fn write(c: &Ctx, unread: &mut bool) -> bool {
+        if c.held.load(Ordering::SeqCst) {
+            return false;
+        }
         let snapshot = lock(c).clone();
-        report_save(&c.app, save_memo(&c.path, &snapshot, &mut unread))
+        report_save(&c.app, save_memo(&c.path, &snapshot, unread))
     }
 
     fn load_window_rect(c: &Ctx) -> Option<WinMemoRect> {
@@ -1285,11 +1460,102 @@ mod imp {
         )
     }
 
-    fn is_main_window(c: &Ctx, hwnd: HWND) -> bool {
+    /// The main window, the WIP image or the settings of the display, where the user can see it.
+    fn is_patty_page(c: &Ctx, hwnd: HWND) -> bool {
         c.app
-            .get_webview_window("main")
-            .and_then(|w| w.hwnd().ok())
-            .is_some_and(|main| main.0 == hwnd.0)
+            .webview_windows()
+            .values()
+            .any(|w| w.hwnd().is_ok_and(|own| own.0 == hwnd.0))
+            && unsafe { IsWindowVisible(hwnd) }.as_bool()
+            && !unsafe { IsIconic(hwnd) }.as_bool()
+    }
+
+    /// The window that gets the focus back when the memo closes: a page of Patty that was in front too.
+    fn window_to_return_to(c: &Ctx) -> Option<HWND> {
+        let front = unsafe { GetForegroundWindow() };
+        if is_patty_page(c, front) {
+            return Some(front);
+        }
+        external_foreground_window()
+    }
+
+    fn class_of(hwnd: HWND) -> String {
+        let mut buf = [0u16; 128];
+        let len = unsafe { GetClassNameW(hwnd, &mut buf) } as usize;
+        String::from_utf16_lossy(&buf[..len])
+    }
+
+    pub fn is_own_process(hwnd: HWND) -> bool {
+        let mut pid: u32 = 0;
+        unsafe {
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        }
+        pid == std::process::id()
+    }
+
+    pub fn is_in_front() -> bool {
+        let front = unsafe { GetForegroundWindow() };
+        class_of(front) == CLASS_NAME && is_own_process(front)
+    }
+
+    /// The window that was in front last, other than the memo; 0 before the memo was first opened.
+    static BEFORE_MEMO: AtomicIsize = AtomicIsize::new(0);
+
+    fn note_front(hwnd: HWND) {
+        if hwnd.0.is_null() || !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            return;
+        }
+        let class = class_of(hwnd);
+        if super::is_passing_class(&class) {
+            return;
+        }
+        // Of Patty, neither the memo nor a cheat sheet.
+        let tool = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } & (WS_EX_TOOLWINDOW.0 as isize);
+        if is_own_process(hwnd) && (class == CLASS_NAME || tool != 0) {
+            return;
+        }
+        BEFORE_MEMO.store(hwnd.0 as isize, Ordering::Relaxed);
+    }
+
+    unsafe extern "system" fn front_changed(
+        _hook: HWINEVENTHOOK,
+        _event: u32,
+        hwnd: HWND,
+        _object: i32,
+        _child: i32,
+        _thread: u32,
+        _time: u32,
+    ) {
+        note_front(hwnd);
+    }
+
+    /// From the first memo on, for as long as Patty runs. On the main thread, which gets the calls.
+    fn watch_front() {
+        note_front(unsafe { GetForegroundWindow() });
+        let hook = unsafe {
+            SetWinEventHook(
+                EVENT_SYSTEM_FOREGROUND,
+                EVENT_SYSTEM_FOREGROUND,
+                None,
+                Some(front_changed),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            )
+        };
+        if hook.is_invalid() {
+            eprintln!("Patty: could not follow the app in front of the memo");
+        }
+    }
+
+    /// The window that was used before the memo, as macOS keeps that app in front: a minimized one too, and one of
+    /// Patty. When it is gone, the app behind the memo.
+    pub fn window_before_memo() -> Option<HWND> {
+        let hwnd = HWND(BEFORE_MEMO.load(Ordering::Relaxed) as *mut std::ffi::c_void);
+        if !hwnd.0.is_null() && unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            return Some(hwnd);
+        }
+        external_foreground_window()
     }
 
     pub fn external_foreground_window() -> Option<HWND> {
@@ -1320,7 +1586,8 @@ mod imp {
         // A window closed in the middle of a conversion may never have heard that it ended.
         IME_COMPOSING.set(false);
         let (works, primary) = monitor_work_areas();
-        let rect = place_on_monitors(load_window_rect(c), &works, primary);
+        let saved = load_window_rect(c);
+        let rect = place_on_monitors(saved, 96, &works, primary);
         let class_w = wide(CLASS_NAME);
         let title_w = wide("フロートメモ");
         let hinst = unsafe { GetModuleHandleW(None) }
@@ -1346,6 +1613,26 @@ mod imp {
             )
         }
         .ok()?;
+        // Saved dimensions are physical pixels. The new window supplies the monitor DPI.
+        let dpi = window_dpi(hwnd);
+        // The size it opens with when there is none, or none that is seen, is that of a screen at 100%.
+        let capped = match saved.filter(|r| r.sanitized() == rect) {
+            Some(_) => cap_on_monitors(rect, dpi, &works, primary),
+            None => place_on_monitors(None, dpi, &works, primary),
+        };
+        if capped != rect {
+            let _ = unsafe {
+                SetWindowPos(
+                    hwnd,
+                    None,
+                    capped.x,
+                    capped.y,
+                    capped.width,
+                    capped.height,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+            };
+        }
         // Windows 10 does not know it and leaves the corners square.
         let _ = unsafe {
             DwmSetWindowAttribute(
@@ -1428,12 +1715,12 @@ mod imp {
                 });
                 if let Some((hwnd, prev)) = hide {
                     let front = unsafe { GetForegroundWindow() };
-                    let in_use = is_external_app_window(front) || is_main_window(c, front);
+                    let in_use = is_external_app_window(front) || is_patty_page(c, front);
                     save_window_rect(c, hwnd);
                     let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
                     // Hidden in the middle of a conversion, it may never hear that it ended.
                     IME_COMPOSING.set(false);
-                    // Another app or Patty's main window already in front keeps the focus.
+                    // Another app or a page of Patty already in front keeps the focus.
                     if !in_use
                         && let Some(prev) = prev
                         && unsafe { IsWindow(Some(prev)) }.as_bool()
@@ -1444,12 +1731,13 @@ mod imp {
                 }
                 return;
             }
-            let prev = external_foreground_window();
+            let prev = window_to_return_to(c);
             let exists = UI.with_borrow(|slot| slot.is_some());
             if !exists {
                 let Some(opened) = open_window(c, &snapshot) else {
                     return;
                 };
+                watch_front();
                 let hwnd = opened.hwnd;
                 UI.with_borrow_mut(|slot| {
                     *slot = Some(opened);
@@ -1576,6 +1864,8 @@ mod imp {
                     let dpi = window_dpi(hwnd);
                     info.ptMinTrackSize.x = dpi_pixels(MIN_W, dpi);
                     info.ptMinTrackSize.y = dpi_pixels(MIN_H, dpi);
+                    info.ptMaxTrackSize.x = dpi_pixels(WINDOW_MAX_W, dpi);
+                    info.ptMaxTrackSize.y = dpi_pixels(WINDOW_MAX_H, dpi);
                 }
                 LRESULT(0)
             }
@@ -1634,8 +1924,16 @@ mod imp {
             WM_ACTIVATE => {
                 let state = (wparam.0 & 0xffff) as u32;
                 if state != WA_INACTIVE {
-                    let prev = HWND(lparam.0 as *mut std::ffi::c_void);
-                    if is_external_app_window(prev) {
+                    // Windows does not tell a window of another app here.
+                    let told = HWND(lparam.0 as *mut std::ffi::c_void);
+                    let prev = if told.0.is_null() {
+                        window_before_memo().unwrap_or_default()
+                    } else {
+                        told
+                    };
+                    if is_external_app_window(prev)
+                        || CTX.get().is_some_and(|c| is_patty_page(c, prev))
+                    {
                         UI.with_borrow_mut(|slot| {
                             if let Some(ui) = slot.as_mut() {
                                 ui.prev_foreground = Some(prev);
@@ -1656,14 +1954,21 @@ mod imp {
                 let suggested = lparam.0 as *const RECT;
                 if !suggested.is_null() {
                     let r = unsafe { *suggested };
+                    let r = WinMemoRect {
+                        x: r.left,
+                        y: r.top,
+                        width: r.right - r.left,
+                        height: r.bottom - r.top,
+                    }
+                    .capped((wparam.0 & 0xffff) as u32);
                     let _ = unsafe {
                         SetWindowPos(
                             hwnd,
                             Some(HWND_TOPMOST),
-                            r.left,
-                            r.top,
-                            r.right - r.left,
-                            r.bottom - r.top,
+                            r.x,
+                            r.y,
+                            r.width,
+                            r.height,
                             SWP_NOZORDER | SWP_NOACTIVATE,
                         )
                     };
@@ -1758,17 +2063,34 @@ mod imp {
     }
 }
 
-const UNREAD_MESSAGE: &str = "メモを読み込めませんでした。元のファイルは残してあります。";
+/// Tells the name the file gets at the first save (`keep_unread`), when there is one for it.
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+fn unread_message(path: &std::path::Path) -> String {
+    let failed = "フロートメモの内容を読み込めませんでした";
+    match free_name(path) {
+        Ok(bak) => {
+            let name = bak.file_name().unwrap_or_default().to_string_lossy();
+            format!("{failed}。以前のデータは「{name}」として残ります")
+        }
+        Err(_) => failed.into(),
+    }
+}
 
 /// Moves the file to a name that is not used yet, so nothing saved later replaces it.
 fn set_aside(path: &std::path::Path) -> std::io::Result<()> {
+    std::fs::rename(path, free_name(path)?)
+}
+
+fn free_name(path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
     for n in 1..100 {
         let bak = path.with_extension(format!("json.broken-{n:02}.bak"));
         if !bak.try_exists()? {
-            return std::fs::rename(path, bak);
+            return Ok(bak);
         }
     }
-    Err(std::io::Error::other("退避したファイルが多すぎます"))
+    Err(std::io::Error::other(
+        "バックアップしたファイルが多すぎます",
+    ))
 }
 
 /// What the file holds, or None without one. Something else may have it open just now: it is tried again for a moment.
@@ -1792,7 +2114,9 @@ pub(crate) fn keep_unread(path: &std::path::Path, unread: &mut bool) -> Result<(
     if *unread {
         match set_aside(path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                return Err(format!("元のファイルを退避できませんでした: {e}"));
+                return Err(format!(
+                    "読み込めなかったファイルのバックアップを作成できませんでした: {e}"
+                ));
             }
             _ => *unread = false,
         }
@@ -1869,8 +2193,94 @@ fn report_save(app: &tauri::AppHandle, saved: Result<(), String>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::win_helpers::{Part, close_pixels, close_rect, part_at, text_rect, wheel_notches};
-    use super::win_helpers::{WinMemoRect, place_on_monitors, to_crlf, to_lf, win_ctrl_zoom};
+    use super::win_helpers::{
+        WinMemoRect, cap_on_monitors, place_on_monitors, to_crlf, to_lf, win_ctrl_zoom,
+    };
     use super::*;
+
+    #[test]
+    fn the_desktop_counts_as_used_but_not_the_taskbar() {
+        assert!(is_passing_class("Shell_TrayWnd"));
+        assert!(is_passing_class("XamlExplorerHostIslandWindow"));
+        assert!(!is_passing_class("Progman"));
+        assert!(!is_passing_class("CabinetWClass"));
+    }
+
+    #[test]
+    fn mac_memo_frame_caps_dimensions_and_keeps_top_left() {
+        for (w, h, expected_w, expected_h) in [
+            (800.0, 700.0, 600.0, 440.0),
+            (800.0, 300.0, 600.0, 300.0),
+            (400.0, 700.0, 400.0, 440.0),
+            (600.0, 440.0, 600.0, 440.0),
+            (360.0, 260.0, 360.0, 260.0),
+        ] {
+            let (x, y, width, height) = clamp_mac_frame(-100.0, 50.0, w, h);
+            assert_eq!((width, height), (expected_w, expected_h));
+            assert_eq!(x, -100.0);
+            assert_eq!(y + height, 50.0 + h);
+        }
+    }
+
+    #[test]
+    fn windows_memo_frame_caps_dimensions_at_monitor_dpi() {
+        for (dpi, max_w, max_h) in [
+            (96, 600, 440),
+            (120, 750, 550),
+            (144, 900, 660),
+            (192, 1200, 880),
+        ] {
+            for (w, h, expected_w, expected_h) in [
+                (max_w + 100, max_h + 100, max_w, max_h),
+                (max_w + 100, 260, max_w, 260),
+                (360, max_h + 100, 360, max_h),
+                (max_w, max_h, max_w, max_h),
+                (360, 260, 360, 260),
+            ] {
+                let rect = WinMemoRect {
+                    x: -100,
+                    y: 50,
+                    width: w,
+                    height: h,
+                };
+                let capped = rect.capped(dpi);
+                assert_eq!((capped.width, capped.height), (expected_w, expected_h));
+                assert_eq!((capped.x, capped.y), (rect.x, rect.y));
+            }
+        }
+    }
+
+    #[test]
+    fn windows_memo_capped_out_of_sight_comes_back() {
+        let primary = (0, 0, 1920, 1040);
+        let rect = |x, y, width, height| WinMemoRect {
+            x,
+            y,
+            width,
+            height,
+        };
+        // Only the bottom right corner is on the screen: (saved, dpi, opened).
+        for (saved, dpi, opened) in [
+            (rect(-900, -700, 1000, 800), 96, rect(780, 390, 360, 260)),
+            (rect(-900, -100, 1000, 800), 96, rect(780, 390, 360, 260)),
+            (rect(-561, -400, 1000, 800), 96, rect(780, 390, 360, 260)),
+            (rect(-560, -400, 1000, 800), 96, rect(-560, -400, 600, 440)),
+            (rect(-700, -500, 1000, 800), 144, rect(-700, -500, 900, 660)),
+            (rect(100, 50, 360, 260), 96, rect(100, 50, 360, 260)),
+        ] {
+            assert_eq!(
+                place_on_monitors(Some(saved), 96, &[primary], primary),
+                saved
+            );
+            assert_eq!(cap_on_monitors(saved, dpi, &[primary], primary), opened);
+        }
+        // Seen on a second monitor to the left.
+        let works = [primary, (-1920, 0, 0, 1040)];
+        assert_eq!(
+            cap_on_monitors(rect(-900, 10, 1000, 800), 96, &works, primary),
+            rect(-900, 10, 600, 440)
+        );
+    }
 
     #[test]
     fn zoom_keys_and_limits() {
@@ -1950,10 +2360,13 @@ mod tests {
             std::fs::write(&path, broken).unwrap();
             let (memo, mut unread) = read_memo(&path);
             assert!(unread);
+            let told = unread_message(&path);
+            let name = format!("memo.json.broken-{:02}.bak", n + 1);
+            assert!(told.ends_with(&format!("以前のデータは「{name}」として残ります")));
             save_memo(&path, &memo, &mut unread).unwrap();
             assert!(!unread);
             assert_eq!(read_memo(&path), (Memo::default(), false));
-            let bak = dir.join(format!("memo.json.broken-{:02}.bak", n + 1));
+            let bak = dir.join(name);
             assert_eq!(std::fs::read_to_string(bak).unwrap(), broken);
         }
         // A folder in its place cannot be read either, whatever the permissions are.
@@ -1998,7 +2411,7 @@ mod tests {
             height: 300,
         };
         assert_eq!(
-            place_on_monitors(Some(saved_ok), &[primary], primary),
+            place_on_monitors(Some(saved_ok), 96, &[primary], primary),
             saved_ok
         );
         let saved_off = WinMemoRect {
@@ -2007,7 +2420,11 @@ mod tests {
             width: 420,
             height: 300,
         };
-        let rescued = place_on_monitors(Some(saved_off), &[primary], primary);
+        // Opened for the first time: as large to the eye at every scale.
+        let first = place_on_monitors(None, 144, &[primary], primary);
+        assert_eq!((first.x, first.y), (690, 325));
+        assert_eq!((first.width, first.height), (540, 390));
+        let rescued = place_on_monitors(Some(saved_off), 96, &[primary], primary);
         assert_eq!(rescued.width, 360);
         assert_eq!(rescued.height, 260);
         assert!(rescued.x >= 0 && rescued.y >= 0);

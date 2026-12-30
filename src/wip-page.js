@@ -1,14 +1,14 @@
 import { checkedImageSize, IMAGE_UNREADABLE } from './js/image-limits.js';
-import { workSize } from './js/wip-limits.js';
+import { pastedPicture, workSize } from './js/wip-limits.js';
 import {
   INK_CELLS, WIP_FONTS, carrySpot, WIP_TEXT_SIZE, hitsInk, inkMap, clampSpot, drawWipParts, hitsSpot, isSnapped, keepStart, snapAngle, snapPlace, snapReach, spotBounds, turnSpot, usableParts, wipDay, wipFont, wipStampBox, wipTextBox, withToday,
 } from './js/wip-parts.js';
 import { encodePsd } from './js/psd.js';
 import { wipLayers } from './js/wip-layers.js';
-import { WIP_STAMPS, WIP_TASTES, inLayers, retoned, stampFiles, stampSrc, stampTone, tonedTaste, usableTones } from './js/wip-tastes.js';
+import { LARGE_IN_LIST, SMALL_IN_LIST, WIP_STAMPS, WIP_TASTES, inLayers, retoned, stampFiles, stampSrc, stampTone, tonedTaste, usableTones } from './js/wip-tastes.js';
 import { drawWithNoise } from './js/wip-noise.js';
 import { createHistory } from './js/wip-history.js';
-import { typesText, undoKey } from './js/undo.js';
+import { isCopyKey, isCutKey, typesText, undoKey } from './js/undo.js';
 import { blockBrowserKeys } from './js/browser-keys.js';
 import {
   WIP_BORDER, WIP_SHAPES, clampWipView, drawWip, isSquareAngle, snapPictureAngle, wipPicturePixels, wipPictureSize, zoomWipView,
@@ -31,18 +31,28 @@ const frames = new Map();
 const framesAsked = new Set();
 /** The line around the figure in pixels of the picture, or null for a picture without see-through surroundings. */
 let outline = null;
-const placed = () => ({ width: image.width, height: image.height, loose: outline !== null, border: taste.border });
+/** The tastes whose frame was taken away. It goes and comes like a stamp, but does not move. */
+const frameless = new Set();
+const FRAMELESS = 'wip-frameless';
+const isFramed = () => !frameless.has(taste.id);
+/** What the frame covers everywhere. Without a frame the picture goes to the edge. */
+const border = () => isFramed() ? taste.border : 0;
+const placed = () => ({ width: image.width, height: image.height, loose: outline !== null, border: border() });
 
 const stage = $('stage');
 const canvas = $('canvas');
 /** Under the frame, where the picture does not reach. */
 const color = '#FFFFFF';
 let image = null;
+/** The file it was read from, copied so it is still there when that one is moved or changed. */
+let source = null;
 let shape = WIP_SHAPES[0];
 let name = 'wip';
 const CENTER = { zoom: 1, x: 0, y: 0, angle: 0 };
 /** The id the picture has when it is chosen like a part. */
 const PICTURE = '#picture';
+/** And the frame. */
+const FRAME = '#frame';
 /** Each shape keeps its own placement, so looking at another one changes nothing. */
 const views = new Map();
 let view = CENTER;
@@ -72,6 +82,9 @@ const TONES = 'wip-tones';
 /** The color last chosen by hand, for the other texts and tastes. */
 const USED_COLOR = 'wip-used-color';
 let usedColor = null;
+/** What was chosen by hand for the next text while none was selected; without it a text starts as the taste has it. */
+let nextFont = null;
+let nextColor = null;
 /** Taken away by hand: the next pictures come without it too, until it is added again. */
 let accountHidden = false;
 let parts = [];
@@ -79,8 +92,10 @@ let parts = [];
 let arranged = true;
 let selectedId = null;
 let editing = false;
-/** Whether the stamps to choose from are showing. */
-let picking = false;
+/** What is on its way from its button to the picture: { pointer, from, make, look, add, ghost }. It has no ghost until it has moved a little. */
+let carried = null;
+/** The click that ends a drag does not add another one. */
+let wasCarried = false;
 /** The pictures of the stamps by id. */
 const stamps = new Map();
 /** The files of the stamps in all tones. */
@@ -124,10 +139,24 @@ function clearOfButton(part) {
 let toastTimer = 0;
 
 function toast(message) {
-  $('toast').textContent = message;
+  showToast(message, false);
+}
+/** In the middle of the picture, where the eyes are, and gone sooner since it covers it. */
+function toastOnPicture(message) {
+  showToast(message, true);
+}
+function showToast(message, onPicture) {
+  const box = $('toast');
+  const { left, top, width, height } = $('stage').getBoundingClientRect();
+  box.classList.toggle('on-picture', onPicture);
+  // So far only what went well is said there.
+  box.classList.toggle('is-done', onPicture);
+  box.style.left = onPicture ? `${left + width / 2}px` : '';
+  box.style.top = onPicture ? `${top + height / 2}px` : '';
+  box.querySelector('span').textContent = message;
   $('toast').hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 5000);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, onPicture ? 2000 : 5000);
 }
 
 /** Shrinks pictures in a worker; null when there is none, and the browser scales instead. */
@@ -252,6 +281,9 @@ async function findOutline(bitmap) {
 /** The picture of the frame that is chosen, or null until it is read. */
 const framePicture = () => frames.get(taste.frames[shape.id]) ?? null;
 
+/** Whether the image can be saved as it is to look. */
+const frameReady = () => !isFramed() || framePicture() !== null;
+
 /** Reads the frame that is chosen, if it is not there yet. The image cannot be saved without it. */
 async function loadFrame() {
   const { noisy } = taste;
@@ -267,7 +299,7 @@ async function loadFrame() {
     render();
   } catch (e) {
     console.error('フレームを読み込めませんでした', e);
-    toast('フレームを読み込めませんでした。もう一度選んでください');
+    toast('フレームを読み込めませんでした。もう一度選択してください');
   } finally {
     framesAsked.delete(src);
     updateSaveButtons();
@@ -277,9 +309,8 @@ async function loadFrame() {
 /** What the taste adds to the picture. */
 function look() {
   const loose = outline !== null;
-  const frame = framePicture();
-  const { border } = taste;
-  if (!loose || !taste.line) return { color, loose, frame, border };
+  const frame = isFramed() ? framePicture() : null;
+  if (!loose || !taste.line) return { color, loose, frame, border: border() };
   const line = taste.line;
   const imageWidth = image.width;
   const path = outline;
@@ -287,7 +318,7 @@ function look() {
     color,
     loose,
     frame,
-    border,
+    border: border(),
     behind: (ctx, x, y, w, unit) => {
       const k = w / imageWidth;
       ctx.save();
@@ -391,11 +422,11 @@ function fitCanvas() {
     k = next;
   }
 }
-/** The window takes the shape of the picture, as large as the screen lets it. The narrowest has room for the two rows. */
+/** The window takes the shape of the picture, as large as the screen lets it. The narrowest has room for the rows of buttons. */
 async function fitWindow() {
   if (!tauri) return;
   const margin = 16;
-  const rest = document.querySelector('.wip-head').offsetHeight + document.querySelector('.wip-panel').offsetHeight + margin * 2 + 8;
+  const rest = ['.wip-head', '.wip-band', '.wip-panel'].reduce((sum, part) => sum + document.querySelector(part).offsetHeight, 0) + 4 + margin + 12;
   const k = Math.min(shape.view, (screen.availWidth - margin * 2) / shape.w, (screen.availHeight - rest) / shape.h);
   const width = Math.max(506, Math.round(shape.w * k)) + margin * 2;
   try {
@@ -423,17 +454,18 @@ let loading = false;
 let saving = false;
 
 function updateSaveButtons() {
-  $('save').disabled = image === null || !prepared || loading || saving || !framePicture();
+  $('save').disabled = image === null || !prepared || loading || saving || !frameReady();
+  $('copy').disabled = $('save').disabled;
   if ($('save').disabled) showSaveMenu(false);
 }
 
-/** Shows what fits: the sign to choose a picture, or the button to clear it. */
+/** Shows the sign to choose a picture while there is none. */
 function showPicture() {
   const has = image !== null;
   $('empty').hidden = has;
-  $('clear').hidden = !has;
   stage.classList.toggle('has-image', has);
   for (const id of ['add-text', 'add-stamp', 'reset']) $(id).disabled = !prepared;
+  showFrameItem();
   updateSaveButtons();
   fitCanvas();
 }
@@ -441,11 +473,15 @@ function showPicture() {
 /** Counts up with each picture asked for, so a slow one cannot replace a later one. */
 let asked = 0;
 
-function clearPicture() {
+/** The picture taken away last, kept until another one is there so it can be put back. */
+let removed = null;
+
+/** `redone` when it is a step being done again: that makes no new one, which would drop the rest. */
+function clearPicture({ redone = false } = {}) {
   asked++;
   loading = false;
   select(null);
-  settle();
+  if (!redone) settle();
   // What was typed over the name was only for that picture.
   pictureName = null;
   if (prepared) parts = applyAccountName(accountName);
@@ -454,16 +490,25 @@ function clearPicture() {
   pictureRequest = null;
   pendingPicture = null;
   ready = null;
-  image?.close?.();
+  if (image) removed = { image, source, outline, name, unsaved: unsavedPicture, views: new Map(views) };
   image = null;
+  source = null;
   unsavedPicture = false;
   outline = null;
   name = 'wip';
   views.clear();
-  showStamps(false);
   showPicture();
   setView(CENTER);
-  newPicture();
+  if (!redone) settle();
+}
+/** The view is put back by the step it belongs to. */
+function restorePicture() {
+  if (!removed) return;
+  ({ image, source, outline, name, unsaved: unsavedPicture } = removed);
+  views.clear();
+  for (const [id, v] of removed.views) views.set(id, v);
+  removed = null;
+  showPicture();
 }
 
 /** The picture in `file` as an img element, for the canvas fallback. */
@@ -509,8 +554,17 @@ async function workCopy(file) {
   }
 }
 
-async function load(file) {
+const copyOf = async file => new File([await file.arrayBuffer()], file.name, { type: file.type });
+
+/** `kept` when it is the picture from before the window was closed, which goes back to where it was. */
+async function load(file, kept = null) {
   if (!file) return;
+  if (restoring && !kept) {
+    // Read at once, it would take the place of the one from before, also when it cannot be opened.
+    chosenEarly++;
+    await restoredOnce;
+    chosenEarly--;
+  }
   const turn = ++asked;
   loading = true;
   updateSaveButtons();
@@ -521,13 +575,15 @@ async function load(file) {
     // Whether the picture has a line decides how it is placed, so it is found before the picture is shown.
     const line = await findOutline(next);
     if (turn !== asked) return;
+    const nextSource = await copyOf(file);
+    if (turn !== asked) return;
     const nextAccount = await readAccountName();
     if (turn !== asked) return;
     if (selectedId === ACCOUNT_PART) select(null);
     else letGo();
     settle();
     accountName = nextAccount;
-    pictureName = null;
+    pictureName = kept?.pictureName ?? null;
     if (prepared) {
       // The window may have been open since yesterday.
       const day = wipDay(new Date());
@@ -536,18 +592,22 @@ async function load(file) {
       keepParts();
     }
     image?.close?.();
+    removed?.image.close?.();
+    removed = null;
     image = next;
+    source = nextSource;
     unsavedPicture = true;
     savedLooks.clear();
     outline = line;
     name = file.name.replace(/\.[^.]+$/, '') || 'wip';
     showPicture();
     views.clear();
-    setView(CENTER);
+    for (const [id, v] of kept?.views ?? []) views.set(id, v);
+    setView(views.get(shape.id) ?? CENTER);
     newPicture();
   } catch (e) {
     console.error(e);
-    if (turn === asked) toast(e instanceof RangeError ? e.message : `開けない画像です: ${file.name}`);
+    if (turn === asked) toast(e instanceof RangeError ? e.message : `画像を開けません: ${file.name}`);
   } finally {
     if (turn === asked) {
       loading = false;
@@ -570,9 +630,9 @@ function followShape(next) {
   const from = partsShape;
   partsShape = next;
   // The parts keep their size and angle; each goes to the same place in the new shape, moved in where it would not fit.
-  // Those the taste has laid out have a place of their own in each shape; so has everything while a layout is made (tools/wip-arrange).
+  // Those that still lie as the taste put them (`laid`) have a place of their own in each shape; so has everything while a layout is made (tools/wip-arrange).
   if (next.id === from.id || !parts.length || arranged || trialParams.has('arrange')) return;
-  parts = parts.map(p => ({ ...p, spots: { ...p.spots, [next.id]: carrySpot(from, next, p.spots[from.id], boxOf(p)) } }));
+  parts = parts.map(p => p.laid ? p : ({ ...p, spots: { ...p.spots, [next.id]: carrySpot(from, next, p.spots[from.id], boxOf(p)) } }));
   keepParts();
 }
 /** So does the picture: the same angle and zoom, its middle at the same place relative to the frame. */
@@ -580,6 +640,7 @@ const carriedView = (from, to, v) => clampWipView(placed(), to, { ...v, x: v.x *
 
 function setShape(next) {
   letGo();
+  giveUpCarried();
   settle();
   followShape(next);
   const carried = image && next.id !== shape.id ? carriedView(shape, next, view) : null;
@@ -593,6 +654,7 @@ function setShape(next) {
     b.setAttribute('aria-checked', String(on));
   }
   loadFrame();
+  showFrameItem();
   updateSaveButtons();
   if (image) setView(carried ?? views.get(shape.id) ?? CENTER); else render();
   rebase();
@@ -603,10 +665,10 @@ $('shapes').append(...WIP_SHAPES.map(s => {
   b.className = 'chip-filter';
   b.dataset.shape = s.id;
   b.setAttribute('role', 'radio');
-  b.setAttribute('aria-label', s.label);
   b.title = s.label;
-  // The button shows the shape itself, 16px on its long side.
-  const k = 16 / Math.max(s.w, s.h);
+  b.setAttribute('aria-label', s.label);
+  // The button shows the shape itself, 14px on its long side.
+  const k = 14 / Math.max(s.w, s.h);
   const icon = document.createElement('span');
   icon.className = 'wip-shape-icon';
   icon.style.width = `${Math.round(s.w * k)}px`;
@@ -620,8 +682,10 @@ $('shapes').append(...WIP_SHAPES.map(s => {
 function openTaste(next) {
   if (next.id === taste.id) return;
   letGo();
+  giveUpCarried();
   settle();
   keepNow();
+  leftAs.set(taste.id, asShown());
   setTaste(next);
   readParts();
   if (!prepared) return;
@@ -634,14 +698,37 @@ function openTaste(next) {
   render();
   rebase();
 }
+/** What the frame leaves of the picture has changed: it has to cover that in every shape. */
+function refitPicture() {
+  if (!image) return;
+  for (const s of WIP_SHAPES) if (views.has(s.id)) views.set(s.id, clampWipView(placed(), s, views.get(s.id)));
+  view = views.get(shape.id) ?? clampWipView(placed(), shape, view);
+}
+/** The frame in front of the stamps. There is only one, so it can be added only while it is gone. */
+function showFrameItem() {
+  const b = $('frame-item');
+  b.firstElementChild.src = taste.frames[shape.id];
+  b.disabled = !prepared || isFramed();
+}
+function setFramed(on) {
+  if (on === isFramed()) return;
+  if (on) frameless.delete(taste.id); else frameless.add(taste.id);
+  try {
+    localStorage.setItem(FRAMELESS, JSON.stringify([...frameless]));
+  } catch (e) {
+    console.error('フレームの有無を保存できませんでした', e);
+  }
+  refitPicture();
+  showFrameItem();
+  updateSaveButtons();
+  render();
+}
 /** Changes the frame and the stamps to choose from. A color chosen for a text stays; the other texts get the color of the frame. */
 function setTaste(next) {
   taste = tonedTaste(next, toneIds[next.id]);
   // The frame of another taste can leave more of the picture in sight; it has to reach the edge there too.
-  if (image) {
-    for (const s of WIP_SHAPES) if (views.has(s.id)) views.set(s.id, clampWipView(placed(), s, views.get(s.id)));
-    view = views.get(shape.id) ?? clampWipView(placed(), shape, view);
-  }
+  refitPicture();
+  showFrameItem();
   if (prepared) {
     parts = parts.map(p => retoned(p, textColor(p)));
     if (accountStyle) accountStyle = retoned(accountStyle, textColor(accountStyle));
@@ -654,7 +741,7 @@ function setTaste(next) {
     if (b.dataset.taste) b.setAttribute('aria-checked', String(on));
     else b.hidden = !on;
   }
-  for (const b of $('stamps').children) b.hidden = !taste.stamps.some(s => s.id === b.dataset.stamp);
+  for (const b of $('stamp-list').children) b.hidden = !taste.stamps.some(s => s.id === b.dataset.stamp);
   loadFrame();
   updateSaveButtons();
   render();
@@ -683,7 +770,7 @@ $('frames').append(...WIP_TASTES.flatMap(t => {
 /** The tones of a taste, in its part of the capsule while it is the chosen one. */
 function showTones() {
   $('empty').style.color = taste.tone?.ink ?? '';
-  showColors();
+  showTextTools();
   for (const b of $('frames').querySelectorAll('[data-tone]')) {
     b.setAttribute('aria-checked', String(b.parentElement.dataset.tones === taste.id && b.dataset.tone === taste.tone.id));
   }
@@ -713,7 +800,7 @@ function toneStamps() {
     const picture = stampPictures.get(stampSrc(s, toneIds[s.taste])) ?? stampPictures.get(s.src);
     if (picture) stamps.set(s.id, picture);
   }
-  for (const b of $('stamps').children) {
+  for (const b of $('stamp-list').children) {
     const stamp = WIP_STAMPS.find(s => s.id === b.dataset.stamp);
     b.firstChild.src = stampSrc(stamp, toneIds[stamp.taste]);
   }
@@ -765,11 +852,12 @@ function keepNow() {
   }
 }
 window.addEventListener('pagehide', keepNow);
-const SAVING_NOW = '書き出しが終わってから閉じてください';
+const SAVING_NOW_QUIT = '画像を書き出し中です。完了後にPattyを終了してください';
+const SAVING_NOW = '画像を書き出し中です。完了後にウィンドウを閉じてください';
 window.addEventListener('wip-before-quit', e => {
   if (saving) {
     e.preventDefault();
-    toast(SAVING_NOW);
+    toast(e.detail?.update ? SAVING_NOW : SAVING_NOW_QUIT);
     return;
   }
   stopEditing(true);
@@ -778,28 +866,33 @@ window.addEventListener('wip-before-quit', e => {
     toast('WIPの編集を保存できませんでした');
     return;
   }
-  if (!isUnsaved()) return;
+  // Quitting does not ask: what was not written to a file is gone with the app.
+  if (!e.detail?.update || !isUnsaved()) { finishLayouts(); return; }
   e.preventDefault();
-  // The question is on the screen already.
-  if (!$('confirm-modal').hidden) return;
   // An update goes on from its own window once this one is closed.
-  if (e.detail?.update) closeWip(); else quitAfterAsking();
+  if ($('confirm-modal').hidden) closeWip({ asks: true });
 });
 
 let closeSaveFailed = false;
-/** Whether the picture shown has not been written to a file yet: closing would lose it with its place and size. */
+/** Whether the picture shown has not been written to a file yet: then it is there again the next time the window is opened. */
 let unsavedPicture = false;
 /** How it was written to files since it was opened, each as `asShown` tells it. */
 const savedLooks = new Set();
+/** How each taste looked when another one was opened. */
+const leftAs = new Map();
 /** All that makes the picture look as it does, in the shape that is shown. */
-const asShown = () => JSON.stringify([shape.id, taste.id, toneIds, view, parts.map(({ spots, ...part }) => [part, spots[shape.id]])],
+const asShown = () => JSON.stringify([shape.id, taste.id, toneIds, isFramed(), view, parts.map(({ spots, ...part }) => [part, spots[shape.id]])],
   (_, n) => (typeof n === 'number' ? Math.round(n * 1e4) / 1e4 : n));
 const isUnsaved = () => unsavedPicture || (image !== null && !savedLooks.has(asShown()));
 
-const CLOSE = { ok: '閉じる', message: '書き出さないで閉じますか？' };
-const QUIT = { ok: '終了する', message: '書き出さないでPattyを終了しますか？' };
+const UNSAVED = '書き出していない画像';
+const CLOSE = { title: UNSAVED, ok: '閉じる', message: '書き出さないで閉じますか？' };
+/** A paste meant for another app must not take the picture away: it cannot be undone. */
+const REPLACE = { title: '画像の差し替え', ok: '差し替える', message: '貼り付けた画像に差し替えますか？' };
 /** Asks before the picture is lost. */
-function confirmLoss({ ok, message }) {
+function confirmLoss({ title, ok, message }) {
+  giveUpCarried();
+  $('confirm-title').textContent = title;
   $('confirm-message').textContent = message;
   $('confirm-ok').textContent = ok;
   $('modal').inert = true;
@@ -818,31 +911,86 @@ function confirmLoss({ ok, message }) {
   });
 }
 
-async function quitAfterAsking() {
-  if (!await confirmLoss(QUIT)) return;
-  // Not asked again on the way out.
-  unsavedPicture = false;
-  if (image) savedLooks.add(asShown());
+/** Sends to the app what it is to hold while the window is closed, or asks for it. */
+async function keptRequest(path, body) {
+  const response = await fetch(tauri.core.convertFileSrc(path, 'wip-save'), {
+    method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body,
+  });
+  if (!response.ok) throw new Error(await response.text() || String(response.status));
+  return response;
+}
+/** True until the picture from before is there again. */
+let restoring = false;
+let endRestoring;
+const restoredOnce = new Promise(done => { endRestoring = () => { restoring = false; done(); }; });
+/** How many pictures were chosen before that. */
+let chosenEarly = 0;
+/** Whether a picture that was chosen is still on its way. The app still has the one from before. */
+const pictureComing = () => restoring ? chosenEarly > 0 : loading;
+let keepFailed = false;
+/** Leaves the picture with the app until Patty quits, or nothing when it was written to a file. One line tells how it was shown, then comes its file. */
+async function keepPicture() {
+  // Closed before it was there again: the app still has it.
+  if (!tauri || restoring) return;
+  const state = { name: source?.name, type: source?.type, shape: shape.id, taste: taste.id, pictureName, views: [...views] };
   try {
-    await tauri.core.invoke('quit_from_wip');
+    // Its bytes, not the Blob: WebKit brings a Blob to the app as an empty body.
+    await keptRequest('keep', isUnsaved() ? await new Blob([`${JSON.stringify(state)}\n`, source]).arrayBuffer() : '');
   } catch (e) {
-    toast(String(e));
+    console.error('WIP の画像を残せませんでした', e);
+    // The next try closes the window without it.
+    if (keepFailed) return;
+    keepFailed = true;
+    throw new Error('WIP画像を残せませんでした');
+  }
+}
+/** A picture that was written to a file is done with, and so is what was laid out on it: each taste it was written in starts anew,
+ * but for one that was changed since. */
+function finishLayouts() {
+  if (!image || isUnsaved()) return;
+  arranged = true;
+  try {
+    for (const shown of savedLooks) {
+      const [, id] = JSON.parse(shown);
+      if (id === taste.id || savedLooks.has(leftAs.get(id))) localStorage.removeItem(ofTaste(TOUCHED, id));
+    }
+  } catch (e) {
+    console.error('WIP の配置を戻せませんでした', e);
+  }
+}
+/** What `keepPicture` left, or null. */
+async function keptPicture() {
+  if (!tauri) return null;
+  try {
+    const bytes = new Uint8Array(await (await keptRequest('kept')).arrayBuffer());
+    if (!bytes.length) return null;
+    const end = bytes.indexOf(10);
+    const state = JSON.parse(new TextDecoder().decode(bytes.subarray(0, end)));
+    return { ...state, file: new File([bytes.subarray(end + 1)], state.name, { type: state.type }) };
+  } catch (e) {
+    console.error('残していた WIP の画像を読めませんでした', e);
+    return null;
   }
 }
 
-async function closeWip() {
+/** `asks` before an update, which goes on without the picture. */
+async function closeWip({ asks = false } = {}) {
   const button = $('close');
-  // Asked already, also whether to quit: the answer is for that.
+  // Something is asked already.
   if (button.disabled || $('confirm-modal').hidden === false) return;
   if (saving) { toast(SAVING_NOW); return; }
   button.disabled = true;
   try {
     stopEditing(true);
+    // Closed now, the picture would be lost.
+    while (pictureComing()) await new Promise(done => { setTimeout(done, 20); });
     if (!keepNow() && !closeSaveFailed) {
       closeSaveFailed = true;
       throw new Error('WIPの編集を保存できませんでした');
     }
-    if (isUnsaved() && !await confirmLoss(CLOSE)) return;
+    if (asks && isUnsaved() && !await confirmLoss(CLOSE)) return;
+    await keepPicture();
+    finishLayouts();
     if (tauri) await tauri.core.invoke('close_wip');
     else window.close();
   } catch (e) {
@@ -851,7 +999,7 @@ async function closeWip() {
     button.disabled = false;
   }
 }
-$('close').addEventListener('click', closeWip);
+$('close').addEventListener('click', () => closeWip());
 window.addEventListener('wip-close-requested', async event => {
   event.preventDefault();
   // The page answers, so the next request may ask again instead of closing by force.
@@ -865,7 +1013,8 @@ function changePart(id, change) {
   keepParts();
   render();
 }
-const setSpot = (part, spot) => changePart(part.id, { spots: { ...part.spots, [shape.id]: clampSpot(shape, spot) } });
+/** Moved, resized or turned by hand, so in another shape it follows from here. */
+const setSpot = (part, spot) => changePart(part.id, { laid: undefined, spots: { ...part.spots, [shape.id]: clampSpot(shape, spot) } });
 
 /** Changes the text or the font; the start of the text stays where it is in every shape. */
 function restyle(part, change) {
@@ -878,23 +1027,34 @@ function restyle(part, change) {
 function select(id) {
   if (editing) stopEditing(true);
   letGo();
-  showMenu(null);
   selectedId = id === PICTURE && !image ? null : id;
-  showStamps(false);
+  showTextTools();
+  if (chosenText()) showStamps(false);
   render();
 }
 
-/** The second row under the picture: the stamps to choose from, or else the looks of a text, pale while none is selected. */
+/** How the next text starts. */
+const nextLook = () => ({
+  font: nextFont ?? layoutLook(accountLayout()).font ?? WIP_FONTS[0].name,
+  ...(nextColor === null ? { color: textColor() } : { color: nextColor, ownColor: true }),
+});
+/** The color the band shows, for a text that comes out of it: that of the chosen text too, if it was chosen by hand. */
+const shownColor = () => {
+  const part = chosenText();
+  if (!part) return {};
+  return { light: part.light, ...(part.ownColor ? { color: part.color, ownColor: true } : { color: textColor(part), ownColor: undefined }) };
+};
+/** The chosen text, whose looks the band changes; without one it is about the next text. */
+const chosenText = () => { const part = selected(); return part && !part.stamp ? part : null; };
+function showTextTools() { showStyle(chosenText() ?? nextLook()); }
+
+/** The stamps to choose from, in the place of the looks of a text. They stay until the button is pressed again or a text is chosen, so several can be added in a row. */
 function showStamps(on) {
-  picking = on;
-  const part = selected();
-  const isText = !picking && part !== null && !part.stamp;
-  $('stamps').hidden = !picking;
-  $('text-tools').hidden = picking;
-  for (const b of $('text-tools').querySelectorAll('button, input')) b.disabled = !isText;
-  $('add-stamp').classList.toggle('on', picking);
-  $('add-stamp').setAttribute('aria-expanded', String(picking));
-  showStyle(isText ? part : null);
+  $('stamps').hidden = !on;
+  $('text-tools').hidden = on;
+  $('add-stamp').classList.toggle('on', on);
+  $('add-text').classList.toggle('on', !on);
+  $('add-stamp').setAttribute('aria-expanded', String(on));
 }
 
 function showStyle(part) {
@@ -904,16 +1064,18 @@ function showStyle(part) {
   used.style.background = usedColor ?? '';
   used.disabled = usedColor === null;
   for (const b of $('fonts').children) {
-    const on = b.dataset.font === part?.font;
+    const on = b.dataset.font === part.font;
     b.classList.toggle('on', on);
     b.setAttribute('aria-checked', String(on));
   }
-  const on = part && (!part.ownColor ? preset : part.color === usedColor ? used : picker);
+  const on = !part.ownColor ? preset : part.color === usedColor ? used : picker;
   for (const b of [preset, used, picker]) b.classList.toggle('on', b === on);
-  if (part) picker.value = part.color;
+  picker.value = part.color;
 }
 
 function removePart(id) {
+  if (id === FRAME) { setFramed(false); select(null); return; }
+  if (id === PICTURE) { clearPicture(); return; }
   if (id === ACCOUNT_PART) hideAccount(true);
   editing = false;
   $('part-text').hidden = true;
@@ -927,9 +1089,12 @@ function removePart(id) {
 function showSelection() {
   const part = selected();
   const picture = selectedId === PICTURE && image !== null;
-  $('part').hidden = part === null && !picture;
+  const frame = selectedId === FRAME;
+  $('part').hidden = part === null && !picture && !frame;
+  $('part').classList.toggle('is-frame', frame);
   $('part').classList.toggle('is-picture', picture);
   if (picture) { showPictureBox(); return; }
+  if (frame) { showFrameBox(); return; }
   if (!part) return;
   const spot = part.spots[shape.id];
   const unit = 1 / cssPixel();
@@ -946,9 +1111,25 @@ function showSelection() {
   });
   // The × stays upright, or it would read as a +.
   $('part-remove').style.transform = `rotate(${-spot.angle}deg)`;
+  // And in sight, when its corner is not.
+  Object.assign($('part-remove').style, removeSpot(w, h, spot, unit));
   $('part').classList.toggle('is-editing', editing);
   $('part').classList.toggle('is-snapped', isSnapped(spot.angle));
   if (editing) Object.assign($('part-text').style, { font: wipFont(part.font, spot.size * unit), lineHeight: '1.3', color: part.color, width: `${Math.max(40, w + 12)}px` });
+}
+
+/** Where the × goes on a box of `w` x `h`: outside its first corner, but not further out than the edge of the image. */
+function removeSpot(w, h, spot, unit) {
+  const [border, half, out] = [1.5, 10, 5.5];
+  const a = spot.angle * Math.PI / 180;
+  const [cos, sin] = [Math.cos(a), Math.sin(a)];
+  const middle = { x: canvas.clientWidth / 2 + spot.x * unit, y: canvas.clientHeight / 2 + spot.y * unit };
+  const corner = { x: -w / 2 - out, y: -h / 2 - out };
+  const within = (v, max) => Math.min(max + 2, Math.max(-2, v));
+  const x = within(middle.x + corner.x * cos - corner.y * sin, canvas.clientWidth) - middle.x;
+  const y = within(middle.y + corner.x * sin + corner.y * cos, canvas.clientHeight) - middle.y;
+  const place = (v, size) => `${v + size / 2 - border - half}px`;
+  return { left: place(x * cos + y * sin, w), top: place(y * cos - x * sin, h) };
 }
 
 /**
@@ -974,8 +1155,16 @@ function showPictureBox() {
     top: `${canvas.clientHeight / 2 + top * unit}px`,
     transform: '',
   });
+  Object.assign($('part-remove').style, { transform: '', left: '', top: '' });
   $('part').classList.remove('is-editing');
   $('part').classList.toggle('is-snapped', isSquareAngle(view.angle));
+}
+
+/** Around the whole image, with the × only: a frame stays where it is. */
+function showFrameBox() {
+  Object.assign($('part').style, { width: `${canvas.clientWidth}px`, height: `${canvas.clientHeight}px`, left: '0', top: '0', transform: '' });
+  Object.assign($('part-remove').style, { transform: '', left: '', top: '' });
+  $('part').classList.remove('is-editing', 'is-snapped');
 }
 
 /** The part as it was when the editing began. Each change starts from it, so the place comes back when the text gets shorter again. */
@@ -1063,7 +1252,21 @@ function partAt(point) {
   }) ?? null;
 }
 
+const probe = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+/** Whether the frame is painted under the point. */
+function onFrame(point) {
+  const picture = isFramed() ? framePicture() : null;
+  if (!picture) return false;
+  const x = Math.floor((point.x / shape.w + 0.5) * picture.width);
+  const y = Math.floor((point.y / shape.h + 0.5) * picture.height);
+  probe.clearRect(0, 0, 1, 1);
+  probe.drawImage(picture, x, y, 1, 1, 0, 0, 1, 1);
+  return probe.getImageData(0, 0, 1, 1).data[3] > 127;
+}
+
 const pointers = new Map();
+/** Where the frame was pressed, until the pointer has moved a little: a drag from there moves the picture. */
+let frameAt = null;
 let movingPart = false;
 /** Where the pointers have taken the part without snapping; from the snapped place small steps would never get away. */
 let freeSpot = null;
@@ -1075,6 +1278,7 @@ let freePicture = null;
 /** Ends every drag and pinch under way. What they started from no longer fits once the selection, the shape or the picture changes. */
 function letGo() {
   pointers.clear();
+  frameAt = null;
   movingPart = false;
   freeSpot = null;
   freePicture = null;
@@ -1084,18 +1288,38 @@ function letGo() {
   stage.classList.remove('is-moving');
 }
 
+/** What was there when the drag under way began. */
+let dragFrom = null;
+const keepDragFrom = () => { dragFrom = { parts, arranged, view }; };
+/** Puts back what is being dragged, and ends the drag. False when nothing is. */
+function takeBack() {
+  if (!dragFrom || !(pointers.size || turning)) return false;
+  const was = dragFrom;
+  letGo();
+  if (parts !== was.parts) {
+    parts = was.parts;
+    if (was.arranged) untouch();
+    keepParts();
+  }
+  if (image) setView(was.view); else render();
+  return true;
+}
+
 canvas.addEventListener('pointerdown', e => {
   if (e.button !== 0 || pointers.size >= 2) return;
   if (!pointers.size) {
     const hit = partAt(at(e));
     const had = selectedId !== null;
     // Where there is no part, the picture is taken.
-    const id = hit?.id ?? (image ? PICTURE : null);
+    const frame = !hit && onFrame(at(e));
+    const id = hit?.id ?? (frame ? FRAME : image ? PICTURE : null);
     if (selectedId !== id || editing) select(id);
     movingPart = hit !== null;
-    if (!hit && !image) { if (!had) $('file').click(); return; }
+    frameAt = frame ? { x: e.clientX, y: e.clientY } : null;
+    if (!hit && !image) { if (!had && !frame) $('file').click(); return; }
   }
   canvas.setPointerCapture(e.pointerId);
+  if (!pointers.size) keepDragFrom();
   pointers.set(e.pointerId, at(e));
   stage.classList.add('is-moving');
 });
@@ -1106,7 +1330,17 @@ canvas.addEventListener('dblclick', e => {
 canvas.addEventListener('pointermove', e => {
   const from = pointers.get(e.pointerId);
   const to = at(e);
-  if (!from) { stage.classList.toggle('on-part', partAt(to) !== null); return; }
+  if (!from) {
+    const part = partAt(to) !== null;
+    stage.classList.toggle('on-part', part);
+    stage.classList.toggle('on-frame', !part && onFrame(to));
+    return;
+  }
+  if (frameAt) {
+    if (Math.hypot(e.clientX - frameAt.x, e.clientY - frameAt.y) < CARRY_FROM) return;
+    frameAt = null;
+    selectedId = PICTURE;
+  }
   const other = [...pointers].find(([id]) => id !== e.pointerId)?.[1];
   pointers.set(e.pointerId, to);
   const dx = to.x - from.x;
@@ -1120,7 +1354,7 @@ canvas.addEventListener('pointermove', e => {
       freeSpot = { ...start, x: start.x + dx, y: start.y + dy };
       const others = parts.filter(p => p !== part).map(p => spotBounds(p.spots[shape.id], boxOf(p)));
       const bounds = spotBounds(freeSpot, boxOf(part));
-      const place = snapPlace(shape, taste.border ?? WIP_BORDER, bounds, others, snapReach(bounds) * cssPixel());
+      const place = snapPlace(shape, border() ?? WIP_BORDER, bounds, others, snapReach(bounds) * cssPixel());
       showLines(place);
       setSpot(part, { ...freeSpot, x: place.x, y: place.y, angle: snapAngle(freeSpot.angle) });
       return;
@@ -1151,6 +1385,7 @@ const release = e => {
   pointers.delete(e.pointerId);
   showLines();
   if (pointers.size) return;
+  frameAt = null;
   freeSpot = null;
   freePicture = null;
   stage.classList.remove('is-moving');
@@ -1162,6 +1397,7 @@ canvas.addEventListener('lostpointercapture', release);
 // The round handle: away from the middle resizes, around it turns.
 $('part-turn').addEventListener('pointerdown', e => {
   if (turning) return;
+  keepDragFrom();
   const p = at(e);
   if (selectedId === PICTURE) {
     turning = { pointer: e.pointerId, picture: view, from: { x: p.x - view.x, y: p.y - view.y } };
@@ -1193,10 +1429,23 @@ $('part-turn').addEventListener('pointermove', e => {
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $('part-turn').addEventListener(type, e => { if (turning?.pointer === e.pointerId) turning = null; });
 $('part-remove').addEventListener('click', () => removePart(selectedId));
 window.addEventListener('keydown', e => {
-  if (picking && e.key === 'Escape') { showStamps(false); return; }
+  if (carried && e.key === 'Escape') { giveUpCarried(); return; }
+  if (e.key === 'Escape' && takeBack()) return;
+  if (e.key === 'Escape' && !$('stamps').hidden) {
+    const inside = $('stamps').contains(document.activeElement);
+    showStamps(false);
+    if (inside) $('add-stamp').focus();
+    return;
+  }
   if (selectedId === null || editing) return;
   if (e.key === 'Escape') { select(null); return; }
-  if (selectedId === PICTURE) return;
+  // It takes the chosen part (not the picture) away as Delete does, also right after a button was used: no button has this key.
+  if (isCutKey(e, isMacos)) {
+    if (selectedId === PICTURE || typesText(e.target) || !$('confirm-modal').hidden) return;
+    e.preventDefault();
+    removePart(selectedId);
+    return;
+  }
   // With a slider or a button in hand the keys are theirs; the part goes only when nothing else has them.
   const focus = document.activeElement;
   if (focus && focus !== document.body && focus !== canvas) return;
@@ -1244,6 +1493,8 @@ const histories = new Map(WIP_TASTES.map(t => [t.id, createHistory()]));
 const undoState = () => ({
   parts: { parts: parts.filter(p => p.id !== ACCOUNT_PART), accountStyle, accountHidden, arranged, shape: partsShape.id },
   name: { pictureName },
+  frame: { framed: isFramed() },
+  picture: { there: image !== null },
   view: image && { view, shape: shape.id },
 });
 const isBusy = () => !prepared || editing || pointers.size > 0 || turning !== null || gesture !== null;
@@ -1253,7 +1504,7 @@ function settle() { if (!isBusy()) histories.get(taste.id).settle(undoState()); 
 function rebase() { if (prepared) histories.get(taste.id).rebase(undoState()); }
 /** The steps that moved the picture before, or changed the name for it, belong to another one. */
 function newPicture() {
-  for (const h of histories.values()) for (const group of ['view', 'name']) h.forget(group);
+  for (const h of histories.values()) for (const group of ['picture', 'view', 'name']) h.forget(group);
   rebase();
 }
 const shapeOf = id => WIP_SHAPES.find(s => s.id === id);
@@ -1261,6 +1512,7 @@ const shapeOf = id => WIP_SHAPES.find(s => s.id === id);
 function runUndo(way) {
   if (!prepared || editing || !$('confirm-modal').hidden) return;
   letGo();
+  giveUpCarried();
   settle();
   const to = histories.get(taste.id)[way]();
   if (!to) return;
@@ -1281,9 +1533,11 @@ function runUndo(way) {
     parts = applyAccountName(accountName);
     keepParts();
   }
+  if (to.frame) setFramed(to.frame.framed);
+  if (to.picture && to.picture.there !== (image !== null)) { if (to.picture.there) restorePicture(); else clearPicture({ redone: true }); }
   if (to.view && image) setView(carriedView(shapeOf(to.view.shape), shape, to.view.view));
-  if (selectedId !== null && selectedId !== PICTURE && !selected()) select(null);
-  showStamps(picking);
+  if (selectedId === PICTURE ? !image : selectedId !== null && !selected()) select(null);
+  showTextTools();
   rebase();
   render();
 }
@@ -1298,30 +1552,7 @@ window.addEventListener('keydown', e => {
   runUndo(way);
 });
 
-// The picture's own menu: putting it back as it came.
-function showMenu(point) {
-  $('picture-menu').hidden = point === null;
-  if (point === null) return;
-  const menu = $('picture-menu');
-  const x = Math.min(point.x, canvas.clientWidth - menu.offsetWidth - 4);
-  const y = Math.min(point.y, canvas.clientHeight - menu.offsetHeight - 4);
-  Object.assign(menu.style, { left: `${x}px`, top: `${y}px` });
-}
-canvas.addEventListener('contextmenu', e => {
-  e.preventDefault();
-  if (!image || partAt(at(e))) { showMenu(null); return; }
-  if (selectedId !== PICTURE) select(PICTURE);
-  const r = canvas.getBoundingClientRect();
-  showMenu({ x: e.clientX - r.left, y: e.clientY - r.top });
-});
-$('picture-reset').addEventListener('click', () => {
-  showMenu(null);
-  if (image) setView(clampWipView(placed(), shape, CENTER));
-});
-window.addEventListener('pointerdown', e => { if (!$('picture-menu').contains(e.target)) showMenu(null); }, true);
-window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('picture-menu').hidden) { e.stopImmediatePropagation(); showMenu(null); } }, true);
-window.addEventListener('blur', () => showMenu(null));
-$('clear').addEventListener('click', clearPicture);
+canvas.addEventListener('contextmenu', e => e.preventDefault());
 $('empty').addEventListener('click', () => $('file').click());
 $('file').addEventListener('change', e => { load(e.target.files[0]); e.target.value = ''; });
 
@@ -1338,6 +1569,24 @@ window.addEventListener('drop', e => {
   load(e.dataTransfer.files[0]);
 });
 
+// WebKit pastes outside of a text field only when this is taken.
+window.addEventListener('beforepaste', e => { if (!typesText(e.target)) e.preventDefault(); });
+window.addEventListener('paste', async e => {
+  if (typesText(e.target)) return;
+  e.preventDefault();
+  if (!$('confirm-modal').hidden) return;
+  // Read now: the files are gone once the event is over.
+  const file = pastedPicture(e.clipboardData?.files);
+  if (!file) { toast('クリップボードに画像がありません'); return; }
+  if (image && !await confirmLoss(REPLACE)) return;
+  load(file);
+});
+window.addEventListener('keydown', e => {
+  if (!isCopyKey(e, isMacos) || typesText(e.target)) return;
+  e.preventDefault();
+  if (!e.repeat && $('confirm-modal').hidden) SAVE_FORMATS.copy();
+});
+
 const PSD = 'image/vnd.adobe.photoshop';
 /** The image that was drawn on `flat`, with its layers. */
 function layeredFile(flat, picture, size, shownView, shownLook, shownShape, shownParts, shownStamps) {
@@ -1351,8 +1600,9 @@ function layeredFile(flat, picture, size, shownView, shownLook, shownShape, show
   return encodePsd({ width, height, flat: flat.getContext('2d').getImageData(0, 0, width, height).data, layers });
 }
 
-async function save(type, [width, height], ext) {
-  if (saving || loading || !image || !prepared || !framePicture()) return;
+/** Writes the image to a file, or with `copy` puts it on the clipboard. */
+async function save(type, [width, height], ext, { copy = false } = {}) {
+  if (saving || loading || !image || !prepared || !frameReady()) return;
   saving = true;
   updateSaveButtons();
   try {
@@ -1368,10 +1618,9 @@ async function save(type, [width, height], ext) {
     const shownShape = shape;
     const shownParts = parts.filter(p => !p.sample);
     const shownStamps = new Map(stamps);
-    const leftOut = shownParts.length < parts.length;
     const shown = asShown();
     const picture = await shrunk(from, size) ?? from;
-    if (image !== from) { toast('書き出しの途中で画像が替わりました'); return; }
+    if (image !== from) { toast('書き出し中に画像が変更されました'); return; }
     const layered = drawWithNoise(() => {
       drawWip(out.getContext('2d'), width, height, picture, size, shownView, shownLook);
       drawWipParts(out.getContext('2d'), width, height, shownParts, shownShape.id, shownStamps);
@@ -1382,7 +1631,7 @@ async function save(type, [width, height], ext) {
     if (blob?.type !== type) throw new Error('指定の形式で画像を圧縮できませんでした');
     if (tauri) {
       // Use the WebView's binary request body without Tauri invoke's JSON fallback.
-      const url = new URL(tauri.core.convertFileSrc('save', 'wip-save'));
+      const url = new URL(tauri.core.convertFileSrc(copy ? 'copy' : 'save', 'wip-save'));
       url.searchParams.set('name', fileName);
       let response;
       try {
@@ -1392,15 +1641,26 @@ async function save(type, [width, height], ext) {
           body: await blob.arrayBuffer(),
         });
       } catch (e) {
-        throw new Error(`画像データを送れませんでした: ${e}`);
+        throw new Error(`画像データを送信できませんでした: ${e}`);
       }
-      if (!response.ok) throw new Error(await response.text() || `保存要求に失敗しました (${response.status})`);
+      if (!response.ok) throw new Error(await response.text() || `${copy ? 'コピー' : '保存'}できませんでした (${response.status})`);
       // 202: the dialog was closed without saving.
-      if (response.status !== 202 && image === from) {
-        unsavedPicture = false;
-        savedLooks.add(shown);
+      if (response.status !== 202) {
+        if (image === from) {
+          unsavedPicture = false;
+          savedLooks.add(shown);
+        } else if (removed?.image === from) {
+          // Taken away meanwhile: it is still saved when it is put back.
+          removed.unsaved = false;
+          savedLooks.add(shown);
+        }
       }
-      if (response.status !== 202 && leftOut) toast(`見本の${ACCOUNT_SAMPLE}は入れていません`);
+      if (copy) toastOnPicture('クリップボードに保存しました');
+      return;
+    }
+    if (copy) {
+      await navigator.clipboard.write([new ClipboardItem({ [type]: blob })]);
+      toastOnPicture('クリップボードに保存しました');
       return;
     }
     const a = document.createElement('a');
@@ -1409,8 +1669,9 @@ async function save(type, [width, height], ext) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   } catch (e) {
-    console.error('画像を書き出せませんでした', e);
-    toast(tauri ? `画像を書き出せませんでした: ${e?.message ?? e}` : '画像を書き出せませんでした');
+    const failed = copy ? 'クリップボードに保存できませんでした' : '画像を書き出せませんでした';
+    console.error(failed, e);
+    toast(tauri ? `${failed}: ${e?.message ?? e}` : failed);
   } finally {
     saving = false;
     updateSaveButtons();
@@ -1418,6 +1679,8 @@ async function save(type, [width, height], ext) {
 }
 
 const SAVE_FORMATS = {
+  // The size of the JPEG: it is for posting, and a larger one is a burden on the clipboard.
+  copy: () => save('image/png', shape.jpeg, 'png', { copy: true }),
   png: () => save('image/png', shape.png, 'png'),
   jpeg: () => save('image/jpeg', shape.jpeg, 'jpg'),
   psd: () => save(PSD, shape.png, 'psd'),
@@ -1431,10 +1694,15 @@ function showSaveMenu(on) {
   $('save').setAttribute('aria-expanded', String(on));
   if (!on) return;
   const at = $('save').getBoundingClientRect();
-  menu.style.width = `${Math.max(at.width, 96)}px`;
+  menu.style.minWidth = `${Math.max(at.width, 96)}px`;
   menu.style.left = `${at.right - menu.offsetWidth}px`;
   menu.style.top = `${Math.max(8, at.top - 4 - menu.offsetHeight)}px`;
 }
+$('copy').addEventListener('click', async e => {
+  await SAVE_FORMATS.copy();
+  // From the keyboard, stay on the button; it was disabled meanwhile.
+  if (e.detail === 0 && document.activeElement === document.body) $('copy').focus();
+});
 $('save').addEventListener('click', e => {
   showSaveMenu($('save-menu').hidden);
   // From the keyboard, go on to the list.
@@ -1499,8 +1767,8 @@ function stampPart(stamp, place) {
 }
 /** What the taste lays out, but for the account name. */
 const firstParts = today => taste.layout.filter(p => p.what !== 'account').map(p => p.stamp
-  ? stampPart(p.stamp, layoutPlace(p))
-  : newPart(p.what === 'day' ? today : p.text, layoutPlace(p), { ...layoutLook(p), ...(p.what === 'day' && { day: today }) }));
+  ? { ...stampPart(p.stamp, layoutPlace(p)), laid: true }
+  : newPart(p.what === 'day' ? today : p.text, layoutPlace(p), { ...layoutLook(p), ...(p.what === 'day' && { day: today }), laid: true }));
 function arrange() {
   accountStyle = undefined;
   parts = firstParts(wipDay(new Date()));
@@ -1576,7 +1844,7 @@ function applyAccountName(name) {
   const sample = shown ? undefined : true;
   const account = accountStyle
     ? { ...accountStyle, text, sample }
-    : newPart(text, layoutPlace(accountLayout()), { ...layoutLook(accountLayout()), id: ACCOUNT_PART, sample });
+    : newPart(text, layoutPlace(accountLayout()), { ...layoutLook(accountLayout()), id: ACCOUNT_PART, sample, laid: true });
   accountStyle = { ...account, text: '', sample: undefined };
   return inLayers([account, ...otherParts]);
 }
@@ -1587,6 +1855,9 @@ function storedParts() {
     if (trialParams.has('reset')) {
       for (const { id } of WIP_TASTES) for (const key of [STORE, TOUCHED, SEEN_IN]) localStorage.removeItem(ofTaste(key, id));
       localStorage.removeItem(ACCOUNT_HIDDEN);
+      localStorage.removeItem(FRAMELESS);
+      frameless.clear();
+      showFrameItem();
       history.replaceState(null, '', location.pathname);
       trialParams.delete('reset');
       return null;
@@ -1602,8 +1873,8 @@ function storedParts() {
   }
 }
 
-function addText() {
-  const part = clearOfButton(newPart('text', () => ({ x: 0, y: 0, size: WIP_TEXT_SIZE * 3, side: 0 })));
+const firstText = (look = {}) => newPart('text', () => ({ x: 0, y: 0, size: WIP_TEXT_SIZE * 3, side: 0 }), { ...nextLook(), ...look });
+function addText(part = clearOfButton(firstText())) {
   parts = [...parts, part];
   touch();
   keepParts();
@@ -1617,26 +1888,20 @@ function addAccount() {
   keepParts();
   select(ACCOUNT_PART);
 }
-/** Everything as the taste lays it out, or nothing at all. The picture stays. Either can be taken back, so it does not ask. */
+/** Everything as the taste lays it out, with the picture where it came in. It can be taken back, so it does not ask. */
 function resetParts() {
   pictureName = null;
   hideAccount(false);
   untouch();
   arrange();
+  setFramed(true);
+  if (image) setView(clampWipView(placed(), shape, CENTER));
   partsShape = shape;
-  settle();
-}
-function removeParts() {
-  hideAccount(true);
-  parts = [];
-  touch();
-  keepParts();
-  select(null);
   settle();
 }
 /** A menu below its button, with the left edges in line. `choose` gets the item. Returns what shows or hides it. */
 function dropMenu(button, menu, width, choose) {
-  const items = () => [...menu.querySelectorAll('button')];
+  const items = () => [...menu.querySelectorAll('button:not(:disabled)')];
   const show = (on, byKey = false) => {
     if (menu.hidden === !on) return;
     menu.hidden = !on;
@@ -1675,22 +1940,121 @@ function dropMenu(button, menu, width, choose) {
   return show;
 }
 const showAddMenu = dropMenu($('add-text'), $('add-menu'), 148, item => { if (item.dataset.add === 'account') addAccount(); else addText(); });
+/** Makes a text come out of `button` when it is dragged to the picture; `look` is what that has of its own. */
+function carriesText(button, look = () => ({})) {
+  carriedFrom(button, {
+    make: () => firstText(look()),
+    look: (part, size) => {
+      const ghost = document.createElement('span');
+      ghost.textContent = part.text;
+      Object.assign(ghost.style, { font: wipFont(part.font, size), lineHeight: '1.3', color: part.color, textAlign: 'center', whiteSpace: 'nowrap' });
+      return ghost;
+    },
+    add: addText,
+  });
+}
+carriesText($('add-text'));
 // The name is offered only while it is taken away; otherwise the button adds a text at once.
 $('add-text').addEventListener('click', e => {
   if (!accountHidden) { addText(); return; }
   showAddMenu($('add-menu').hidden, e.detail === 0);
 });
-const showResetMenu = dropMenu($('reset'), $('reset-menu'), 184, item => { if (item.dataset.reset === 'first') resetParts(); else removeParts(); });
-$('reset').addEventListener('click', e => showResetMenu($('reset-menu').hidden, e.detail === 0));
-$('add-stamp').addEventListener('click', () => {
-  const on = !picking;
-  select(null);
+$('reset').addEventListener('click', resetParts);
+$('add-stamp').addEventListener('click', e => {
+  const on = $('stamps').hidden;
   showStamps(on);
+  // From the keyboard, go on to the list.
+  if (on && e.detail === 0) $('stamps').querySelector('button:not([hidden], :disabled)')?.focus();
 });
-$('stamps').append(...WIP_STAMPS.map(s => {
+
+function addStamp(part) {
+  parts = inLayers([...parts, part]);
+  touch();
+  keepParts();
+  select(part.id);
+}
+/** Moved aside while another part lies at the very same place, so stamps added in a row do not hide each other. */
+function besideOthers(part) {
+  const step = 0.04;
+  const taken = ({ x, y }) => parts.some(p => Math.hypot(p.spots[shape.id].x - x, p.spots[shape.id].y - y) < step / 2);
+  let moved = part;
+  for (let i = 0; i < 10 && taken(moved.spots[shape.id]); i++) {
+    // Without a picture they stay above its button.
+    moved = { ...moved, spots: Object.fromEntries(WIP_SHAPES.map(s => {
+      const spot = moved.spots[s.id];
+      return [s.id, clampSpot(s, { ...spot, x: spot.x + step, y: spot.y + (image ? step : 0) })];
+    })) };
+  }
+  return moved;
+}
+
+const CARRY_FROM = 5;
+function dropCarried() {
+  carried?.ghost?.remove();
+  carried = null;
+}
+/** Its button is still held, and letting it go is a click that must not add anything. */
+function giveUpCarried() {
+  if (!carried) return;
+  dropCarried();
+  wasCarried = true;
+}
+const isWithin = (box, e) => e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
+/** The part as large as it will be on the picture, under the pointer. */
+function carry(e) {
+  if (!carried.ghost) {
+    if (Math.hypot(e.clientX - carried.from.x, e.clientY - carried.from.y) < CARRY_FROM) return;
+    wasCarried = true;
+    const part = carried.make();
+    const box = boxOf(part);
+    const long = part.spots[shape.id].size / cssPixel();
+    const ghost = carried.look(part, long);
+    ghost.classList.add('wip-ghost');
+    ghost.style.width = `${box.w * long}px`;
+    ghost.style.height = `${box.h * long}px`;
+    document.body.append(ghost);
+    carried.ghost = ghost;
+  }
+  carried.ghost.style.left = `${e.clientX}px`;
+  carried.ghost.style.top = `${e.clientY}px`;
+}
+/** Lets it go: on the picture it is added there, elsewhere nothing happens. */
+function placeCarried(e) {
+  const { make, add, ghost } = carried;
+  dropCarried();
+  if (!ghost || !isWithin(canvas.getBoundingClientRect(), e)) return;
+  const part = make();
+  const spot = clampSpot(shape, { ...part.spots[shape.id], ...at(e) });
+  // In the other shapes it goes to the same place, as when it is moved there by hand.
+  add({ ...part, spots: Object.fromEntries(WIP_SHAPES.map(s => [s.id, s.id === shape.id ? spot : carrySpot(shape, s, spot, boxOf(part))])) });
+}
+/** Lets `button` be dragged to the picture. `make` gives the new part, `look` its ghost, and `add` puts it on the picture. */
+function carriedFrom(button, { make, look, add }) {
+  const mine = e => carried?.pointer === e.pointerId;
+  button.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || carried || !prepared) return;
+    wasCarried = false;
+    carried = { pointer: e.pointerId, from: { x: e.clientX, y: e.clientY }, make, look, add, ghost: null };
+    button.setPointerCapture(e.pointerId);
+  });
+  button.addEventListener('pointermove', e => { if (mine(e)) carry(e); });
+  button.addEventListener('pointerup', e => { if (mine(e)) placeCarried(e); });
+  for (const type of ['pointercancel', 'lostpointercapture']) button.addEventListener(type, e => { if (mine(e)) dropCarried(); });
+  button.addEventListener('click', e => {
+    if (!wasCarried || e.detail === 0) return;
+    wasCarried = false;
+    e.stopImmediatePropagation();
+  }, true);
+}
+
+// Puts the frame back.
+$('frame-item').addEventListener('click', () => { setFramed(true); select(FRAME); });
+$('stamp-list').append(...WIP_STAMPS.map(s => {
   const b = document.createElement('button');
   b.type = 'button';
   b.dataset.stamp = s.id;
+  b.classList.toggle('small', SMALL_IN_LIST.has(s.id));
+  b.classList.toggle('large', LARGE_IN_LIST.has(s.id));
   b.disabled = true;
   b.title = s.label;
   b.setAttribute('aria-label', s.label);
@@ -1699,12 +2063,21 @@ $('stamps').append(...WIP_STAMPS.map(s => {
   picture.alt = '';
   picture.draggable = false;
   b.append(picture);
-  b.addEventListener('click', () => {
-    const part = clearOfButton(stampPart(s.id, () => ({ x: 0, y: 0, size: s.size ?? STAMP_SIZE })));
-    parts = inLayers([...parts, part]);
-    touch();
-    keepParts();
-    select(part.id);
+  const make = () => stampPart(s.id, () => ({ x: 0, y: 0, size: s.size ?? STAMP_SIZE }));
+  carriedFrom(b, {
+    make,
+    look: () => {
+      const ghost = document.createElement('img');
+      ghost.src = stampSrc(s, toneIds[s.taste]);
+      ghost.alt = '';
+      return ghost;
+    },
+    add: part => { b.blur(); addStamp(part); },
+  });
+  b.addEventListener('click', e => {
+    // With the button in hand, Delete would not reach the stamp that was just added.
+    if (e.detail > 0) b.blur();
+    addStamp(besideOthers(clearOfButton(make())));
   });
   return b;
 }));
@@ -1718,26 +2091,30 @@ $('fonts').append(...WIP_FONTS.map(f => {
   b.title = f.label ?? f.name;
   b.setAttribute('role', 'radio');
   b.setAttribute('aria-label', f.label ?? f.name);
-  b.addEventListener('click', () => { if (!selected() || selected().stamp) return; restyle(selected(), { font: f.name }); showStyle(selected()); });
+  carriesText(b, () => ({ font: f.name, ...shownColor() }));
+  b.addEventListener('click', () => {
+    const part = chosenText();
+    if (part) restyle(part, { font: f.name }); else nextFont = f.name;
+    showTextTools();
+  });
   return b;
 }));
-// The system's color panel can stay open after the text is let go.
 /** `own`: chosen by hand, so it stays whatever the frame is. */
-const pickColor = (color, own) => { if (!selected() || selected().stamp) return; changePart(selectedId, { color, ownColor: own || undefined }); showStyle(selected()); };
-function showColors() {
-  const part = selected();
-  showStyle(part && !part.stamp ? part : null);
+function pickColor(color, own) {
+  const part = chosenText();
+  if (part) changePart(part.id, { color, ownColor: own || undefined }); else nextColor = own ? color : null;
+  showTextTools();
 }
 $('colors').append((() => {
   const b = document.createElement('button');
   b.type = 'button';
   b.setAttribute('aria-label', '配色の色');
-  b.addEventListener('click', () => pickColor(textColor(selected()), false));
+  b.addEventListener('click', () => pickColor(textColor(chosenText()), false));
   return b;
 })(), (() => {
   const b = document.createElement('button');
   b.type = 'button';
-  b.setAttribute('aria-label', '前に選んだ色');
+  b.setAttribute('aria-label', '最近使った色');
   b.addEventListener('click', () => pickColor(usedColor, true));
   return b;
 })(), (() => {
@@ -1745,7 +2122,6 @@ $('colors').append((() => {
   input.type = 'color';
   input.setAttribute('aria-label', 'ほかの色');
   input.addEventListener('input', () => {
-    if (!selected() || selected().stamp) return;
     usedColor = input.value.toUpperCase();
     try {
       localStorage.setItem(USED_COLOR, usedColor);
@@ -1763,12 +2139,18 @@ try {
   console.error('WIP の色を読めませんでした', e);
 }
 try {
+  const ids = JSON.parse(localStorage.getItem(FRAMELESS));
+  if (Array.isArray(ids)) for (const { id } of WIP_TASTES) if (ids.includes(id)) frameless.add(id);
+} catch (e) {
+  console.error('フレームの有無を読めませんでした', e);
+}
+try {
   const color = localStorage.getItem(USED_COLOR);
   if (/^#[0-9A-F]{6}$/.test(color)) usedColor = color;
 } catch (e) {
   console.error('WIP の文字の色を読めませんでした', e);
 }
-showStamps(false);
+showTextTools();
 const today = wipDay(new Date());
 try {
   accountHidden = localStorage.getItem(ACCOUNT_HIDDEN) === '1';
@@ -1787,9 +2169,19 @@ function readParts() {
   parts = (stored ?? []).filter(p => p.id !== ACCOUNT_PART).map(p => retoned(p, textColor(p)));
   partsRead = stored !== null;
 }
+restoring = true;
+const kept = await keptPicture();
+if (kept) {
+  taste = WIP_TASTES.find(t => t.id === kept.taste) ?? taste;
+  shape = shapeOf(kept.shape) ?? shape;
+}
 setTaste(taste);
 readParts();
 setShape(shape);
+// The sign to choose a picture is not shown while one is on its way.
+if (kept) $('empty').hidden = true;
+const restored = load(kept?.file, kept);
+restored.then(endRestoring);
 
 /** The map of where `picture` is painted. */
 function inkOf(picture) {
@@ -1817,7 +2209,7 @@ async function loadStamp(stamp) {
     return read;
   }));
   inks.set(id, inkOf(picture));
-  for (const b of $('stamps').children) if (b.dataset.stamp === id) b.disabled = false;
+  for (const b of $('stamp-list').children) if (b.dataset.stamp === id) b.disabled = false;
 }
 // The canvas does not wait for fonts by itself, and the widths are measured with them. A font that is not there gives an empty list.
 async function loadFont({ name: family }) {
@@ -1835,6 +2227,7 @@ for (const [results, what] of [[stampResults, 'スタンプ'], [fontResults, '�
   for (const r of failed) console.error(r.reason);
   toast(`${what}を読み込めませんでした`);
 }
+await restored;
 // The tone can have been changed meanwhile.
 parts = parts.map(p => retoned(p, textColor(p)));
 if (accountStyle) accountStyle = retoned(accountStyle, textColor(accountStyle));

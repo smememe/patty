@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyProfileBindings, copySources, findProfileForApp } from '../src/js/profile-source.js';
+import { copyProfileBindings, copySources, findProfileForApp, menuPasteRefusal, usesMenu } from '../src/js/profile-source.js';
 
 const key = { type: 'key', key: 'KeyP', mods: ['cmd'], hold: false };
 const menu = { type: 'menu', path: ['ファイル', '保存'] };
@@ -43,7 +43,7 @@ test('copies all device bindings and their settings independently', () => {
         longLabel: '鉛筆', longIconImage: 'a'.repeat(32), longHighlight: '#00FF00',
         longHighlightStart: 0, longHighlightEnd: 1, longPress: macro({ type: 'wait', ms: 50 }, key),
       },
-      'fm1/knob.KNOB1:cw': { press: key, repeat: 4 },
+      'fm1/knob.KNOB1:cw': { press: key },
       'smc-1/pad.1': { press: { ...key, hold: true } },
       'smc-2/pad.1': { label: 'ラベル' },
     },
@@ -61,7 +61,7 @@ test('clears menu slots and their decoration, leaving the other slot intact', ()
     id: 'app:finder', name: 'Finder',
     bindings: {
       'fm1/btn.FX': { label: '保存', icon: 'save', press: menu },
-      'fm1/knob.KNOB1:cw': { label: 'ズーム', press: menu, repeat: 4 },
+      'fm1/knob.KNOB1:cw': { label: 'ズーム', press: menu },
       'fm1/btn.HOME': {
         label: '保存', iconImage: 'b'.repeat(32), highlight: '#FF0000', highlightStart: 0, highlightEnd: 2, press: menu,
         longLabel: 'ペン', longIcon: 'pen', longPress: key,
@@ -97,4 +97,64 @@ test('drops menu steps in both slots and keeps the remaining macro order and lab
     'fm1/btn.HOME': { label: 'タップ', press: macro(key, wait, text), longLabel: '長押し', longPress: macro(text, key) },
   });
   assert.deepEqual(copyProfileBindings(source, '/System/Applications/Finder.app'), source.bindings);
+});
+
+test('a menu item is found by itself and as a step of a macro', () => {
+  const menu = { type: 'menu', path: ['編集', '変形'] };
+  const key = { type: 'key', key: 'KeyA', mods: [], hold: false };
+  assert.equal(usesMenu(menu), true);
+  assert.equal(usesMenu({ type: 'sequence', steps: [key, menu] }), true);
+  assert.equal(usesMenu({ type: 'sequence', steps: [key] }), false);
+  assert.equal(usesMenu(key), false);
+  assert.equal(usesMenu(undefined), false);
+});
+
+test('a menu item is only pasted into a profile of the app it is from', () => {
+  const menu = { type: 'menu', path: ['編集', '変形'] };
+  const key = { type: 'key', key: 'KeyA', mods: [], hold: false };
+  const macro = { type: 'sequence', steps: [key, menu] };
+  const csp = { app: '/Applications/CLIP STUDIO PAINT.app', name: 'CLIP STUDIO PAINT' };
+  const to = (app, id = 'p1') => ({ id, name: app, app });
+  const other = 'は、CLIP STUDIO PAINTのプロファイルで設定してください';
+  assert.equal(menuPasteRefusal([menu], csp, to('Safari')), other);
+  assert.equal(menuPasteRefusal([key, macro], csp, to('Safari')), other);
+  assert.equal(menuPasteRefusal([key, undefined], csp, to('Safari')), null);
+  assert.equal(menuPasteRefusal([menu], csp, to('CLIP STUDIO PAINT')), null);
+  assert.equal(menuPasteRefusal([menu], csp, { id: 'p1', name: 'clip studio paint' }), null, 'an old profile has only a name');
+  assert.equal(menuPasteRefusal([menu], null, to('Safari')), null, 'copied in 標準: the app is not known');
+  assert.equal(menuPasteRefusal([menu], csp, to(undefined, 'common')), other);
+  assert.equal(menuPasteRefusal([menu], null, to(undefined, 'common')), 'は、メニューを選択したアプリケーションのプロファイルで設定してください');
+});
+
+test('another version of the same app takes them', () => {
+  const menu = { type: 'menu', path: ['File'] };
+  const pasted = (a, b) => menuPasteRefusal([menu], { app: a, name: a }, { id: 'p1', name: b, app: b }) === null;
+  assert.equal(pasted('Adobe Photoshop 2026', 'Adobe Photoshop 2027'), true);
+  assert.equal(pasted('Adobe Photoshop 2026', 'Adobe Photoshop (Beta)'), true);
+  assert.equal(pasted('Ableton Live 12 Suite', 'Ableton Live 11 Suite'), true);
+  assert.equal(pasted('Adobe Photoshop 2026', 'Adobe Illustrator 2026'), false);
+  assert.equal(pasted('2048', '1984'), false);
+  assert.equal(pasted('2048', '2048 (Beta)'), true);
+});
+
+test('a copy for another version of the same app keeps the menu items', () => {
+  const bindings = { 'fm1/btn.FX': { label: '保存', press: menu, longPress: macro(key, menu) } };
+  const source = { id: 'p1', name: 'Adobe Photoshop 2026', app: 'Adobe Photoshop 2026', bindings };
+  assert.deepEqual(copyProfileBindings(source, 'Adobe Photoshop 2027'), bindings);
+  assert.deepEqual(copyProfileBindings(source, 'Adobe Illustrator 2026'), { 'fm1/btn.FX': { longPress: macro(key) } });
+});
+
+test('a copy for another app has no menu steps still to be set, nor what was there before', () => {
+  const text = { type: 'text', text: 'a' };
+  const menu = { type: 'menu', path: [] };
+  const macro = (...steps) => ({ type: 'sequence', steps });
+  const source = { id: 'app:a', name: 'A', app: 'A', bindings: {
+    menu: { press: macro(text), pressDraft: macro(text, menu) },
+    unset: { press: macro(text), pressDraft: macro(text, menu, { type: 'open', target: '', was: [text] }) },
+    former: { pressDraft: { type: 'open', target: '', was: [{ type: 'url', url: 'https://example.com/' }] } },
+  } };
+  assert.deepEqual(copyProfileBindings(source, 'B'), {
+    menu: { press: macro(text) },
+    unset: { press: macro(text), pressDraft: macro(text, { type: 'open', target: '' }) },
+  });
 });

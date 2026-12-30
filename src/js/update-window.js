@@ -9,9 +9,9 @@ export function sizeText(received, total) {
 /**
  * The window that downloads the new version and restarts into it.
  * `start(attempt, version)`, `cancel(attempt)` and `install(attempt)` go to the app, which answers
- * through `step` with the number it was given.
+ * through `step` with the number it was given. `mayRestart` resolves to false when the user would rather not yet.
  */
-export function updateWindow(modal, { start, cancel, install, openPage, newAttempt = Date.now }) {
+export function updateWindow(modal, { start, cancel, install, openPage, mayRestart = async () => true, newAttempt = Date.now }) {
   const $ = name => modal.querySelector(`[data-update="${name}"]`);
   let state = 'closed';
   let version = '';
@@ -73,8 +73,13 @@ export function updateWindow(modal, { start, cancel, install, openPage, newAttem
   $('later').addEventListener('click', close);
   $('close').addEventListener('click', close);
   $('page').addEventListener('click', () => { close(); openPage(); });
-  $('restart').addEventListener('click', () => {
-    show('installing', '入れ替え中…', ['restart']);
+  let asking = false;
+  $('restart').addEventListener('click', async () => {
+    if (asking) return;
+    asking = true;
+    const goes = await mayRestart().finally(() => { asking = false; });
+    if (!goes || state === 'closed') return;
+    show('installing', '更新中…', ['restart']);
     run(() => install(attempt));
   });
 

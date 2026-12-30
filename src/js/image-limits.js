@@ -6,8 +6,8 @@ export const IMAGE_MAX_BYTES = 20 * 1024 * 1024;
 /** Pictures with more pixels are not opened; the size comes from the header, before decoding. */
 export const IMAGE_MAX_SIDE = 5000;
 // Said as a width and a height, which is also what is checked: "megapixels" tells a user nothing.
-export const IMAGE_TOO_LARGE = `画像が大きすぎます。${IMAGE_MAX_SIDE}×${IMAGE_MAX_SIDE}px・${IMAGE_MAX_BYTES / (1024 * 1024)}MBまでの画像を選んでください`;
-export const IMAGE_UNREADABLE = '開けない画像です';
+export const IMAGE_TOO_LARGE = `画像が大きすぎます。${IMAGE_MAX_SIDE}×${IMAGE_MAX_SIDE}px・${IMAGE_MAX_BYTES / (1024 * 1024)}MBまでの画像を選択してください`;
+export const IMAGE_UNREADABLE = '画像を開けません';
 
 /** Why a file cannot be opened, or null when it can. */
 export function refusal(bytes, width, height) {

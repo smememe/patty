@@ -6,6 +6,7 @@ import {
   DEFAULT_PAPER_SIZE,
   DEVICE_PNG_LONG_EDGE_PX,
   PAPER_SIZES,
+  pickedDevices,
   SCREEN_BODY_COLOR,
   buildCheatsheetDeviceSvg,
   buildCheatsheetPageSvg,
@@ -134,6 +135,27 @@ describe('cheatsheet printing', () => {
     assert.equal(new Set(collision.map(n => n.toLowerCase())).size, 3, 'all filenames must be unique');
     assert.equal(collision[2], 'P_FM-1_01.png');
     assert.deepEqual(collision.slice(0, 2), ['P_FM-1_02.png', 'P_FM-1_03.png']);
+  });
+
+  test('the floating cheat sheet keeps names without an action, greyed out', () => {
+    const show = (b, o = {}) => printDisplayEntry(b, actionText, id => `data:image/png;base64,${id}`, { showNoAction: true, ...o });
+    const press = { type: 'key', key: 'KeyS', mods: ['cmd'], hold: false };
+    const pick = ({ tap, icon, tapNoAction, long, longNoAction }) => ({ tap, icon, tapNoAction, long, longNoAction });
+    assert.equal(show(null), null);
+    assert.equal(show({}), null);
+    assert.deepEqual(pick(show({ label: '名前だけ', icon: 'brush' })), { tap: '名前だけ', icon: 'brush', tapNoAction: true, long: null, longNoAction: false });
+    assert.deepEqual(pick(show({ press, label: '保存', longLabel: '別名' })), { tap: '保存', icon: null, tapNoAction: false, long: '別名', longNoAction: true });
+    assert.deepEqual(pick(show({ longPress: press, longLabel: '保存' })), { tap: null, icon: null, tapNoAction: false, long: '保存', longNoAction: false });
+    assert.deepEqual([show({ iconImage: 'x' }).tapNoAction, show({ label: 'A', highlight: '#FF0000', highlightStart: 0, highlightEnd: 1 }).highlight], [true, '#FF0000']);
+
+    const entry = {
+      device: { id: 'fm1', name: 'FM-1', layout: 'fm1' },
+      layout: fm1Layout,
+      assigned: key => show(key === 'btn.FX' ? { label: '名前だけ' } : null),
+    };
+    const svg = buildCheatsheetDeviceSvg({ entry, bodyColor: SCREEN_BODY_COLOR, largeText: true });
+    const find = n => (n.getAttribute?.('data-control') === 'btn.FX' ? n : (n.children ?? []).map(find).find(Boolean));
+    assert.match(find(svg).getAttribute('class'), /tap-no-action/);
   });
 
   test('printDisplayEntry leaves action-less controls blank and formats active bindings', () => {
@@ -279,6 +301,24 @@ describe('cheatsheet printing', () => {
     assert.equal(walk(selGroup, e => e.tag === 'svg' && hasClass(e, 'assign-icon')).length, 1);
     const knob1 = walk(fm1Page, e => e.tag === 'g' && e.getAttribute('data-control') === 'knob.KNOB1')[0];
     assert.deepEqual(walk(knob1, e => e.tag === 'text' && hasClass(e, 'assign')).map(e => e.textContent), ['↻ 拡大']);
+    // A knob has only its actions: no name, and nothing for a direction without one. In colour as well.
+    const colour = buildCheatsheetDeviceSvg({ entry: { device: { id: 'fm1', name: 'FM-1' }, layout: fm1Layout, assigned: k => (k === 'knob.KNOB1:cw' ? { tap: '拡大' } : null) }, bodyColor: SCREEN_BODY_COLOR });
+    for (const svg of [fm1Page, colour]) {
+      const knobs = walk(svg, e => e.tag === 'g' && hasClass(e, 'knob'));
+      assert.equal(knobs.length, 8);
+      assert.deepEqual(knobs.flatMap(k => walk(k, e => e.tag === 'text')).map(e => e.textContent), ['↻ 拡大']);
+    }
+
+    // Under MASTER stands what it sets: the section as the other names, the item on white in the colour of the body, or a dark one where that is too light.
+    const master = (color, masterSets) => walk(walk(buildCheatsheetDeviceSvg({ entry: { device: { id: 'fm1', name: 'FM-1', color }, layout: fm1Layout, assigned: () => null, masterSets }, bodyColor: SCREEN_BODY_COLOR }),
+      e => e.tag === 'g' && e.getAttribute('data-control') === 'knob.MASTER')[0], e => e.tag === 'text' || hasClass(e, 'assign-hl-bg')).map(e => [e.textContent, e.getAttribute('fill')]);
+    for (const [color, ink] of [['orange-orange', '#FF6A2B'], ['pink-purple', '#4A1F40'], ['white-black', '#3A2E24'], ['black-black', '#6E6662']]) {
+      const [section, ground, item] = master(color, ['A', 'B']);
+      assert.equal(section[0], 'A');
+      assert.equal(ground[1], '#FFFFFF');
+      assert.deepEqual(item, ['B', ink], color);
+    }
+    assert.deepEqual(master('orange-orange', null), []);
 
     // Hover shadow is neutralized inside the embedded cheat sheet styles
     assert.ok(walk(fm1Page, e => e.tag === 'style')[0].textContent.includes('filter: none'));
@@ -560,4 +600,15 @@ describe('cheatsheet printing', () => {
     assert.ok(css.includes('#7CE3BF'), 'embedded CSS carries the white-mint key colour');
     assert.ok(!css.includes('#CE9FED'), 'on-screen pink-purple colour is not used');
   });
+});
+
+test('the first device is printed until one is ticked or unticked, and that is kept', () => {
+  const ids = ['a', 'b', 'c'];
+  assert.deepEqual(pickedDevices(ids, null), ['a']);
+  assert.deepEqual(pickedDevices(ids, ['b', 'a']), ['a', 'b']);
+  assert.deepEqual(pickedDevices(ids, []), [], 'all of them unticked');
+  assert.deepEqual(pickedDevices(ids, ['gone']), ['a'], 'none of the ticked ones is there any more');
+  assert.deepEqual(pickedDevices(ids, null, ['b']), ['a', 'c'], 'unticked in 1.2.0');
+  assert.deepEqual(pickedDevices(ids, null, ['gone']), ['a']);
+  assert.deepEqual(pickedDevices([], null), []);
 });

@@ -2,6 +2,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use image::{ImageFormat, ImageReader};
 use tauri::http::{Method, Request, Response, StatusCode, header};
@@ -10,8 +11,13 @@ use tauri_plugin_dialog::DialogExt;
 
 const MAX_BYTES: usize = 50 * 1024 * 1024;
 const MAX_PIXELS: u64 = 16_000_000;
+/// The page copies the size it writes as a JPEG, at most 1000 x 1000.
+const MAX_COPY_PIXELS: usize = 1_000_000;
 static SAVING: AtomicBool = AtomicBool::new(false);
 const SAVE_DIRECTORY: &str = "wip-save-directory.json";
+/// What the page left when its window was closed: a picture that was not saved, and how it was shown.
+/// Only the page reads it. It is never written to disk, so it ends with the app.
+static KEPT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,7 +97,7 @@ fn validate_image(content_type: &str, bytes: &[u8]) -> Result<SaveFormat, String
         }
         ImageReader::with_format(Cursor::new(bytes), wanted)
             .into_dimensions()
-            .map_err(|e| format!("画像の大きさを読めませんでした: {e}"))
+            .map_err(|e| format!("画像の大きさを取得できませんでした: {e}"))
     };
     let (width, height) = match format {
         SaveFormat::Png => checked(ImageFormat::Png)?,
@@ -196,7 +202,7 @@ fn save(
         }
     }
     if SAVING.swap(true, Ordering::Acquire) {
-        return Err("前の書き出しが終わっていません".into());
+        return Err("前回の書き出しを実行中です".into());
     }
     let _guard = SaveGuard;
     if crate::quit::is_installing() {
@@ -260,20 +266,71 @@ fn save(
     Ok(true)
 }
 
+/// Puts a PNG on the clipboard, for pasting into a post.
+fn copy(window: &WebviewWindow, content_type: &str, bytes: &[u8]) -> Result<(), String> {
+    if validate_image(content_type, bytes)? != SaveFormat::Png {
+        return Err("コピーできるのはPNGだけです".into());
+    }
+    let (width, height) = ImageReader::with_format(Cursor::new(bytes), ImageFormat::Png)
+        .into_dimensions()
+        .map_err(|e| format!("画像の大きさを取得できませんでした: {e}"))?;
+    if width as usize * height as usize > MAX_COPY_PIXELS {
+        return Err("コピーするには画像が大きすぎます".into());
+    }
+    crate::clipboard::write_png(window, bytes)
+}
+
 fn remember_directory(state_dir: &Path, saved: &Path) -> Result<(), Box<dyn std::error::Error>> {
     fs::create_dir_all(state_dir)?;
     write_atomic(&state_dir.join(SAVE_DIRECTORY), &serde_json::to_vec(saved)?)?;
     Ok(())
 }
 
+/// Holds what the page left, in place of what was there. Empty when nothing is to come back.
+fn keep(bytes: &[u8]) -> Result<(), String> {
+    if bytes.len() > MAX_BYTES {
+        return Err("画像データが50MiBを超えています".into());
+    }
+    *KEPT.lock().unwrap_or_else(PoisonError::into_inner) = bytes.to_vec();
+    Ok(())
+}
+
+/// Whether a picture that was not saved would end with the app.
+#[tauri::command]
+pub(crate) fn wip_picture_kept() -> bool {
+    !KEPT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_empty()
+}
+
+/// It stays until the page leaves something else: the window can be closed before the picture is shown.
+fn kept() -> Vec<u8> {
+    KEPT.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
 fn respond(responder: UriSchemeResponder, status: StatusCode, message: String) {
+    respond_with(
+        responder,
+        status,
+        "text/plain; charset=utf-8",
+        message.into_bytes(),
+    );
+}
+
+fn respond_with(
+    responder: UriSchemeResponder,
+    status: StatusCode,
+    content_type: &str,
+    body: Vec<u8>,
+) {
     let response = Response::builder()
         .status(status)
         .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
         .header(header::ACCESS_CONTROL_ALLOW_METHODS, "POST")
         .header(header::ACCESS_CONTROL_ALLOW_HEADERS, "content-type")
-        .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
-        .body(message.into_bytes())
+        .header(header::CONTENT_TYPE, content_type)
+        .body(body)
         .expect("valid WIP save response");
     responder.respond(response);
 }
@@ -298,7 +355,10 @@ pub(crate) fn handle_request(
         respond(responder, StatusCode::NO_CONTENT, String::new());
         return;
     }
-    if request.method() != Method::POST || request.uri().path() != "/save" {
+    let path = request.uri().path().to_string();
+    if request.method() != Method::POST
+        || !matches!(path.as_str(), "/copy" | "/save" | "/keep" | "/kept")
+    {
         respond(
             responder,
             StatusCode::BAD_REQUEST,
@@ -321,11 +381,34 @@ pub(crate) fn handle_request(
             );
             return;
         }
+        if path == "/keep" {
+            match keep(request.body()) {
+                Ok(()) => respond(responder, StatusCode::NO_CONTENT, String::new()),
+                Err(message) => respond(responder, StatusCode::BAD_REQUEST, message),
+            }
+            return;
+        }
+        if path == "/kept" {
+            respond_with(
+                responder,
+                StatusCode::OK,
+                "application/octet-stream",
+                kept(),
+            );
+            return;
+        }
         let content_type = request
             .headers()
             .get(header::CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
             .unwrap_or_default();
+        if path == "/copy" {
+            match copy(&window, content_type, request.body()) {
+                Ok(()) => respond(responder, StatusCode::NO_CONTENT, String::new()),
+                Err(message) => respond(responder, StatusCode::BAD_REQUEST, message),
+            }
+            return;
+        }
         let name = tauri::Url::parse(&request.uri().to_string())
             .ok()
             .and_then(|url| {
@@ -340,7 +423,7 @@ pub(crate) fn handle_request(
             request.body(),
         ) {
             Ok(true) => respond(responder, StatusCode::NO_CONTENT, String::new()),
-            // Not saved: the page still has to ask before it is closed.
+            // Not saved: the page still has to keep it when it is closed.
             Ok(false) => respond(responder, StatusCode::ACCEPTED, String::new()),
             Err(message) => respond(responder, StatusCode::BAD_REQUEST, message),
         }
@@ -417,6 +500,17 @@ mod tests {
         assert_eq!(last_directory(&state), Some(saved.clone()));
         fs::remove_dir_all(&saved).unwrap();
         assert_eq!(last_directory(&state), None);
+    }
+
+    #[test]
+    fn what_the_page_left_stays_until_it_leaves_something_else() {
+        keep(b"{}\npicture").unwrap();
+        assert!(wip_picture_kept());
+        assert_eq!(kept(), b"{}\npicture");
+        assert!(keep(&vec![0; MAX_BYTES + 1]).is_err());
+        assert_eq!(kept(), b"{}\npicture");
+        keep(b"").unwrap();
+        assert!(kept().is_empty() && !wip_picture_kept());
     }
 
     #[test]

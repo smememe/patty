@@ -4,8 +4,7 @@
 use crate::config::MouseDisplay;
 
 /// Nothing is clicked and nothing is shown for these; the reason goes to the log only.
-pub const DISPLAY_MISSING: &str =
-    "実行できませんでした。記録時のディスプレイに戻すか、位置を設定し直してください";
+pub const DISPLAY_MISSING: &str = "実行できませんでした。設定時のモニターを接続するか、クリックする位置をもう一度設定してください";
 
 /// The display that holds a global point, with the point as seen from its top-left corner.
 pub fn locate(displays: &[MouseDisplay], x: f64, y: f64) -> Option<(MouseDisplay, f64, f64)> {

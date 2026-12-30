@@ -66,10 +66,7 @@ impl Engine {
             return (vec![], None); // repeated note-on without note-off
         }
         if b.long_press.is_some() && !is_knob {
-            self.pending.insert(
-                key.to_string(),
-                (now + Duration::from_millis(long_ms as u64), b.clone()),
-            );
+            self.wait(key, b, now, long_ms);
             return (vec![], None);
         }
         match &b.press {
@@ -77,15 +74,17 @@ impl Engine {
                 self.held.insert(key.to_string(), a.clone());
                 (vec![Effect::Keys(key_down(a))], Some(Fired::HoldStart))
             }
-            Some(a) => {
-                let n = if is_knob && a.allows_knob_repeat() {
-                    b.repeat_count()
-                } else {
-                    1
-                };
-                (vec![run(a); n], Some(Fired::Press))
-            }
+            Some(a) => (vec![run(a)], Some(Fired::Press)),
             None => (vec![], None),
+        }
+    }
+
+    /// Runs the short press only once the control is let go of in time. For one whose long press may not run
+    /// now: it still must not run the short one instead.
+    pub fn wait(&mut self, key: &str, b: &Binding, now: Instant, long_ms: u32) {
+        if !self.is_active(key) {
+            let until = now + Duration::from_millis(long_ms as u64);
+            self.pending.insert(key.to_string(), (until, b.clone()));
         }
     }
 
@@ -171,6 +170,16 @@ impl Engine {
         out.dedup();
         out
     }
+}
+
+/// What one half of a control on the cheat sheet runs: the long press or the short one, as soon as
+/// it is pressed. `Engine::press` takes the result like any binding.
+pub fn half_of(mut b: Binding, long: bool) -> Binding {
+    let long_press = b.long_press.take();
+    if long {
+        b.press = long_press;
+    }
+    b
 }
 
 /// A hotkey becomes key events right away; anything else goes to the executor.
@@ -278,6 +287,25 @@ mod tests {
     }
 
     #[test]
+    fn a_long_press_that_may_not_run_does_not_run_the_short_one() {
+        let volume = Action::Media {
+            key: crate::config::MediaKey::VolumeUp,
+        };
+        let b = Binding {
+            press: Some(volume.clone()),
+            ..Default::default()
+        };
+        let (mut e, t0) = (Engine::default(), Instant::now());
+        e.wait("k", &b, t0, 300);
+        assert!(e.tick(t0 + Duration::from_millis(300)).is_empty());
+        assert_eq!(e.release("k"), (vec![], None), "held too long");
+        e.wait("k", &b, t0, 300);
+        let short = (vec![Effect::Run(volume)], Some(Fired::Press));
+        assert_eq!(e.release("k"), short);
+        assert_eq!(e.next_deadline(), None);
+    }
+
+    #[test]
     fn tap_sends_modifiers_around_the_key() {
         let b = Binding {
             press: Some(key("KeyZ", &[Modifier::Shift, Modifier::Cmd], false)),
@@ -338,6 +366,34 @@ mod tests {
     }
 
     #[test]
+    fn a_half_of_the_cheat_sheet_runs_at_once() {
+        let b = Binding {
+            press: Some(key("KeyB", &[], false)),
+            long_press: Some(key("KeyE", &[], false)),
+            ..Default::default()
+        };
+        let now = Instant::now();
+        for (long, code) in [(false, 0x0B), (true, 0x0E)] {
+            let mut e = Engine::default();
+            let half = half_of(b.clone(), long);
+            let out = e.press("k", Some(&half), false, now, 300);
+            assert_eq!(keys(&out)[0].code, code);
+            assert_eq!(out.1, Some(Fired::Press));
+            // Held on, nothing more comes.
+            assert_eq!(e.next_deadline(), None);
+            assert_eq!(e.release("k"), (vec![], None));
+        }
+        // The half of an action that is gone.
+        let tap_only = Binding {
+            long_press: None,
+            ..b
+        };
+        let mut e = Engine::default();
+        let out = e.press("k", Some(&half_of(tap_only, true)), false, now, 300);
+        assert_eq!(out, (vec![], None));
+    }
+
+    #[test]
     fn long_press_waits_for_the_threshold() {
         let b = Binding {
             press: Some(key("KeyA", &[], false)),
@@ -380,85 +436,6 @@ mod tests {
             (vec![Effect::Run(menu)], Some(Fired::Press))
         );
         assert_eq!(e.release("k"), (vec![], None));
-    }
-
-    #[test]
-    fn knob_repeat_sends_the_action_n_times_buttons_once() {
-        let b = Binding {
-            press: Some(Action::Menu {
-                path: vec!["A".into()],
-            }),
-            repeat: Some(3),
-            ..Default::default()
-        };
-        let mut e = Engine::default();
-        assert_eq!(
-            e.press("fm1/knob.KNOB1:cw", Some(&b), true, Instant::now(), 300)
-                .0
-                .len(),
-            3
-        );
-        assert_eq!(
-            e.press("fm1/btn.X", Some(&b), false, Instant::now(), 300)
-                .0
-                .len(),
-            1
-        );
-    }
-
-    #[test]
-    fn knob_repeat_runs_once_for_music_memo_url_open_and_repeats_for_key_and_media() {
-        let mut e = Engine::default();
-        let single_actions = [
-            Action::Music {
-                service: crate::config::MusicService::Spotify,
-                kind: crate::config::MusicKind::Track,
-                id: "4cOdK2wGLETKBW3PvgPWqT".into(),
-                name: "Song".into(),
-                artist: String::new(),
-            },
-            Action::Memo,
-            Action::Url {
-                url: "https://example.com".into(),
-            },
-            Action::Open {
-                target: "/Applications/Safari.app".into(),
-                folder: false,
-            },
-        ];
-        for action in single_actions {
-            let b = Binding {
-                press: Some(action.clone()),
-                repeat: Some(4),
-                ..Default::default()
-            };
-            let (effects, fired) = e.press("k:cw", Some(&b), true, Instant::now(), 300);
-            assert_eq!(effects.len(), 1, "expected 1 effect for {action:?}");
-            assert_eq!(fired, Some(Fired::Press));
-            e.release("k:cw");
-        }
-
-        let repeatable_actions = [
-            Action::Key {
-                key: "KeyA".into(),
-                mods: vec![],
-                hold: false,
-            },
-            Action::Media {
-                key: crate::config::MediaKey::Next,
-            },
-        ];
-        for action in repeatable_actions {
-            let b = Binding {
-                press: Some(action.clone()),
-                repeat: Some(4),
-                ..Default::default()
-            };
-            let (effects, fired) = e.press("k:cw", Some(&b), true, Instant::now(), 300);
-            assert_eq!(effects.len(), 4, "expected 4 effects for {action:?}");
-            assert_eq!(fired, Some(Fired::Press));
-            e.release("k:cw");
-        }
     }
 
     #[test]

@@ -42,6 +42,9 @@ pub struct PortInfo {
     /// so two units of one model can be told apart whatever notes they send. None where it does not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<String>,
+    /// When it was plugged in, or Patty was started with it (ms since 1970). The same for as long
+    /// as the system lists the port: another number means it was unplugged in between.
+    pub since: u64,
 }
 
 #[derive(Clone, Serialize, Debug, PartialEq)]
@@ -157,6 +160,8 @@ fn scan_loop(
     let mut failed_ports: HashMap<(String, String), Instant> = HashMap::new();
     // Remember each port's `unit_of` result so we do not query CoreMIDI / CfgMgr32 every 500 ms.
     let mut unit_cache: HashMap<String, Unit> = HashMap::new();
+    // When each listed port was first seen (`PortInfo::since`). A sleep does not touch it.
+    let mut seen: HashMap<(String, String), u64> = HashMap::new();
     // Reuse a single `MidiInput` client for port scanning instead of creating/disposing a
     // CoreMIDI/WinMM client every scan tick.
     let mut scanner: Option<MidiInput> = None;
@@ -203,7 +208,8 @@ fn scan_loop(
             scanner.as_ref().expect("scanner initialized"),
             &mut unit_cache,
         ) {
-            Ok(found) => {
+            Ok(mut found) => {
+                keep_since(&mut seen, &mut found, unix_ms(SystemTime::now()));
                 unit_cache.retain(|id, _| found.iter().any(|(p, _)| &p.id == id));
                 // Close connections whose port has gone; let go of what is pressed on them.
                 let mut gone: Vec<String> = Vec::new();
@@ -374,10 +380,36 @@ fn list_ports_with(
                 entry.unit = unit_of(&id);
             }
             let unit = entry.unit.clone();
-            out.push((PortInfo { unit, id, name }, port));
+            let info = PortInfo {
+                unit,
+                id,
+                name,
+                since: 0, // `keep_since`
+            };
+            out.push((info, port));
         }
     }
     Ok(out)
+}
+
+fn unix_ms(at: SystemTime) -> u64 {
+    at.duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// Fills in `PortInfo::since`: `now` for a port that was not listed the last time.
+fn keep_since<T>(seen: &mut HashMap<(String, String), u64>, found: &mut [(PortInfo, T)], now: u64) {
+    *seen = found
+        .iter()
+        .map(|(p, _)| {
+            let key = (p.id.clone(), p.name.clone());
+            let since = seen.get(&key).copied().unwrap_or(now);
+            (key, since)
+        })
+        .collect();
+    for (p, _) in found {
+        p.since = seen[&(p.id.clone(), p.name.clone())];
+    }
 }
 
 /// Whether ports say which unit they belong to on this system (`unit_of`).
@@ -663,6 +695,29 @@ fn connect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_port_keeps_its_time_until_it_is_unplugged() {
+        let port = |id: &str| {
+            let info = PortInfo {
+                unit: None,
+                id: id.into(),
+                name: "FM-1".into(),
+                since: 0,
+            };
+            (info, ())
+        };
+        let mut seen = HashMap::new();
+        let mut scan = |ids: &[&str], now| {
+            let mut found: Vec<_> = ids.iter().map(|id| port(id)).collect();
+            keep_since(&mut seen, &mut found, now);
+            found.iter().map(|(p, _)| p.since).collect::<Vec<_>>()
+        };
+        assert_eq!(scan(&["a"], 1), [1]);
+        assert_eq!(scan(&["b", "a"], 2), [2, 1]);
+        assert_eq!(scan(&["b"], 3), [2]);
+        assert_eq!(scan(&["a", "b"], 4), [4, 2]);
+    }
 
     #[test]
     fn note_on_and_off() {

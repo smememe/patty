@@ -152,7 +152,7 @@ test('screen shrinking keeps one active job and only the latest pending size', a
 test('a saved outline keeps its taste, path and source width', () => {
   const path = {};
   const context = {
-    outline: path, image: { width: 4000 }, taste: { line: { width: 0.003, color: '#E5383B' } }, color: '#FFD465', framePicture: () => 'frame',
+    outline: path, image: { width: 4000 }, taste: { line: { width: 0.003, color: '#E5383B' } }, color: '#FFD465', framePicture: () => 'frame', isFramed: () => true, border: () => undefined,
   };
   vm.createContext(context);
   const look = vm.runInContext(`${section('/** What the taste adds', 'let ready = null;')}\nlook()`, context);
@@ -176,7 +176,7 @@ test('save reports failures from shrinking, encoding and downloading', async () 
     const save = vm.runInNewContext(`${section('async function save(', 'const SAVE_FORMATS')}\nsave`, {
       name: 'picture', image: {}, view: {}, shape: {}, parts: [], stamps: new Map(),
       PSD: 'image/vnd.adobe.photoshop',
-      saving: false, loading: false, prepared: true, framePicture: () => ({}), tauri: null, updateSaveButtons() {},
+      saving: false, loading: false, prepared: true, frameReady: () => true, tauri: null, updateSaveButtons() {},
       placed() {}, look() {}, asShown() {}, drawWithNoise: draw => draw(), savedLooks: new Set(), wipPicturePixels() { return {}; }, drawWip() {}, drawWipParts() {},
       async shrunk() { if (failure === 'shrink') throw new Error('shrink failed'); return {}; },
       document: { createElement(tag) {
@@ -191,18 +191,42 @@ test('save reports failures from shrinking, encoding and downloading', async () 
   }
 });
 
+test('a picture taken away while it is copied counts as saved when it is put back', async () => {
+  const from = {};
+  let answer;
+  const context = {
+    PSD: '', saving: false, loading: false, prepared: true, frameReady: () => true, updateSaveButtons() {},
+    name: 'a', image: from, view: {}, shape: {}, parts: [], stamps: new Map(), removed: null,
+    tauri: { core: { convertFileSrc: () => 'wip-save://localhost/copy' } }, URL,
+    placed() {}, look() {}, asShown: () => 'shown', drawWithNoise: draw => draw(), savedLooks: new Set(), wipPicturePixels() {}, drawWip() {}, drawWipParts() {},
+    async shrunk() { return {}; }, toast: assert.fail, toastOnPicture() {}, console,
+    document: { createElement: () => ({ getContext() {}, toBlob: done => done({ type: 'image/png', arrayBuffer: async () => null }) }) },
+    fetch: () => new Promise(resolve => { answer = resolve; }),
+  };
+  const save = vm.runInNewContext(`${section('async function save(', 'const SAVE_FORMATS')}\nsave`, context);
+  const pending = save('image/png', [1, 1], 'png', { copy: true });
+  await new Promise(setImmediate);
+  Object.assign(context, { image: null, removed: { image: from, unsaved: true } });
+  answer({ ok: true, status: 204 });
+  await pending;
+  assert.equal(context.removed.unsaved, false);
+  assert.equal(context.savedLooks.has('shown'), true);
+});
+
 function loadingPage() {
-  const buttons = Object.fromEntries(['empty', 'clear', 'add-text', 'add-stamp', 'reset', 'save'].map(id => [id, {}]));
+  const buttons = Object.fromEntries(['empty', 'add-text', 'add-stamp', 'reset', 'frame-item', 'save', 'copy'].map(id => [id, {}]));
   const copies = new Map();
   const outlines = new Map();
   const original = { name: 'A' };
+  const context_restored = {};
   const context = vm.createContext({
     image: original, outline: null, name: 'A', CENTER: {}, views: new Map(),
     ready: null, readyTimer: 0, pictureRequest: null, pendingPicture: null,
     $: id => buttons[id], stage: { classList: { toggle() {} } },
-    fitCanvas() {}, select() {}, letGo() {}, settle() {}, newPicture() {}, pictureName: null, clearTimeout() {}, showStamps() {}, setView() {},
+    restoring: false, chosenEarly: 0, restoredOnce: new Promise(done => { context_restored.end = done; }),
+    fitCanvas() {}, showFrameItem() {}, select() {}, letGo() {}, settle() { context.settled++; }, settled: 0, newPicture() {}, unsavedPicture: false, savedLooks: new Set(), pictureName: null, source: null, shape: { id: 'square' }, copyOf: async file => file, clearTimeout() {}, setView(view) { context.view = view; },
     parts: [], selectedId: null, ACCOUNT_PART: 'account', accountName: '',
-    framePicture: () => ({}),
+    frameReady: () => true,
     wipDay: () => '2026-12-20', withToday: p => p, readAccountName: async () => '@account', applyAccountName: () => [], keepParts() {},
     toast() {}, console: { error() {} },
     workCopy: file => new Promise((resolve, reject) => copies.set(file.name, { resolve, reject })),
@@ -211,15 +235,19 @@ function loadingPage() {
   });
   const page = vm.runInContext(`
     ${section('let prepared = false;', 'async function workCopy(file)')}
-    ${section('async function load(file)', '/** Pointer position')}
+    ${section('async function load(file', '/** Pointer position')}
     prepared = true;
     showPicture();
-    ({ load, clearPicture })
+    ({ load, clearPicture, restorePicture })
   `, context);
   return {
     ...page, copies, outlines, original,
+    restore: on => { context.restoring = on; if (!on) context_restored.end(); },
+    waiting: () => context.chosenEarly,
     image: () => context.image,
-    saveDisabled: () => buttons.save.disabled,
+    shown: () => JSON.stringify([context.view, [...context.views], context.pictureName, context.unsavedPicture]),
+    settled: () => context.settled,
+    saveDisabled: () => { assert.equal(buttons.copy.disabled, buttons.save.disabled); return buttons.save.disabled; },
     addDisabled: () => [buttons['add-text'].disabled, buttons['add-stamp'].disabled, buttons.reset.disabled],
   };
 }
@@ -298,7 +326,7 @@ function workCopyFor({ width, height, bitmap } = {}) {
   }
   const ctx = { drawImage(...args) { seen.drawn = args; } };
   const canvas = { getContext() { return ctx; } };
-  const workCopy = vm.runInNewContext(`${section('/** The picture in `file` as an img element', 'async function load(file)')}\nworkCopy`, {
+  const workCopy = vm.runInNewContext(`${section('/** The picture in `file` as an img element', 'async function load(file')}\nworkCopy`, {
     IMAGE_UNREADABLE, checkedImageSize, workSize, Image, queueMicrotask,
     async createImageBitmap(file, options) { seen.bitmapCalls++; return bitmap(options); },
     document: { createElement() { return canvas; } },
@@ -351,7 +379,7 @@ test('workCopy refuses either oversized side before decoding', async () => {
 });
 
 test('reset tolerates unavailable localStorage', () => {
-  const storedParts = vm.runInNewContext(`${section('function storedParts()', 'function addText()')}\nstoredParts`, {
+  const storedParts = vm.runInNewContext(`${section('function storedParts()', 'const firstText = ')}\nstoredParts`, {
     trialParams: new URLSearchParams('?reset'), STORE: 'wip-parts',
     localStorage: { removeItem() { throw new Error('storage denied'); } },
     console: { error() {} },
@@ -366,7 +394,8 @@ test('pagehide saves only after the initial parts exist, including deliberately 
     let finishFonts;
     let fail = true;
     const page = vm.runInNewContext(`
-      let parts = [], prepared = false, accountName = '';
+      let parts = [], prepared = false, accountName = ''; const tauri = null;
+      const load = async () => {};
       const readAccountName = async () => '', applyAccountName = () => parts;
       const taste = {}, shape = {}, STORE = 'wip-parts';
       ${section('let keepTimer = 0;', 'function changePart(')}
@@ -406,83 +435,185 @@ test('pagehide saves only after the initial parts exist, including deliberately 
   }
 });
 
-test('an OS close request commits text and saves parts before closing', async () => {
-  const listeners = {};
+/** The page as far as closing goes. `sent` has what was left with the app, and `calls` the rest of what it was told. */
+function closingPage(extra = {}, { start = 'const SAVING_NOW', fails = () => false } = {}) {
   const calls = [];
-  vm.runInNewContext(section('let closeSaveFailed', 'function changePart('), {
-    saving: false, image: null,
+  const sent = [];
+  const removed = [];
+  const nodes = { 'confirm-modal': { hidden: true } };
+  const listeners = {};
+  const page = vm.runInNewContext(`${section(start, 'function changePart(')}
+({ close: closeWip, kept: keptPicture, lose: on => { unsavedPicture = on; }, restore: on => { restoring = on; }, coming: on => { loading = on; chosenEarly = on && restoring ? 1 : 0; }, leave: () => { leftAs.set(taste.id, asShown()); }, chose: file => { source = file; }, wrote: () => { unsavedPicture = false; savedLooks.add(asShown()); }, place: next => { parts = next; }, arranged: () => arranged })`, {
+    saving: false, loading: false, setTimeout, image: null, source: null, shape: { id: 'tall' }, taste: { id: 'cool' }, pictureName: '@me', views: new Map([['tall', { zoom: 2 }]]),
+    $: id => nodes[id] ??= { hidden: true, disabled: false, focus() {}, addEventListener() {} },
+    toneIds: {}, isFramed: () => true, view: {}, parts: [], arranged: false, TOUCHED: 'touched', ofTaste: (key, id = 'cool') => `${key}-${id}`, localStorage: { removeItem(key) { removed.push(key); } },
+    giveUpCarried() {}, stopEditing(keep) { calls.push(keep); }, keepNow() { calls.push('save'); return true; }, toast(message) { calls.push(message); },
     window: { addEventListener(type, handler) { listeners[type] = handler; } },
-    $: () => ({ addEventListener() {} }),
-    stopEditing(keep) { calls.push(keep); },
-    keepNow() { calls.push('save'); return true; },
-    tauri: { core: { invoke(command) { calls.push(command); } } },
+    tauri: { core: { invoke(command) { calls.push(command); }, convertFileSrc: path => path } },
+    async fetch(path, { body }) {
+      if (fails()) throw new Error('no answer');
+      assert.equal(body instanceof Blob, false, 'WebKit sends a Blob as an empty body');
+      if (path === 'keep') sent.push(new Uint8Array(await new Response(body).arrayBuffer()));
+      return new Response(path === 'kept' ? sent.at(-1) : null);
+    },
+    Blob, File, Uint8Array, TextDecoder, console: { error() {} },
+    ...extra,
   });
+  return { ...page, calls, sent, removed, nodes, listeners };
+}
+const PICTURE_FILE = new File([Uint8Array.of(1, 10, 255, 0)], '絵.png', { type: 'image/png' });
+
+test('an OS close request commits text and saves parts before closing', async () => {
+  const { listeners, calls } = closingPage();
   await listeners['wip-close-requested']({ preventDefault() { calls.push('handled'); } });
   assert.deepEqual(calls, ['handled', 'keep_wip_open', true, 'save', 'close_wip']);
 });
 
 test('closing retries the save but permits native destruction after a second failure', async () => {
-  const calls = [];
-  const button = { disabled: false };
   let finishClose;
-  const close = vm.runInNewContext(`${section('let closeSaveFailed', "$('close').addEventListener")}
-closeWip`, {
-    saving: false, image: null,
-    $: () => button,
+  const calls = [];
+  const { close, nodes } = closingPage({
     stopEditing(keep) { calls.push(keep); },
     keepNow() { calls.push('save'); return false; },
     toast(message) { calls.push(message); },
-    tauri: { core: { invoke(command) {
+    tauri: { core: { convertFileSrc: path => path, invoke(command) {
       calls.push(command);
       return new Promise(resolve => { finishClose = resolve; });
     } } },
   });
   await close();
   assert.deepEqual(calls, [true, 'save', 'Error: WIPの編集を保存できませんでした']);
-  assert.equal(button.disabled, false);
+  assert.equal(nodes.close.disabled, false);
   calls.length = 0;
   const pending = close();
-  assert.deepEqual(calls, [true, 'save', 'close_wip']);
   await close();
+  while (!finishClose) await new Promise(setImmediate);
   assert.deepEqual(calls, [true, 'save', 'close_wip']);
   finishClose();
   await pending;
-  assert.equal(button.disabled, false);
+  assert.equal(nodes.close.disabled, false);
 });
 
-test('a picture that was not saved is asked about before closing', async () => {
-  const calls = [];
-  const nodes = {};
-  const $ = id => nodes[id] ??= { hidden: true, focus() {}, addEventListener() {} };
-  const { close, lose } = vm.runInNewContext(`${section('let closeSaveFailed', "$('close').addEventListener")}
-({ close: closeWip, lose: on => { unsavedPicture = on; } })`, {
-    saving: false, image: null, $, stopEditing() {}, keepNow: () => true, toast() {},
-    tauri: { core: { invoke(command) { calls.push(command); } } },
-  });
-  lose(true);
-  for (const leave of [() => nodes['confirm-cancel'].onclick(), () => nodes['confirm-modal'].onkeydown({ key: 'Escape' })]) {
-    const pending = close();
-    assert.equal(nodes['confirm-modal'].hidden, false);
-    assert.equal(nodes.modal.inert, true);
-    leave();
-    await pending;
-    assert.deepEqual(calls, []);
-    assert.equal(nodes['confirm-modal'].hidden, true);
-    assert.equal(nodes.modal.inert, false);
+test('closing does not ask, and leaves a picture that was not saved with the app', async () => {
+  const page = closingPage({ source: PICTURE_FILE });
+  page.lose(true);
+  await page.close();
+  assert.equal(page.nodes['confirm-modal'].hidden, true);
+  assert.deepEqual(page.calls, [true, 'save', 'close_wip']);
+  const { file, ...state } = await page.kept();
+  assert.equal(JSON.stringify(state), JSON.stringify({ name: '絵.png', type: 'image/png', shape: 'tall', taste: 'cool', pictureName: '@me', views: [['tall', { zoom: 2 }]] }));
+  assert.deepEqual([file.name, file.type], ['絵.png', 'image/png']);
+  assert.deepEqual([...new Uint8Array(await file.arrayBuffer())], [1, 10, 255, 0]);
+});
+
+test('a picture that was saved, or none, is not there the next time', async () => {
+  const page = closingPage();
+  await page.close();
+  assert.deepEqual(page.sent.map(b => b.length), [0]);
+  assert.equal(await page.kept(), null);
+});
+
+test('what was laid out on a picture ends with it once it was written to a file, and stays otherwise', async () => {
+  const close = async (extra, before) => {
+    const page = closingPage({ source: PICTURE_FILE, ...extra });
+    before(page);
+    await page.close();
+    assert.equal(page.calls.at(-1), 'close_wip');
+    return [page.removed, page.arranged()];
+  };
+  const placed = [{ id: 'a', spots: {} }];
+  assert.deepEqual(await close({ image: {} }, page => page.wrote()), [['touched-cool'], true]);
+  assert.deepEqual(await close({ image: {} }, page => { page.wrote(); page.place(placed); }), [[], false], 'changed since');
+  assert.deepEqual(await close({ image: {} }, page => page.lose(true)), [[], false], 'not written');
+  assert.deepEqual(await close({ image: null }, () => {}), [[], false], 'no picture');
+  const taste = { id: 'cool' };
+  assert.deepEqual(await close({ image: {}, taste }, page => { page.wrote(); page.leave(); taste.id = 'cute'; page.wrote(); }), [['touched-cool', 'touched-cute'], true]);
+  taste.id = 'cool';
+  const changed = page => { page.wrote(); page.place(placed); page.leave(); taste.id = 'cute'; page.wrote(); };
+  assert.deepEqual(await close({ image: {}, taste }, changed), [['touched-cute'], true], 'the other taste was changed since');
+});
+
+test('what was laid out ends too when Patty quits with a picture that was written to a file', () => {
+  const page = closingPage({ image: {}, source: PICTURE_FILE });
+  page.listeners['wip-before-quit']({ detail: {}, preventDefault() {} });
+  assert.deepEqual(page.removed, []);
+  page.wrote();
+  page.listeners['wip-before-quit']({ detail: {}, preventDefault() {} });
+  assert.deepEqual(page.removed, ['touched-cool']);
+});
+
+test('closing before the picture is there again leaves it with the app', async () => {
+  const page = closingPage();
+  page.restore(true);
+  await page.close();
+  assert.deepEqual(page.sent, []);
+  assert.equal(page.calls.at(-1), 'close_wip');
+});
+
+test('closing waits for the picture that was just chosen, and leaves that one with the app', async () => {
+  for (const before of [false, true]) {
+    const page = closingPage({ source: new File(['old'], '前.png') });
+    page.lose(true);
+    if (before) { page.restore(true); page.coming(true); } // the one from before is still on its way as well
+    page.coming(true);
+    const closing = page.close();
+    await new Promise(done => { setTimeout(done, 60); });
+    assert.equal(page.calls.includes('close_wip'), false, 'not before the picture is there');
+    page.chose(PICTURE_FILE);
+    page.coming(false);
+    page.restore(false);
+    await closing;
+    assert.equal(page.calls.at(-1), 'close_wip');
+    assert.equal(JSON.parse(new TextDecoder().decode(page.sent.at(-1)).split('\n')[0]).name, '絵.png');
   }
-  const pending = close();
-  nodes['confirm-ok'].onclick();
+});
+
+test('the window stays when the picture could not be left with the app, and closes the next time', async () => {
+  const page = closingPage({ source: PICTURE_FILE }, { fails: () => true });
+  page.lose(true);
+  await page.close();
+  assert.deepEqual(page.calls, [true, 'save', 'Error: WIP画像を残せませんでした']);
+  await page.close();
+  assert.equal(page.calls.at(-1), 'close_wip');
+});
+
+test('a picture chosen while the one from before is on its way waits for it, and leaves it when it cannot be opened', async () => {
+  const page = loadingPage();
+  page.restore(true);
+  const before = page.load({ name: 'B' }, { views: [] });
+  const chosen = page.load({ name: 'C' });
+  const kept = { name: 'B' };
+  page.copies.get('B').resolve(kept);
+  await new Promise(setImmediate);
+  assert.equal(page.copies.has('C'), false);
+  page.outlines.get('B').resolve(null);
+  await before;
+  assert.equal(page.image(), kept);
+  assert.equal(page.waiting(), 1);
+  page.restore(false);
+  await new Promise(setImmediate);
+  page.copies.get('C').reject(new RangeError('too large'));
+  await chosen;
+  assert.equal(page.image(), kept);
+  assert.equal(page.waiting(), 0);
+});
+
+test('a picture from before goes back to where it was, and still counts as not saved', async () => {
+  const page = loadingPage();
+  const view = { zoom: 2, x: 0.1, y: 0, angle: 5 };
+  const pending = page.load({ name: 'B' }, { pictureName: '@me', views: [['square', view], ['tall', {}]] });
+  page.copies.get('B').resolve({ name: 'B' });
+  await new Promise(setImmediate);
+  page.outlines.get('B').resolve(null);
   await pending;
-  assert.deepEqual(calls, ['close_wip']);
-  lose(false);
-  await close();
-  assert.deepEqual(calls, ['close_wip', 'close_wip']);
+  assert.equal(page.shown(), JSON.stringify([view, [['square', view], ['tall', {}]], '@me', true]));
 });
 
 test('a saved picture that was changed since is asked about, until it looks as it was saved', () => {
+  let frameGone = false;
   const page = vm.runInNewContext(`${section('let unsavedPicture = false;', 'const CLOSE')}
 ({ isUnsaved, saved: () => { unsavedPicture = false; savedLooks.add(asShown()); }, set: change => { ({ view, shape, taste, parts } = { view, shape, taste, parts, ...change }); } })`, {
-    image: {}, view: { x: 0, y: 0, zoom: 1, angle: 0 }, shape: { id: 'square' }, taste: { id: 'none' }, toneIds: {},
+    image: {}, view: { x: 0, y: 0, zoom: 1, angle: 0 }, shape: { id: 'square' }, taste: { id: 'none' }, toneIds: {}, isFramed: () => !frameGone,
     parts: [{ id: 'a', text: 'A', spots: { square: { x: 0.1 }, tall: { x: 0.2 } } }],
   });
   const before = { view: { x: 0, y: 0, zoom: 1, angle: 0 }, shape: { id: 'square' }, taste: { id: 'none' }, parts: [{ id: 'a', text: 'A', spots: { square: { x: 0.1 }, tall: { x: 0.3 } } }] };
@@ -498,41 +629,32 @@ test('a saved picture that was changed since is asked about, until it looks as i
     page.set(before);
     assert.equal(page.isUnsaved(), false);
   }
+  frameGone = true;
+  assert.equal(page.isUnsaved(), true);
 });
 
-test('quitting asks about a picture that was not saved, and goes on after the answer', async () => {
-  const calls = [];
-  const nodes = { 'confirm-modal': { hidden: true } };
-  const listeners = {};
-  const $ = id => nodes[id] ??= { hidden: true, focus() {}, addEventListener() {} };
-  const lose = vm.runInNewContext(`${section('const SAVING_NOW', "$('close').addEventListener")}
-on => { unsavedPicture = on; }`, {
-    saving: false, image: null, $, stopEditing() {}, keepNow: () => true, toast() {},
-    window: { addEventListener(type, handler) { listeners[type] = handler; } },
-    tauri: { core: { invoke(command) { calls.push(command); } } },
-  });
+test('quitting does not ask about a picture that was not saved, but an update does', async () => {
+  const page = closingPage({ source: PICTURE_FILE });
   const quit = update => {
     let goes = true;
-    listeners['wip-before-quit']({ detail: { update }, preventDefault() { goes = false; } });
+    page.listeners['wip-before-quit']({ detail: { update }, preventDefault() { goes = false; } });
     return goes;
   };
+  assert.equal(quit(true), true);
+  page.lose(true);
   assert.equal(quit(false), true);
-  lose(true);
-  assert.equal(quit(false), false);
-  assert.match(nodes['confirm-message'].textContent, /終了/);
-  assert.equal(quit(false), false, 'asked again while the question is there');
-  nodes['confirm-cancel'].onclick();
-  await new Promise(setImmediate);
-  assert.deepEqual(calls, []);
   assert.equal(quit(true), false);
-  assert.match(nodes['confirm-message'].textContent, /閉じ/);
-  nodes['confirm-cancel'].onclick();
+  assert.match(page.nodes['confirm-message'].textContent, /閉じ/);
+  assert.equal(page.nodes.modal.inert, true);
+  assert.equal(quit(true), false, 'asked again while the question is there');
+  page.nodes['confirm-modal'].onkeydown({ key: 'Escape' });
   await new Promise(setImmediate);
-  assert.equal(quit(false), false);
-  nodes['confirm-ok'].onclick();
-  await new Promise(setImmediate);
-  assert.deepEqual(calls, ['quit_from_wip']);
-  assert.equal(quit(false), true);
+  assert.equal(page.nodes.modal.inert, false);
+  assert.equal(page.calls.includes('close_wip'), false);
+  assert.equal(quit(true), false);
+  page.nodes['confirm-ok'].onclick();
+  while (!page.calls.includes('close_wip')) await new Promise(setImmediate);
+  assert.equal(page.sent.length, 1);
 });
 
 test('the window stays, and the app too, while a picture is being saved', async () => {
@@ -549,7 +671,7 @@ closeWip`, {
   });
   await close();
   listeners['wip-before-quit']({ preventDefault() { calls.push('stay'); } });
-  assert.deepEqual(calls, ['書き出しが終わってから閉じてください', 'stay', '書き出しが終わってから閉じてください']);
+  assert.deepEqual(calls, ['画像を書き出し中です。完了後にウィンドウを閉じてください', 'stay', '画像を書き出し中です。完了後にPattyを終了してください']);
 });
 
 test('a non-image fails without replacing the current picture', async () => {
@@ -567,7 +689,7 @@ test('file selection and a file drop both forward the selected file to load', ()
   const listeners = {};
   const loaded = [];
   const classes = new Set();
-  vm.runInNewContext(section("$('clear').addEventListener", 'async function save('), {
+  vm.runInNewContext(section("$('empty').addEventListener('click', () => $('file')", 'async function save('), {
     $: id => buttons[id] ??= { addEventListener(type, handler) { this[type] = handler; } },
     clearPicture() {},
     load: file => loaded.push(file),
@@ -646,7 +768,7 @@ test('the sample name is not in the file that is written', async () => {
   const blob = { type: 'image/png', arrayBuffer: async () => new ArrayBuffer(1) };
   const run = async parts => vm.runInNewContext(`${section('async function save(', 'const SAVE_FORMATS')}
 save('image/png', [1, 1], 'png')`, {
-    PSD: 'psd', ACCOUNT_SAMPLE: '@account', saving: false, loading: false, prepared: true, framePicture: () => ({}), updateSaveButtons() {},
+    PSD: 'psd', saving: false, loading: false, prepared: true, frameReady: () => true, updateSaveButtons() {},
     name: 'a', image: {}, view: {}, shape: {}, parts, stamps: new Map(),
     tauri: { core: { convertFileSrc: () => 'wip-save://localhost/save' } },
     URL, placed() {}, look() {}, asShown() {}, drawWithNoise: draw => draw(), savedLooks: new Set(), wipPicturePixels() {}, drawWip() {},
@@ -657,7 +779,7 @@ save('image/png', [1, 1], 'png')`, {
   await run([{ id: 'account', sample: true }, { id: 'day' }]);
   await run([{ id: 'account' }, { id: 'day' }]);
   assert.deepEqual(drawn.map(l => Array.from(l)), [['day'], ['account', 'day']]);
-  assert.deepEqual(messages, ['見本の@accountは入れていません']);
+  assert.deepEqual(messages, []);
 });
 
 test('native save sends one compressed image and cancellation is silent', async () => {
@@ -668,7 +790,7 @@ test('native save sends one compressed image and cancellation is silent', async 
   let finish;
   const save = vm.runInNewContext(`${section('async function save(', 'const SAVE_FORMATS')}
 save`, {
-    PSD: 'image/vnd.adobe.photoshop', saving: false, loading: false, prepared: true, framePicture: () => ({}), updateSaveButtons() {},
+    PSD: 'image/vnd.adobe.photoshop', saving: false, loading: false, prepared: true, frameReady: () => true, updateSaveButtons() {},
     name: '日本語 #', image: {}, view: {}, shape: {}, parts: [], stamps: new Map(),
     tauri: { core: { convertFileSrc: () => 'wip-save://localhost/save' } },
     URL, placed() {}, look() {}, asShown() {}, drawWithNoise: draw => draw(), savedLooks: new Set(), wipPicturePixels() {}, drawWip() {}, drawWipParts() {},
@@ -759,7 +881,7 @@ test('the stamps lie in their layers whichever was added first, and each named o
 test('parts nobody changed are laid out anew, and changed ones are read back', () => {
   const read = touched => {
     const store = { 'wip-parts-v2-cool': '["another"]', 'wip-parts-touched-cool': '1', 'wip-parts-v2-simple': '[1]', ...(touched && { 'wip-parts-touched-simple': '1' }) };
-    return vm.runInNewContext(`let arranged = true; ${section('function storedParts()', 'function addText()')}; [storedParts(), arranged]`, {
+    return vm.runInNewContext(`let arranged = true; ${section('function storedParts()', 'const firstText = ')}; [storedParts(), arranged]`, {
       trialParams: new Map(), STORE: 'wip-parts-v2', TOUCHED: 'wip-parts-touched', SEEN_IN: 'wip-parts-shape', WIP_SHAPES, shape: WIP_SHAPES[0], partsShape: null, WIP_STAMPS: [], usableParts: list => list, ofTaste: key => `${key}-simple`,
       localStorage: { getItem: key => store[key] ?? null }, console,
     });
@@ -772,8 +894,8 @@ test('each taste keeps the parts changed on it, and they follow a shape changed 
   const store = {};
   const touched = new Set();
   const context = {
-    ACCOUNT_PART: 'account', accountName: '', calls: [], settle() {}, rebase() {}, trialParams: new Map(),
-    setTaste(next) { this.taste = next; }, letGo() {}, render() {}, keepParts() {}, boxOf: () => ({}), console,
+    ACCOUNT_PART: 'account', accountName: '', calls: [], settle() {}, rebase() {}, leftAs: new Map(), asShown() {}, trialParams: new Map(),
+    setTaste(next) { this.taste = next; }, letGo() {}, giveUpCarried() {}, render() {}, keepParts() {}, boxOf: () => ({}), console,
     wipDay: () => 'today', withToday: p => p, retoned: p => p, textColor: () => '', applyAccountName() { return this.parts; },
     carrySpot: (from, to, spot) => `${spot} ${from.id}>${to.id}`,
   };
@@ -785,7 +907,7 @@ test('each taste keeps the parts changed on it, and they follow a shape changed 
     const arrange = () => { parts = [{ id: 'laid out' }]; };
     ${section('/** Takes the parts along', '/** So does the picture')}
     ${section('function openTaste(', '/** Changes the frame and the stamps')}
-    ${section('function readParts()', 'setTaste(taste);')}
+    ${section('function readParts()', 'restoring = true;')}
     ({ open: id => openTaste({ id }), shape: id => { followShape({ id }); shape = { id }; }, seen: () => JSON.stringify([taste.id, arranged, parts]) })`, { ...context, setTaste: undefined, applyAccountName: undefined, store, touched, seenIn: {} });
   state.open('simple');
   assert.equal(state.seen(), JSON.stringify(['simple', true, [{ id: 'laid out' }]]));
@@ -799,7 +921,7 @@ test('texts get the color of the frame, but for one chosen by hand, even when it
   const context = {
     image: null,
     taste: tonedTaste(cute, 'black'), toneIds: { cute: 'red' }, prepared: true, accountStyle: { color: '#000000' }, retoned, tonedTaste,
-    parts: [{ id: 'a', color: '#000000' }, { id: 'b', color: '#000000', ownColor: true }, { id: 'c', color: '#E5DDDD', light: true }], keepParts() {}, showTones() {}, loadFrame() {}, updateSaveButtons() {}, render() {},
+    parts: [{ id: 'a', color: '#000000' }, { id: 'b', color: '#000000', ownColor: true }, { id: 'c', color: '#E5DDDD', light: true }], keepParts() {}, showTones() {}, loadFrame() {}, refitPicture() {}, showFrameItem() {}, updateSaveButtons() {}, render() {},
     $: () => ({ children: [] }), simple, cute, cool,
   };
   const seen = vm.runInNewContext(`${section("const TEXT_COLOR = ", 'const STORE = ')}
@@ -852,6 +974,34 @@ test('a part added without a picture lies above its button in every shape, and i
   assert.equal(add({}).spots.square.y, 0);
 });
 
+test('a picture taken away can be put back until another one is there', async () => {
+  const page = loadingPage();
+  let closed = 0;
+  page.original.close = () => { closed++; };
+  page.clearPicture();
+  assert.deepEqual([page.image(), closed, page.saveDisabled()], [null, 0, true]);
+  page.restorePicture();
+  assert.deepEqual([page.image(), page.saveDisabled()], [page.original, false]);
+  page.clearPicture();
+  const pending = page.load({ name: 'B' });
+  page.copies.get('B').resolve({ name: 'B' });
+  await new Promise(setImmediate);
+  page.outlines.get('B').resolve(null);
+  await pending;
+  assert.equal(closed, 1);
+  page.restorePicture();
+  assert.equal(page.image().name, 'B');
+});
+
+test('taking the picture away again by redo makes no step of its own', () => {
+  const page = loadingPage();
+  page.clearPicture({ redone: true });
+  assert.deepEqual([page.image(), page.settled()], [null, 0]);
+  page.restorePicture();
+  page.clearPicture();
+  assert.equal(page.settled(), 2);
+});
+
 test('texts and stamps can be added before there is a picture', () => {
   const page = loadingPage();
   page.clearPicture();
@@ -875,6 +1025,18 @@ test('the parts follow from the shape they were left in, not from the one the wi
   assert.deepEqual(run('tall', 'tall'), ['tall', { square: 'square', tall: 'tall' }]);
 });
 
+test('a part that lies as the taste put it keeps its own place in each shape, until it is moved', () => {
+  const context = { partsShape: { id: 'square' }, shape: { id: 'square' }, prepared: true, arranged: false, trialParams: new Map(), boxOf: () => ({}), keepParts() {}, touch() {}, render() {},
+    parts: ['check', 'bolt'].map(id => ({ id, laid: true, spots: { square: 'square', tall: 'tall' } })), clampSpot: (_, spot) => spot, carrySpot: (a, b, spot) => `${spot} ${a.id}>${b.id}` };
+  vm.runInNewContext(`${section('/** Takes the parts along', '/** So does the picture')}
+    ${section('function changePart(', '/** Changes the text or the font')}
+    setSpot(parts[1], 'moved');
+    followShape({ id: 'tall' });`, context);
+  assert.deepEqual(context.parts.map(p => p.spots.tall), ['tall', 'moved square>tall']);
+  vm.runInNewContext("followShape({ id: 'square' })", context);
+  assert.deepEqual(context.parts.map(p => p.spots.square), ['square', 'moved square>tall tall>square']);
+});
+
 test('a name given up with Escape is not kept, and one changed for the picture is', () => {
   const run = (keep, sample) => {
     const named = [];
@@ -889,4 +1051,130 @@ test('a name given up with Escape is not kept, and one changed for the picture i
   assert.deepEqual(run(true, true), [['@new'], null, '@new']);
   assert.deepEqual(run(true, undefined), [[], '@new', '@new']);
   assert.deepEqual(run(false, undefined), [['untouch'], null, '@old']);
+});
+
+test('stamps added in a row do not lie on each other', () => {
+  const context = { WIP_SHAPES, shape: WIP_SHAPES[0], image: {}, parts: [], clampSpot: (_, spot) => spot };
+  vm.runInNewContext(`${section('/** Moved aside while another part', 'const CARRY_FROM')} this.besideOthers = besideOthers`, context);
+  const add = () => {
+    const part = context.besideOthers({ spots: Object.fromEntries(WIP_SHAPES.map(s => [s.id, { x: 0, y: 0, size: 0.2, angle: 0 }])) });
+    context.parts = [...context.parts, part];
+    const { x, y } = part.spots.square;
+    return [x, y];
+  };
+  assert.deepEqual([add(), add(), add()], [[0, 0], [0.04, 0.04], [0.08, 0.08]]);
+  // Above the button for the picture they only go sideways.
+  context.image = null;
+  context.parts = [];
+  assert.deepEqual([add(), add()], [[0, 0], [0.04, 0]]);
+});
+
+test('what is carried from its button is added where it is let go, and only on the picture', () => {
+  const drop = (x, y, { moved = true } = {}) => {
+    const added = [];
+    const context = {
+      WIP_SHAPES, shape: WIP_SHAPES[0], boxOf: () => ({ w: 1, h: 1 }), clampSpot: (_, spot) => spot,
+      carrySpot: (from, to) => `${from.id}>${to.id}`, at: e => ({ x: e.clientX / 100, y: e.clientY / 100 }),
+      canvas: { getBoundingClientRect: () => ({ left: 0, top: 0, right: 100, bottom: 100 }) },
+      carried: {
+        make: () => ({ stamp: 'star', spots: Object.fromEntries(WIP_SHAPES.map(s => [s.id, { x: 0, y: 0, size: 0.3 }])) }),
+        add: part => added.push(part), ghost: moved ? { remove() {} } : null,
+      },
+    };
+    vm.runInNewContext(`${section('const CARRY_FROM', '/** Lets `button` be dragged')} placeCarried({ clientX: ${x}, clientY: ${y} });`, context);
+    assert.equal(context.carried, null);
+    return JSON.parse(JSON.stringify(added));
+  };
+  const [part] = drop(30, 40);
+  assert.deepEqual(part.spots.square, { x: 0.3, y: 0.4, size: 0.3 });
+  assert.equal(part.spots.tall, 'square>tall');
+  assert.deepEqual(drop(130, 40), []);
+  // A plain click is not a drop.
+  assert.deepEqual(drop(30, 40, { moved: false }), []);
+});
+
+test('a font dragged to the picture gives a text in that font, and the next text keeps its own', () => {
+  const carried = [];
+  const context = {
+    WIP_TEXT_SIZE: 0.024, nextLook: () => ({ font: 'Abel', color: '#FF0066', ownColor: true }), newPart: (text, _, look) => ({ text, ...look }),
+    carriedFrom: (button, { make, add }) => carried.push([button, make, add]), $: id => id, addText() {},
+  };
+  vm.runInNewContext(`${section('const firstText', 'function addText(')} ${section('/** Makes a text come out', '// The name is offered only')}
+    carriesText('yellowtail', () => ({ font: 'Yellowtail' }));`, context);
+  const made = carried.map(([button, make]) => [button, make().font, make().color, make().text]);
+  assert.deepEqual(made, [['add-text', 'Abel', '#FF0066', 'text'], ['yellowtail', 'Yellowtail', '#FF0066', 'text']]);
+  assert.ok(carried.every(([, , add]) => add === context.addText));
+});
+
+test('Escape with a button still held keeps the click of letting it go from adding anything', () => {
+  const added = () => {
+    const on = {};
+    const button = { addEventListener: (type, run) => { on[type] = run; }, setPointerCapture() {} };
+    const context = { button, wasCarried: false, carried: null, prepared: true };
+    vm.runInNewContext(`${section('const CARRY_FROM', '// Puts the frame back.')} carriedFrom(button, {});`, context);
+    const click = () => { let taken = false; on.click({ detail: 1, stopImmediatePropagation() { taken = true; } }); return !taken; };
+    const press = () => on.pointerdown({ button: 0, pointerId: 1, clientX: 0, clientY: 0 });
+    const escape = () => {
+      const body = source.match(/if \(carried && e\.key === 'Escape'\) \{(.*) return; \}/)[1];
+      vm.runInNewContext(body, context);
+    };
+    press();
+    escape();
+    const first = click();
+    press();
+    return [first, click()];
+  };
+  assert.deepEqual(added(), [false, true]);
+});
+
+test('without a chosen text, a font and a color are for the next text and leave the others alone', () => {
+  const changed = [];
+  const context = {
+    nextFont: null, nextColor: null, part: null, textColor: () => '#000000', accountLayout: () => ({ font: 'Abel' }), WIP_FONTS: [{ name: 'Abel' }],
+    layoutLook: ({ font }) => ({ font }), showStyle() {}, changePart: (id, change) => changed.push([id, change.color]),
+  };
+  context.selected = () => context.part;
+  vm.runInNewContext(`${section('/** How the next text starts', 'function showStyle(')} ${section('function pickColor(', "$('colors').append((")}
+    this.look = () => JSON.stringify(nextLook()); this.shown = () => JSON.stringify(shownColor()); this.pick = pickColor;`, context);
+  assert.equal(context.look(), '{"font":"Abel","color":"#000000"}');
+  context.part = { id: 'star', stamp: 'star' };
+  context.nextFont = 'Fredoka';
+  context.pick('#FF0066', true);
+  assert.equal(context.look(), '{"font":"Fredoka","color":"#FF0066","ownColor":true}');
+  assert.deepEqual(changed, []);
+  // A text dragged out of the band has the color shown there, which is that of the chosen text.
+  assert.equal(context.shown(), '{}');
+  context.part = { id: 'text', text: 'a', color: '#0000FF', ownColor: true };
+  assert.equal(context.shown(), '{"color":"#0000FF","ownColor":true}');
+  context.part = { id: 'text', text: 'a' };
+  assert.equal(context.shown(), '{"color":"#000000"}');
+  context.pick('#00FF00', true);
+  assert.deepEqual(changed, [['text', '#00FF00']]);
+  assert.equal(JSON.parse(context.look()).color, '#FF0066');
+});
+
+test('without its frame the image is ready to save, and the picture goes to the edge', () => {
+  const kept = {};
+  const buttons = { 'frame-item': { firstElementChild: {}, classList: { toggle() {} }, setAttribute(name, value) { this[name] = value; } } };
+  const page = vm.runInNewContext(`${section('const frameless = new Set();', 'const placed = ')}
+    ${section('/** Whether the image can be saved as', '/** Reads the frame that')}
+    ${section('/** What the frame leaves of', '/** Changes the frame and the stamps')}
+    ({ setFramed, isFramed, border, frameReady, views, view: () => view, taste: t => { taste = t; } })`, {
+    taste: { id: 'simple', border: 0.031, frames: { square: 'a.png' } }, shape: WIP_SHAPES[0], WIP_SHAPES, image: {}, view: { x: 1 },
+    views: new Map([['square', { x: 1 }]]), placed: () => ({}), clampWipView: (_, shape, v) => ({ ...v, seen: shape.id }),
+    prepared: true, framePicture: () => null, updateSaveButtons() {}, render() {}, console, $: id => buttons[id],
+    localStorage: { setItem(key, value) { kept[key] = value; } },
+  });
+  assert.equal(page.frameReady(), false);
+  page.setFramed(false);
+  assert.deepEqual([page.isFramed(), page.border(), page.frameReady()], [false, 0, true]);
+  assert.equal(page.view().seen, 'square');
+  assert.equal(buttons['frame-item'].disabled, false);
+  assert.equal(kept['wip-frameless'], '["simple"]');
+  page.taste({ id: 'cute', frames: {} });
+  assert.equal(page.isFramed(), true);
+  page.taste({ id: 'simple', border: 0.031, frames: {} });
+  page.setFramed(true);
+  assert.deepEqual([page.isFramed(), page.border()], [true, 0.031]);
+  assert.equal(buttons['frame-item'].disabled, true);
 });

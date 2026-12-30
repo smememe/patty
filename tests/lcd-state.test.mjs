@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { addPicture, choose, DEFAULTS, readSettings, removePicture, rgb565, screen, wantsSong } from '../src/js/lcd-state.js';
-import { knob } from '../src/js/lcd-draw.js';
+import { addPicture, asChosen, choose, covered, DEFAULTS, focusAfterSync, readSettings, removePicture, rgb565, screen, stripOptions, wantsSong } from '../src/js/lcd-state.js';
 
 const at = (d, h, m, s = 0) => new Date(2026, 11, d, h, m, s).getTime();
 const with_ = change => ({ ...DEFAULTS, ...change });
@@ -24,6 +23,33 @@ test('the strips stay over a picture on the whole screen, and can name the song'
   assert.deepEqual([full.main, full.full, full.profile.name, full.foot], ['jacket', true, '12月20日 (日)  10:00', 'clock']);
   assert.equal(wantsSong(with_({ main: 'clock', top: 'song' })), true);
   assert.equal(wantsSong(with_({ main: 'clock' })), false);
+});
+
+test('a strip that is hidden is left out, and what it was set to is kept', () => {
+  const now = at(20, 10, 0), set = with_({ main: 'jacket', top: 'date', foot: 'song', topHidden: true }), s = screen(set, now, { song: 'A' });
+  assert.deepEqual([s.main, s.profile, s.foot, s.below.name], ['jacket', null, 'song', 'A']);
+  const both = screen({ ...set, footHidden: true }, now, { song: 'A' });
+  assert.deepEqual([both.main, both.profile, both.foot, both.below], ['jacket', null, null, null]);
+  assert.deepEqual([readSettings(set).top, readSettings(set).topHidden, readSettings({ top: 'date' }).topHidden], ['date', true, false]);
+  assert.equal(wantsSong(with_({ main: 'clock', foot: 'song', footHidden: true })), false);
+  // Choosing for either strip shows both as they are set, and choosing the middle does not.
+  const all = { ...set, footHidden: true };
+  assert.deepEqual(['top', 'foot', 'main'].map(key => choose(all, key, null)).map(s => [s.topHidden, s.footHidden]), [[false, false], [false, false], [true, true]]);
+});
+
+test('the window shows the strips as they were chosen while they are hidden', () => {
+  const now = at(20, 10, 0), set = with_({ main: 'jacket', top: 'date', foot: 'song', topHidden: true, footHidden: true });
+  const seen = screen(asChosen(set), now, { song: 'A' });
+  assert.deepEqual([seen.profile.name, seen.foot, seen.below.name], ['12月20日 (日)  10:00', 'song', 'A']);
+  assert.deepEqual([set.topHidden, set.footHidden], [true, true], 'what is saved still says that they are hidden');
+  const none = screen(asChosen(with_({ main: 'clock', topHidden: true })), now);
+  assert.deepEqual([none.profile, none.foot], [null, null]);
+});
+
+test('the time in a strip that gave way to the clock is still known', () => {
+  assert.deepEqual(covered({ main: 'clock', top: 'date', foot: 'song' }), { top: 'date' });
+  assert.deepEqual(covered({ main: 'calendar', top: 'date', foot: 'song' }), {});
+  assert.deepEqual([covered(undefined), covered({ main: 'clock', top: 'other' })], [{}, {}]);
 });
 
 test('off shows nothing', () => {
@@ -93,18 +119,55 @@ test('the same thing is shown in one place only (12-21)', () => {
   assert.deepEqual(choose({ top: 'profile', main: 'clock' }, 'main', null), { top: 'profile', main: null });
 });
 
-test('the MASTER knob is drawn only beside the name of the app', () => {
-  const knob = { at: 'left', used: 'left' };
-  const shown = (top, profile) => screen({ ...DEFAULTS, top }, 0, { profile, song: 'B' }).knob;
-  assert.deepEqual(shown('profile', { name: 'A', knob }), knob);
-  for (const top of [null, 'date', 'song']) assert.equal(shown(top, { name: 'A', knob }), null);
-  assert.equal(shown('profile', { name: 'A', knob: null }), null);
+test('strip menu items follow state changes when the middle switches to or from the clock', () => {
+  const topValues = [null, 'profile', 'date', 'song'];
+  const footValues = [null, 'clock', 'song'];
+
+  // Before switching: calendar in middle, date on top -> date is checked and enabled.
+  const beforeTop = stripOptions(with_({ main: 'calendar', top: 'date', foot: null }), 'top', topValues);
+  assert.deepEqual(beforeTop, [
+    { value: null, checked: false, disabled: false },
+    { value: 'profile', checked: false, disabled: false },
+    { value: 'date', checked: true, disabled: false },
+    { value: 'song', checked: false, disabled: false },
+  ]);
+
+  // After MASTER switches middle to clock: top is cleared by readSettings, date becomes disabled, none is checked.
+  const afterClock = readSettings({ main: 'clock', top: 'date', foot: null });
+  const afterTop = stripOptions(afterClock, 'top', topValues);
+  assert.deepEqual(afterTop, [
+    { value: null, checked: true, disabled: false },
+    { value: 'profile', checked: false, disabled: false },
+    { value: 'date', checked: false, disabled: true },
+    { value: 'song', checked: false, disabled: false },
+  ]);
+
+  // Foot strip with clock in middle: clock item is disabled, song stays enabled.
+  const footWithClock = stripOptions(with_({ main: 'clock', top: 'profile', foot: null }), 'foot', footValues);
+  assert.deepEqual(footWithClock, [
+    { value: null, checked: true, disabled: false },
+    { value: 'clock', checked: false, disabled: true },
+    { value: 'song', checked: false, disabled: false },
+  ]);
+
+  // Switching middle away from clock re-enables the time item in the strip.
+  const footAfterAway = stripOptions(with_({ main: 'picture', top: 'profile', foot: null }), 'foot', footValues);
+  assert.equal(footAfterAway.find(o => o.value === 'clock').disabled, false);
+
+  // Song shown in the other strip disables song here too.
+  const footWithTopSong = stripOptions(with_({ main: 'calendar', top: 'song', foot: null }), 'foot', footValues);
+  assert.equal(footWithTopSong.find(o => o.value === 'song').disabled, true);
 });
 
-test('the arc of the preset in use is white, the middle one too', () => {
-  for (const used of ['left', 'top', 'right']) {
-    const arcs = [], ctx = new Proxy({}, { get: (t, k) => t[k] ?? (k === 'stroke' ? () => arcs.push(t.strokeStyle) : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
-    knob(ctx, { at: used, used });
-    assert.deepEqual(arcs.slice(0, 3).map(c => c !== '#5A5F6B'), ['left', 'top', 'right'].map(side => side === used));
-  }
+test('keyboard focus stays on the same strip item unless it becomes disabled', () => {
+  const options = stripOptions(with_({ main: 'clock', top: 'profile', foot: null }), 'top', [null, 'profile', 'date', 'song']);
+  // Opened with mouse (no focused item): stays unfocused.
+  assert.equal(focusAfterSync(options, -1), -1);
+  // Focused item is still enabled: keep its position.
+  assert.equal(focusAfterSync(options, 3), 3);
+  // Focused item (index 2: 'date') became disabled: move to the checked enabled item (index 1: 'profile').
+  assert.equal(focusAfterSync(options, 2), 1);
+  // When no item is checked (fallback): move to the first enabled item.
+  const unchecked = options.map(o => ({ ...o, checked: false }));
+  assert.equal(focusAfterSync(unchecked, 2), 0);
 });

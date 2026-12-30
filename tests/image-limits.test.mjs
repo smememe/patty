@@ -29,7 +29,7 @@ function jpeg(w, h, orientation = 1, sof = 0xC0) {
 test('the limits are 20MB and 15 million pixels', () => {
   assert.equal(IMAGE_MAX_BYTES, 20 * 1024 * 1024);
   assert.equal(IMAGE_MAX_SIDE, 5000);
-  assert.equal(IMAGE_TOO_LARGE, '画像が大きすぎます。5000×5000px・20MBまでの画像を選んでください');
+  assert.equal(IMAGE_TOO_LARGE, '画像が大きすぎます。5000×5000px・20MBまでの画像を選択してください');
 });
 
 test('refusal: exactly at the limit passes, one more is refused', () => {
@@ -39,7 +39,7 @@ test('refusal: exactly at the limit passes, one more is refused', () => {
   assert.equal(refusal(IMAGE_MAX_BYTES + 1, 10, 10), IMAGE_TOO_LARGE);
   assert.equal(refusal(1000, 5001, 100), IMAGE_TOO_LARGE);
   assert.equal(refusal(1000, 1, IMAGE_MAX_SIDE + 1), IMAGE_TOO_LARGE);
-  assert.match(refusal(1000, 0, 0), /開けない/);
+  assert.match(refusal(1000, 0, 0), /開けません/);
 });
 
 test('reads the size from the header of each format', () => {

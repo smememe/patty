@@ -1,7 +1,7 @@
 // node --test tests/wip.test.mjs
 import { WIP_FONTS } from '../src/js/wip-parts.js';
 import { NOISE_STRENGTH, fringeOf, keepLight, layerBetween, lightNoisePixels, noiseBox, noisePixels } from '../src/js/wip-noise.js';
-import { WIP_STAMPS, WIP_TASTES, retoned, stampFiles, stampSrc, tonedTaste, stampTone } from '../src/js/wip-tastes.js';
+import { LARGE_IN_LIST, SMALL_IN_LIST, WIP_STAMPS, WIP_TASTES, retoned, stampFiles, stampSrc, tonedTaste, stampTone } from '../src/js/wip-tastes.js';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -259,5 +259,20 @@ test('a tone changes the frame, the stamps and the ink, and leaves a color chose
     const files = [...taste.stamps.map(s => stampSrc(s, id)), ...Object.values(tonedTaste(taste, id).frames)];
     for (const s of taste.stamps) assert.ok(stampFiles(s).includes(stampSrc(s, id)));
     for (const file of files) assert.ok(readFileSync(new URL(`../src/${file}`, import.meta.url)).length > 0);
+  }
+});
+
+test('every stamp drawn small or large in the list is there, and is only one of them', () => {
+  const known = new Set(WIP_STAMPS.map(s => s.id));
+  for (const id of [...SMALL_IN_LIST, ...LARGE_IN_LIST]) assert.ok(known.has(id), id);
+  for (const id of LARGE_IN_LIST) assert.ok(!SMALL_IN_LIST.has(id), id);
+});
+
+test('every font offered for the texts is in the window and has its license listed', () => {
+  const read = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const [styles, licenses] = [read('src/wip.html') + read('src/styles.css'), read('THIRD_PARTY_LICENSES.md')];
+  for (const { name, label = name } of WIP_FONTS) {
+    assert.match(styles, new RegExp(`font-family: ["']${name}["']`), name);
+    assert.ok(licenses.includes(`\n### ${label}\n`), label);
   }
 });

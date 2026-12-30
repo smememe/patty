@@ -16,6 +16,7 @@ export const DEFAULTS = {
   face: 0, top: null, main: null, foot: null,
   start: 0, half: false, english: false, week: false,
   full: false, // a picture or a cover on the whole screen, under the strips
+  topHidden: false, footHidden: false, // left out by the MASTER knob; what they were set to is kept
   light: 0, lit: 0, images: ['lcd-patty.png'], image: 0,
 };
 /** What the window starts with when nothing was ever set: all black would not say what it is for. */
@@ -29,7 +30,7 @@ const SETTINGS = {
   face: oneOf(0, 1, 2), top: oneOf('profile', 'date', 'song', null),
   main: oneOf('clock', 'calendar', 'picture', 'jacket', null), foot: oneOf('clock', 'song', null),
   start: oneOf(0, 1), half: isBool, english: isBool, week: isBool,
-  full: isBool,
+  full: isBool, topHidden: isBool, footHidden: isBool,
   light: v => v === 'off' || isLight(v), lit: isLight, images: v => Array.isArray(v) && v.length <= PICTURES && v.every(url => typeof url === 'string'), image: v => Number.isInteger(v) && v >= 0 && v < PICTURES,
 };
 /** What was saved, with the default for anything missing or unknown: another version may have written it. */
@@ -44,6 +45,12 @@ export function readSettings(saved) {
   return { ...read, main, top, foot };
 }
 
+/** What `readSettings` took out of the strips because it is elsewhere too. The MASTER knob puts the clock in the middle and leaves this in the file, for when something else is there again. */
+export function covered(saved) {
+  const read = readSettings(saved);
+  return Object.fromEntries(['top', 'foot'].filter(key => isObject(saved) && saved[key] && SETTINGS[key](saved[key]) && !read[key]).map(key => [key, saved[key]]));
+}
+
 /** What `value` at `key` shows, so that the same thing is not chosen in two places: the clock and the date with the time are one. */
 export function thing(key, value) {
   if (!value) return null;
@@ -52,9 +59,15 @@ export function thing(key, value) {
   return `${key}:${value}`;
 }
 
+const STRIPS_SHOWN = Object.freeze({ topHidden: false, footHidden: false });
+/** What the window for the screen shows: the strips as they were chosen, also while the MASTER knob leaves them out on the device. */
+export const asChosen = settings => ({ ...settings, ...STRIPS_SHOWN });
+
 /** `state` with `value` at `key`, and the same thing taken away from the other places. */
 export function choose(state, key, value) {
   const next = { ...state, [key]: value };
+  // Choosing for one strip shows both as they are set, also on the device.
+  if (key === 'top' || key === 'foot') Object.assign(next, STRIPS_SHOWN);
   const same = thing(key, value);
   if (!same) return next;
   for (const other of ['top', 'main', 'foot']) {
@@ -63,11 +76,38 @@ export function choose(state, key, value) {
   return next;
 }
 
+/** Availability and selection of each item in a strip menu (`key`: `'top'` or `'foot'`). */
+export function stripOptions(state, key, values) {
+  const shown = ['top', 'main', 'foot']
+    .filter(other => other !== key)
+    .map(other => thing(other, state[other]));
+  const current = state[key] ?? null;
+  return values.map(value => ({
+    value,
+    checked: value === current,
+    disabled: Boolean(value) && shown.includes(thing(key, value)),
+  }));
+}
+
+/** Which item keeps keyboard focus after `options` refresh: stays where it is unless that item became disabled. */
+export function focusAfterSync(options, focusedIndex) {
+  if (focusedIndex < 0) return -1;
+  if (options[focusedIndex] && !options[focusedIndex].disabled) return focusedIndex;
+  const checked = options.findIndex(o => o.checked && !o.disabled);
+  return checked >= 0 ? checked : options.findIndex(o => !o.disabled);
+}
+
+/** Without the strips that are hidden. */
+const shownParts = settings => ({ ...settings, top: settings.topHidden ? null : settings.top, foot: settings.footHidden ? null : settings.foot });
+
 /** Off is all black at the lowest brightness. */
 export const isOff = settings => settings.light === 'off';
 
 /** Whether the song that plays has to be known. */
-export const wantsSong = settings => !isOff(settings) && [settings.top, settings.main, settings.foot].some(place => place === 'jacket' || place === 'song');
+export const wantsSong = settings => {
+  const { top, main, foot } = shownParts(settings);
+  return !isOff(settings) && [top, main, foot].some(place => place === 'jacket' || place === 'song');
+};
 
 /** `plain`: with a character that only the font of the system has. */
 const named = label => ({ ...label, plain: [...label.name].some(c => !DEVICE_TEXT.includes(c)) });
@@ -96,13 +136,13 @@ export function removePicture({ images, image }, at) {
 }
 
 /** The state for `draw` at `now`. `profile`: the name, and the image before it. `image`: the picture that was chosen. `cover`: that of the song; without one there is a record. `song`: its name. */
-export function screen(settings, now, { profile = null, image = null, cover = null, song = null } = {}) {
+export function screen(chosen, now, { profile = null, image = null, cover = null, song = null } = {}) {
+  const settings = shownParts(chosen);
   if (isOff(settings)) return {};
   const below = settings.foot === 'song' ? nameOf('song', null, song) : null;
   const at = new Date(now);
   return {
     ...settings, images: null, image, cover, now: at, profile: above(settings, profile, song, at), below,
-    knob: (settings.top === 'profile' && profile?.knob) || null, // it goes with the name of the app
   };
 }
 

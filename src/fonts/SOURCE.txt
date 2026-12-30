@@ -18,3 +18,6 @@ https://littlelimit.net/arc/misaki/misaki_ttf_2021-05-05.zip の misaki_gothic_2
 google/fonts ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9 (2026-12-23 取得)
 5971d4a3758a922a9fedc7f6fb825a96341a2e718c45a4b2c9a6b417c8c4dbe9  abrilfatface/AbrilFatface-Regular.ttf
 a776fcb4ceb8bdf03e2967688ebdad42680de5b91a7e62c17e718ae212d14bc4  specialelite/SpecialElite-Regular.ttf
+google/fonts d50d12f162efc7bde4ce60f64b03949c56c9f317 (2026-12-29 取得。Racing Sans One は名前の予約があるので、元のファイルのまま使う)
+8b5cada83e3e4692f624f1b583a069b34e457e07a4210ceddbb1133b3383673e  racingsansone/RacingSansOne-Regular.ttf
+9c3633e56a8a104e0d10debb70907b66bb3cf32b03137fae7d5392712b253efa  sedgwickave/SedgwickAve-Regular.ttf

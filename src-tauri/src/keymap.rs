@@ -359,9 +359,9 @@ pub fn is_numpad_mac_code(code: u16) -> bool {
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub fn win_from_mac_code(code: u16) -> Result<WinKey, String> {
     let Some(name) = name_from_mac_code(code) else {
-        return Err(format!("このOSでは送れないキーです: 0x{code:02X}"));
+        return Err(format!("このOSでは送信できないキーです: 0x{code:02X}"));
     };
-    win_code(name).ok_or_else(|| format!("このOSでは送れないキーです: {name}"))
+    win_code(name).ok_or_else(|| format!("このOSでは送信できないキーです: {name}"))
 }
 
 /// Whether the keyboard is a Japanese (JIS) one, where some keys carry other characters than on a
@@ -458,7 +458,7 @@ mod tests {
         assert_eq!(win_code("NumpadEqual"), None);
         assert_eq!(
             win_from_mac_code(mac_code("NumpadEqual").unwrap()),
-            Err("このOSでは送れないキーです: NumpadEqual".into())
+            Err("このOSでは送信できないキーです: NumpadEqual".into())
         );
         assert_eq!(modifier_of("AltLeft"), Some(Modifier::Alt));
     }

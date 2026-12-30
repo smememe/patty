@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::keymap::{self, Modifier};
+use crate::master::MasterSwitch;
 
 pub const FORMAT: &str = "padkey-config";
 pub const PROFILE_FORMAT: &str = "padkey-profiles";
@@ -129,9 +130,6 @@ pub enum Action {
         button: MouseButton,
         #[serde(default = "one")]
         clicks: u8,
-        /// Put the pointer back where it was after the click (only used when `at == Point`).
-        #[serde(default)]
-        restore: bool,
     },
     /// Types the text (as text input, without using the clipboard).
     Text { text: String },
@@ -274,6 +272,8 @@ pub enum MediaKey {
     Previous,
     /// No key of the system: the player itself is asked (macOS).
     Shuffle,
+    /// As `Shuffle`: off, or all the songs.
+    Repeat,
     /// The volume of the computer.
     VolumeUp,
     VolumeDown,
@@ -318,7 +318,7 @@ pub fn validate_music(
         MusicService::Spotify => id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric()),
     };
     if !id_ok || (service == MusicService::AppleMusic && name.trim().is_empty()) {
-        return Err("曲を選んでください".into());
+        return Err("曲を選択してください".into());
     }
     if [name, artist]
         .iter()
@@ -335,7 +335,7 @@ pub fn validate_action(a: &Action, in_sequence: bool) -> Result<(), String> {
     match a {
         Action::Key { key, .. } => {
             if !keymap::is_known(key) {
-                return Err(format!("送れないキーです ({key})"));
+                return Err(format!("送信できないキーです ({key})"));
             }
         }
         Action::Menu { path } => {
@@ -357,12 +357,12 @@ pub fn validate_action(a: &Action, in_sequence: bool) -> Result<(), String> {
             if let Some(d) = display {
                 let fits = |v: f64| v.is_finite() && v.abs() <= 100_000.0;
                 if !(fits(d.x) && fits(d.y) && fits(d.w) && fits(d.h) && d.w > 0.0 && d.h > 0.0) {
-                    return Err("マウスの位置が正しくありません".into());
+                    return Err("クリックする位置が正しくありません".into());
                 }
                 // Counted from the corner of that display, so it lies on it.
                 let on = |v: &Option<f64>, size: f64| v.is_none_or(|v| v >= 0.0 && v < size);
                 if *at == MouseAt::Point && !(on(x, d.w) && on(y, d.h)) {
-                    return Err("マウスの位置が正しくありません".into());
+                    return Err("クリックする位置が正しくありません".into());
                 }
             }
             if *at == MouseAt::Point {
@@ -372,7 +372,7 @@ pub fn validate_action(a: &Action, in_sequence: bool) -> Result<(), String> {
                             && y.is_finite()
                             && x.abs() <= 100_000.0
                             && y.abs() <= 100_000.0 => {}
-                    _ => return Err("マウスの位置が正しくありません".into()),
+                    _ => return Err("クリックする位置が正しくありません".into()),
                 }
             }
             if !(1..=3).contains(clicks) {
@@ -386,10 +386,10 @@ pub fn validate_action(a: &Action, in_sequence: bool) -> Result<(), String> {
         }
         Action::Open { target, .. } => {
             if target.trim().is_empty() || target.chars().count() > OPEN_MAX {
-                return Err("開くアプリかファイルを選んでください".into());
+                return Err("開くアプリケーションかファイルを選択してください".into());
             }
             if !is_absolute_target(target) {
-                return Err("開くアプリかファイルは絶対パスで指定してください".into());
+                return Err("開くアプリケーションかファイルは絶対パスで指定してください".into());
             }
         }
         Action::Url { url } => {
@@ -432,18 +432,18 @@ pub fn validate_action(a: &Action, in_sequence: bool) -> Result<(), String> {
         }
         Action::Wait { ms } => {
             if !in_sequence {
-                return Err("待ち時間はマクロの中だけで使えます".into());
+                return Err("待機はマクロの中だけで使えます".into());
             }
             if *ms > WAIT_MAX_MS {
-                return Err(format!("待ち時間は{WAIT_MAX_MS}ミリ秒までです"));
+                return Err(format!("待機は{}秒までです", WAIT_MAX_MS / 1000));
             }
         }
         Action::Sequence { steps } => {
             if in_sequence {
-                return Err("マクロの中にマクロは入れられません".into());
+                return Err("マクロの中にマクロは設定できません".into());
             }
             if steps.is_empty() || steps.len() > SEQUENCE_MAX {
-                return Err(format!("マクロのアクションは1〜{SEQUENCE_MAX}個です"));
+                return Err(format!("マクロのSTEPは1〜{SEQUENCE_MAX}個です"));
             }
             for s in steps {
                 if matches!(s, Action::Key { hold: true, .. }) {
@@ -461,20 +461,24 @@ impl Action {
         matches!(self, Action::Key { hold: true, .. })
     }
 
-    /// Actions that toggle windows or open external resources run at most once per knob notch.
-    pub fn allows_knob_repeat(&self) -> bool {
-        !matches!(
-            self,
-            Action::Music { .. }
-                | Action::Media {
-                    key: MediaKey::Shuffle | MediaKey::Mute
-                }
-                | Action::Sound { .. }
-                | Action::Memo
-                | Action::Wip
-                | Action::Url { .. }
-                | Action::Open { .. }
-        )
+    /// Whether it may run while a window of Patty is in front: it types nothing into it, and leaves it in front
+    /// of other apps. Not a sequence, which can hold any step.
+    pub fn runs_over_patty(&self) -> bool {
+        match self {
+            Action::Media { .. }
+            | Action::Music { .. }
+            | Action::Sound { .. }
+            | Action::Memo
+            | Action::Wip => true,
+            Action::Key { .. }
+            | Action::Menu { .. }
+            | Action::Mouse { .. }
+            | Action::Text { .. }
+            | Action::Open { .. }
+            | Action::Url { .. }
+            | Action::Wait { .. }
+            | Action::Sequence { .. } => false,
+        }
     }
 }
 
@@ -501,6 +505,9 @@ pub struct Binding {
     pub highlight_end: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub press: Option<Action>,
+    /// The tap action as it is on screen while part of it is still to be set. It never runs: `press` is what does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub press_draft: Option<serde_json::Value>,
     /// Title of the long-press action.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub long_label: Option<String>,
@@ -521,20 +528,16 @@ pub struct Binding {
     pub long_highlight_end: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub long_press: Option<Action>,
-    /// Knobs only: how many times one detent sends the action (missing = 1).
+    /// As `press_draft`, for `long_press`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub repeat: Option<u8>,
+    pub long_press_draft: Option<serde_json::Value>,
 }
 
-pub const REPEAT_MAX: u8 = 5;
+/// The longest draft, written as JSON: ten steps with everything they were before fit.
+pub const DRAFT_MAX: usize = 256 * 1024;
 pub const ICON_NAME_MAX: usize = 40;
 
 impl Binding {
-    /// Times one press/detent sends the action.
-    pub fn repeat_count(&self) -> usize {
-        self.repeat.unwrap_or(1).max(1) as usize
-    }
-
     pub fn is_empty(&self) -> bool {
         let blank = |s: &Option<String>| s.as_deref().unwrap_or("").is_empty();
         blank(&self.label)
@@ -545,7 +548,8 @@ impl Binding {
             && blank(&self.long_icon_image)
             && self.press.is_none()
             && self.long_press.is_none()
-            && self.repeat.unwrap_or(1) <= 1
+            && self.press_draft.is_none()
+            && self.long_press_draft.is_none()
     }
 }
 
@@ -597,7 +601,7 @@ pub enum Preset {
 }
 
 impl Preset {
-    const ALL: [Preset; 3] = [Preset::Left, Preset::Top, Preset::Right];
+    pub const ALL: [Preset; 3] = [Preset::Left, Preset::Top, Preset::Right];
 
     fn mark(self) -> &'static str {
         match self {
@@ -606,24 +610,17 @@ impl Preset {
             Preset::Right => "@right:",
         }
     }
-
-    /// `left`, as it is written in the settings.
-    fn named(name: &str) -> Option<Preset> {
-        Preset::ALL
-            .into_iter()
-            .find(|p| p.mark()[1..].trim_end_matches(':') == name)
-    }
 }
 
-/// Whether the preset of this device is picked with its knob. Told by the id, which starts with the
+/// The first set of an FM-1 is Top, and that of the others 1. Told by the id, which starts with the
 /// model: the bindings of a device that was removed are still here.
-pub fn has_knob(device: &str) -> bool {
+fn is_fm1(device: &str) -> bool {
     device == "fm1" || device.starts_with("fm1-")
 }
 
 /// Where the first preset of a device is until the user has it elsewhere.
 fn first_side(device: &str) -> Preset {
-    if has_knob(device) {
+    if is_fm1(device) {
         Preset::Top
     } else {
         Preset::Left
@@ -636,12 +633,7 @@ pub fn key_in(preset: Option<Preset>, key: &str) -> String {
     format!("{}{key}", preset.map_or("", Preset::mark))
 }
 
-/// A profile and one of the presets of a device under one name, for the pictures of the cheat sheet.
-pub fn sheet_name(profile: &str, preset: Option<Preset>) -> String {
-    key_in(preset, profile)
-}
-
-/// The other way round, for a key as well.
+/// The other way round.
 pub fn split_preset(name: &str) -> (&str, Option<Preset>) {
     Preset::ALL
         .into_iter()
@@ -654,17 +646,11 @@ pub fn device_of(key: &str) -> &str {
     key.split_once('/').map_or(key, |(device, _)| device)
 }
 
-/// What a button of the cheat sheet that picks a preset sends: `smc-1/set:top`.
-pub fn picked_set(key: &str) -> Option<(&str, Preset)> {
-    let (device, name) = key.split_once("/set:")?;
-    Some((device, Preset::named(name)?))
-}
-
 impl ActionSets {
     /// The side of the first one.
     fn home_on(&self, device: &str) -> Preset {
         self.home
-            .filter(|_| has_knob(device))
+            .filter(|_| is_fm1(device))
             .unwrap_or_else(|| first_side(device))
     }
 
@@ -676,28 +662,26 @@ impl ActionSets {
         }
     }
 
-    /// The one to use on this side: `None` is the first one, which has no mark in its keys. On a side
-    /// without one that is on, and while the side is not known, the nearest: with three sides that is
-    /// the top, then the left. Without the knob it is the one with the lowest number.
-    pub fn in_use(&self, device: &str, side: Option<Preset>) -> Option<Preset> {
+    /// The one that is used: Top on an FM-1 and 1 on the others, or the nearest that is on. `None` is
+    /// the first one, which has no mark in its keys.
+    fn in_use(&self, device: &str) -> Option<Preset> {
         let home = self.home_on(device);
-        let nearest = if has_knob(device) {
+        let nearest = if is_fm1(device) {
             [Preset::Top, Preset::Left, Preset::Right]
         } else {
             Preset::ALL
         };
-        side.into_iter()
-            .chain(nearest)
+        nearest
+            .into_iter()
             .find(|s| self.is_on(device, *s))
             .filter(|s| *s != home)
     }
 }
 
 impl Profile {
-    /// The preset this device uses on this side (`ActionSets::in_use`).
-    /// `side` is `None` while the place of the knob is not known.
-    pub fn preset(&self, device: &str, side: Option<Preset>) -> Option<Preset> {
-        self.action_sets.get(device)?.in_use(device, side)
+    /// The preset this device uses (`ActionSets::in_use`).
+    pub fn preset(&self, device: &str) -> Option<Preset> {
+        self.action_sets.get(device)?.in_use(device)
     }
 
     /// Whether this side has a preset that is on.
@@ -705,24 +689,6 @@ impl Profile {
         self.action_sets
             .get(device)
             .is_some_and(|sets| sets.is_on(device, side))
-    }
-
-    /// The side of what is in use.
-    pub fn side_in_use(&self, device: &str, side: Option<Preset>) -> Preset {
-        self.preset(device, side)
-            .or_else(|| Some(self.action_sets.get(device)?.home_on(device)))
-            .unwrap_or_else(|| first_side(device))
-    }
-
-    /// Whether the knob of a device has something to switch to.
-    pub fn knob_device(&self) -> Option<&str> {
-        self.action_sets
-            .iter()
-            .find(|(device, sets)| {
-                let on = Preset::ALL.iter().filter(|s| sets.is_on(device, **s));
-                has_knob(device) && on.count() > 1
-            })
-            .map(|(device, _)| device.as_str())
     }
 
     /// Older versions keep the bindings of the presets, but not that there are any.
@@ -746,7 +712,7 @@ impl Profile {
             sets.on.retain(|p| !sets.off.contains(p));
             let other = |p: &Preset| sets.on.contains(p) || marked.contains(&(device.clone(), *p));
             let made = |p: &Preset| other(p) || sets.off.contains(p);
-            let sides: &[Preset] = if has_knob(device) {
+            let sides: &[Preset] = if is_fm1(device) {
                 &[Preset::Top, Preset::Left, Preset::Right]
             } else {
                 sets.home = None;
@@ -754,7 +720,7 @@ impl Profile {
             };
             if other(&sets.home.unwrap_or(sides[0])) {
                 let free = *sides.iter().find(|p| !made(p)).unwrap_or(&sides[0]);
-                sets.home = has_knob(device).then_some(free);
+                sets.home = is_fm1(device).then_some(free);
                 sets.on.remove(&free);
                 sets.off.remove(&free);
             }
@@ -785,7 +751,7 @@ pub fn validate_profile(p: &Profile) -> Result<(), String> {
         let app = p.app.as_deref().unwrap_or("").trim();
         if app.is_empty() {
             return Err(format!(
-                "プロファイル「{}」の対象アプリが指定されていません",
+                "プロファイル「{}」の対象アプリケーションが指定されていません",
                 p.name
             ));
         }
@@ -798,7 +764,7 @@ pub fn validate_profile(p: &Profile) -> Result<(), String> {
 
 fn check_unit(unit: &str) -> Result<(), String> {
     if unit.trim().is_empty() || unit.chars().count() > crate::midi::UNIT_MAX {
-        return Err("デバイスの台の番号が正しくありません".into());
+        return Err("デバイスの識別番号が正しくありません".into());
     }
     Ok(())
 }
@@ -821,17 +787,25 @@ pub struct Config {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub window_hidden: bool,
     pub devices: Vec<Instance>,
-    /// Units the user did not want added when asked (F-01): not asked about again.
+    /// Units turned down when asked, as 1.2.0 and older keep them. Still read, so that their files open,
+    /// but no longer looked at: the page keeps what is not to be asked about (F-01).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub declined_units: Vec<String>,
-    /// Models (layout ids) the user did not want added when asked: not asked about again.
+    /// Models (layout ids) turned down, the same.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub declined_layouts: Vec<String>,
     pub profiles: Vec<Profile>,
-    /// The preset picked on a device without a knob for it: by profile, and by device. Not in the
-    /// profiles, which the page writes as a whole: one picked on the cheat sheet meanwhile stays.
+    /// The preset picked in 1.2.0 on a device without a knob for it: by profile, and by device. Not
+    /// used any more, and kept with the presets.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sets_in_use: BTreeMap<String, BTreeMap<String, Preset>>,
+    /// What the MASTER knob of the FM-1 switches; not there until it was chosen (`MasterSwitch::FIRST`).
+    #[serde(
+        default,
+        deserialize_with = "MasterSwitch::read",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub master_switch: Option<MasterSwitch>,
 }
 
 /// How many declined units / models are kept: the oldest go first.
@@ -878,6 +852,7 @@ impl Default for Config {
                 action_sets: Default::default(),
             }],
             sets_in_use: Default::default(),
+            master_switch: None,
         }
     }
 }
@@ -900,7 +875,7 @@ impl Config {
             let app = normalize_app_id(p.app.as_deref().unwrap_or(&p.name));
             if let Some(first) = seen.insert(app, &p.name) {
                 return Err(format!(
-                    "同じアプリのプロファイルが2つあります (「{first}」と「{}」)",
+                    "同じアプリケーションのプロファイルが2つあります (「{first}」と「{}」)",
                     p.name
                 ));
             }
@@ -922,36 +897,6 @@ impl Config {
         })
     }
 
-    /// The side of a device without a knob for it.
-    pub fn picked_side(&self, profile: &str, device: &str) -> Option<Preset> {
-        self.sets_in_use.get(profile)?.get(device).copied()
-    }
-
-    /// Picks a preset of a device without a knob for it. False when that changes nothing.
-    pub fn pick_set(&mut self, profile: &str, device: &str, side: Preset) -> bool {
-        let before = self.picked_side(profile, device);
-        let made = self
-            .profile(profile)
-            .is_some_and(|p| p.has_set(device, side));
-        // An older picture of the cheat sheet can still offer one that was turned off.
-        if !made {
-            return false;
-        }
-        // The first number needs no note: without one it is used.
-        if side == Preset::Left {
-            if let Some(devices) = self.sets_in_use.get_mut(profile) {
-                devices.remove(device);
-            }
-        } else {
-            self.sets_in_use
-                .entry(profile.into())
-                .or_default()
-                .insert(device.into(), side);
-        }
-        self.sets_in_use.retain(|_, devices| !devices.is_empty());
-        before != self.picked_side(profile, device)
-    }
-
     /// Makes the presets fit the bindings, and forgets what was picked and is not there any more.
     pub fn tidy_sets(&mut self) {
         self.profiles.iter_mut().for_each(Profile::find_presets);
@@ -959,7 +904,7 @@ impl Config {
         self.sets_in_use.retain(|id, devices| {
             let profile = profiles.iter().find(|p| p.id == *id);
             devices.retain(|device, side| {
-                !has_knob(device) && profile.is_some_and(|p| p.has_set(device, *side))
+                !is_fm1(device) && profile.is_some_and(|p| p.has_set(device, *side))
             });
             !devices.is_empty()
         });
@@ -967,8 +912,10 @@ impl Config {
         // again. The same as for the others.
         for p in &self.profiles {
             for (device, sets) in &p.action_sets {
-                if !has_knob(device) && !sets.is_on(device, Preset::Left) {
-                    let used = p.side_in_use(device, None);
+                if !is_fm1(device) && !sets.is_on(device, Preset::Left) {
+                    let Some(used) = sets.in_use(device) else {
+                        continue;
+                    };
                     let picked = self.sets_in_use.entry(p.id.clone()).or_default();
                     picked.entry(device.clone()).or_insert(used);
                 }
@@ -1005,18 +952,18 @@ impl Config {
         }
         if self.version != VERSION {
             return Err(format!(
-                "この版の設定ファイルには対応していません (version: {})",
+                "このバージョンの設定ファイルには対応していません (version: {})",
                 self.version
             ));
         }
         if !(150..=2000).contains(&self.long_press_ms) {
             return Err(format!(
-                "長押しの時間は150〜2000ミリ秒にしてください ({})",
-                self.long_press_ms
+                "長押しの判定時間は0.15〜2秒にしてください ({}秒)",
+                f64::from(self.long_press_ms) / 1000.0
             ));
         }
         if self.profile(COMMON_PROFILE).is_none() {
-            return Err("共通プロファイルがありません".into());
+            return Err("標準プロファイルがありません".into());
         }
         let mut device_ids = std::collections::HashSet::new();
         for d in &self.devices {
@@ -1054,7 +1001,10 @@ impl Config {
                     .count()
                     > 1
                 {
-                    return Err(format!("同じ台のデバイスが2つあります ({})", d.name));
+                    return Err(format!(
+                        "同じデバイスが重複して追加されています ({})",
+                        d.name
+                    ));
                 }
             }
         }
@@ -1167,12 +1117,12 @@ pub fn validate_binding(key: &str, b: &Binding) -> Result<(), String> {
             "{key}: 長押しのアイコンと画像はどちらか1つだけ指定してください"
         ));
     }
-    if let Some(n) = b.repeat {
-        if !is_knob && n != 1 {
-            return Err(format!("{key}: 回数を変えられるのはノブだけです"));
-        }
-        if !(1..=REPEAT_MAX).contains(&n) {
-            return Err(format!("{key}: 回数は1〜{REPEAT_MAX}にしてください"));
+    if is_knob && b.long_press_draft.is_some() {
+        return Err(format!("{key}: ノブには長押しを設定できません"));
+    }
+    for draft in [&b.press_draft, &b.long_press_draft].into_iter().flatten() {
+        if !draft["type"].is_string() || draft.to_string().len() > DRAFT_MAX {
+            return Err(format!("{key}: 設定の途中のアクションが正しくありません"));
         }
     }
     for a in [&b.press, &b.long_press].into_iter().flatten() {
@@ -1186,13 +1136,14 @@ pub fn validate_binding(key: &str, b: &Binding) -> Result<(), String> {
                 a,
                 Action::Key { .. }
                     | Action::Menu { .. }
+                    | Action::Mouse { .. }
                     | Action::Media {
                         key: MediaKey::VolumeUp | MediaKey::VolumeDown
                     }
             )
         {
             return Err(format!(
-                "{key}: ノブに設定できるのはショートカット・メニュー・音量だけです"
+                "{key}: ノブに設定できるのはショートカット・メニュー・マウス・音量だけです"
             ));
         }
     }
@@ -1202,43 +1153,69 @@ pub fn validate_binding(key: &str, b: &Binding) -> Result<(), String> {
         }
         if b.press.as_ref().is_some_and(Action::is_hold) {
             return Err(format!(
-                "{key}: 長押しを使うときは、タップの操作を「入力し続ける」にできません"
+                "{key}: 長押しを使うときは、短押しのアクションを「入力し続ける」にできません"
             ));
         }
         if b.long_press.as_ref().is_some_and(Action::is_hold) {
-            return Err(format!("{key}: 長押しの操作は「入力し続ける」にできません"));
+            return Err(format!(
+                "{key}: 長押しのアクションは「入力し続ける」にできません"
+            ));
         }
     }
     Ok(())
 }
 
+/// Paths in the home folder are written as `~/…`, so that the settings go on working under another user name.
 pub fn load(path: &Path) -> Result<Config, String> {
+    load_at_home(path, crate::home_directory().as_deref())
+}
+
+fn load_at_home(path: &Path, home: Option<&str>) -> Result<Config, String> {
     let text = match fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Config::default()),
         Err(e) => {
             return Err(format!(
-                "設定ファイルを読めませんでした ({}): {e}",
+                "設定ファイルを読み込めませんでした ({}): {e}",
                 path.display()
             ));
         }
     };
     let mut config: Config = serde_json::from_str(&text).map_err(|e| {
         format!(
-            "設定ファイルの形が正しくありません ({}): {e}",
+            "設定ファイルの形式が正しくありません ({}): {e}",
             path.display()
         )
     })?;
+    crate::home_path::expand(&mut config, home)?;
     config.tidy_sets();
-    config.validate()?;
+    config.validate().map_err(wrong_in_file)?;
     Ok(config)
 }
 
+/// What a check found in a settings file: the same checks also answer what is done on the screen, where no file is
+/// to blame.
+pub(crate) fn wrong_in_file(why: String) -> String {
+    if why.contains("設定ファイル") {
+        return why;
+    }
+    format!("設定ファイルの内容が正しくありません。{why}")
+}
+
 pub fn save(path: &Path, config: &Config) -> Result<(), String> {
+    save_at_home(path, config, crate::home_directory().as_deref())
+}
+
+fn save_at_home(path: &Path, config: &Config, home: Option<&str>) -> Result<(), String> {
     config.validate()?;
+    let config = &crate::home_path::portable(config, home);
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)
-            .map_err(|e| format!("設定フォルダを作れませんでした ({}): {e}", dir.display()))?;
+        fs::create_dir_all(dir).map_err(|e| {
+            format!(
+                "設定フォルダを作成できませんでした ({}): {e}",
+                dir.display()
+            )
+        })?;
     }
     let json = serde_json::to_string_pretty(config)
         .map_err(|e| format!("設定を書き出せませんでした: {e}"))?;
@@ -1299,7 +1276,7 @@ pub fn prune_backups(dir: &Path, made: &Path) -> Result<(), String> {
     let made = made.file_name().and_then(|n| n.to_str());
     let entries = fs::read_dir(dir).map_err(|e| {
         format!(
-            "設定の控えの一覧を読めませんでした ({}): {e}",
+            "設定のバックアップの一覧を読み込めませんでした ({}): {e}",
             dir.display()
         )
     })?;
@@ -1307,7 +1284,7 @@ pub fn prune_backups(dir: &Path, made: &Path) -> Result<(), String> {
     for entry in entries {
         let entry = entry.map_err(|e| {
             format!(
-                "設定の控えの一覧を読めませんでした ({}): {e}",
+                "設定のバックアップの一覧を読み込めませんでした ({}): {e}",
                 dir.display()
             )
         })?;
@@ -1323,8 +1300,12 @@ pub fn prune_backups(dir: &Path, made: &Path) -> Result<(), String> {
     let old = names.len().saturating_sub(keep);
     for name in &names[..old] {
         let p = dir.join(name);
-        fs::remove_file(&p)
-            .map_err(|e| format!("古い設定の控えを消せませんでした ({}): {e}", p.display()))?;
+        fs::remove_file(&p).map_err(|e| {
+            format!(
+                "古い設定のバックアップを削除できませんでした ({}): {e}",
+                p.display()
+            )
+        })?;
     }
     Ok(())
 }
@@ -1332,6 +1313,17 @@ pub fn prune_backups(dir: &Path, made: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_master_knob_switches_is_kept_once_chosen() {
+        let mut config = Config::default();
+        let json = serde_json::to_value(&config).unwrap();
+        assert!(json.get("masterSwitch").is_none());
+        config.master_switch = Some(MasterSwitch::None);
+        let json = serde_json::to_value(&config).unwrap();
+        assert_eq!(json["masterSwitch"], "none");
+        assert_eq!(serde_json::from_value::<Config>(json).unwrap(), config);
+    }
 
     #[test]
     fn backups_are_dated_and_only_the_newest_three_stay() {
@@ -1485,7 +1477,6 @@ mod tests {
             press: Some(key("KeyZ", false)),
             long_label: Some("別名で保存".into()),
             long_press: Some(key("KeyS", false)),
-            repeat: None,
             icon: None,
             icon_image: None,
             long_icon: None,
@@ -1583,7 +1574,6 @@ mod tests {
             y: Some(20.0),
             button: MouseButton::Left,
             clicks: 2,
-            restore: true,
             display: None,
         };
         validate_action(&mouse, false).unwrap();
@@ -1600,7 +1590,6 @@ mod tests {
             }),
             button: MouseButton::Left,
             clicks: 1,
-            restore: false,
         };
         validate_action(&on_display(0.0, 1079.0), false).unwrap();
         for (x, y) in [(1920.0, 10.0), (-1.0, 10.0), (10.0, 1080.0)] {
@@ -1629,7 +1618,6 @@ mod tests {
                 y: Some(2.0),
                 button: MouseButton::Left,
                 clicks: 1,
-                restore: false,
                 display: None,
             }
         );
@@ -1651,6 +1639,86 @@ mod tests {
         assert_eq!(load(&path).unwrap(), c);
         assert_eq!(load(&dir.join("missing.json")).unwrap(), Config::default());
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn settings_follow_the_home_folder() {
+        let dir = std::env::temp_dir().join(format!("patty-home-{}", std::process::id()));
+        let path = dir.join("config.json");
+        let with = |file: &str, other: &str, before: &str| {
+            let open = |target: &str| serde_json::json!({ "type": "open", "target": target });
+            let mut c = Config::default();
+            c.profile_mut(COMMON_PROFILE).unwrap().bindings = serde_json::from_value(serde_json::json!({
+                "fm1/btn.FX": {
+                    "press": { "type": "sequence", "steps": [open(file)] },
+                    "pressDraft": { "type": "sequence", "steps": [
+                        { "type": "open", "target": file, "was": [{ "type": "open", "folder": true, "target": before }] },
+                    ] },
+                    "longPress": open(other),
+                },
+            }))
+            .unwrap();
+            c
+        };
+        let mac = with("/Users/a/絵/x.clip", "/Applications/A.app", "/Users/a");
+        let text = || fs::read_to_string(&path).unwrap();
+
+        // As 1.2.0 wrote it: read as it is, and written the new way from the next change on.
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&path, serde_json::to_string(&mac).unwrap()).unwrap();
+        assert_eq!(load_at_home(&path, Some("/Users/a")).unwrap(), mac);
+        assert!(text().contains("/Users/a"));
+        save_at_home(&path, &mac, Some("/Users/a")).unwrap();
+        assert!(!text().contains("/Users/a") && text().contains("~/絵/x.clip"));
+
+        // The same file under the same name, under another one, and on Windows and back.
+        assert_eq!(load_at_home(&path, Some("/Users/a")).unwrap(), mac);
+        let renamed = with("/Users/b/絵/x.clip", "/Applications/A.app", "/Users/b");
+        assert_eq!(load_at_home(&path, Some("/Users/b")).unwrap(), renamed);
+        let windows = with(
+            r"C:\Users\b\絵\x.clip",
+            "/Applications/A.app",
+            r"C:\Users\b",
+        );
+        assert_eq!(load_at_home(&path, Some(r"C:\Users\b")).unwrap(), windows);
+        save_at_home(&path, &windows, Some(r"C:\Users\b")).unwrap();
+        assert_eq!(load_at_home(&path, Some("/Users/a")).unwrap(), mac);
+
+        // Without a home folder nothing is lost: saved as it is, and a file that needs one is refused, not emptied.
+        let before = text();
+        assert!(load_at_home(&path, None).is_err());
+        assert_eq!(text(), before);
+        save_at_home(&path, &mac, None).unwrap();
+        assert_eq!(load_at_home(&path, None).unwrap(), mac);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_draft_is_kept_but_never_runs() {
+        let json = serde_json::json!({
+            "press": { "type": "sequence", "steps": [{ "type": "text", "text": "B" }] },
+            "pressDraft": { "type": "sequence", "steps": [
+                { "type": "open", "folder": true, "target": "", "was": [{ "type": "url", "url": "https://example.com/" }] },
+                { "type": "text", "text": "B" },
+            ] },
+        });
+        let b: Binding = serde_json::from_value(json.clone()).unwrap();
+        validate_binding("fm1/btn.FX", &b).unwrap();
+        assert_eq!(serde_json::to_value(&b).unwrap(), json);
+        assert!(matches!(&b.press, Some(Action::Sequence { steps }) if steps.len() == 1));
+
+        let only = Binding {
+            press_draft: b.press_draft.clone(),
+            ..Default::default()
+        };
+        assert!(!only.is_empty());
+        let bad = |draft| Binding {
+            press_draft: Some(draft),
+            ..Default::default()
+        };
+        assert!(validate_binding("fm1/btn.FX", &bad(serde_json::json!("text"))).is_err());
+        let long = serde_json::json!({ "type": "text", "text": "x".repeat(DRAFT_MAX) });
+        assert!(validate_binding("fm1/btn.FX", &bad(long)).is_err());
     }
 
     #[test]
@@ -1727,27 +1795,17 @@ mod tests {
     }
 
     #[test]
-    fn repeat_defaults_to_one_and_is_checked() {
-        let old: Binding =
-            serde_json::from_str(r#"{"press":{"type":"menu","path":["A"]}}"#).unwrap();
-        assert_eq!(old.repeat, None);
-        assert_eq!(old.repeat_count(), 1);
-        let three = Binding {
-            repeat: Some(3),
-            ..old.clone()
-        };
-        assert!(validate_binding("fm1/knob.KNOB1:ccw", &three).is_ok());
-        assert!(validate_binding("fm1/btn.X", &three).is_err());
-        let zero = Binding {
-            repeat: Some(0),
-            ..old.clone()
-        };
-        assert!(validate_binding("fm1/knob.KNOB1:cw", &zero).is_err());
-        let big = Binding {
-            repeat: Some(REPEAT_MAX + 1),
-            ..old
-        };
-        assert!(validate_binding("fm1/knob.KNOB1:cw", &big).is_err());
+    fn the_times_a_notch_ran_up_to_1_2_0_are_left_out() {
+        let key = "fm1/knob.KNOB1:cw";
+        for times in ["0", "3", "99"] {
+            let old = format!(r#"{{"press":{{"type":"menu","path":["A"]}},"repeat":{times}}}"#);
+            let b: Binding = serde_json::from_str(&old).unwrap();
+            assert!(validate_binding(key, &b).is_ok());
+            assert!(!serde_json::to_string(&b).unwrap().contains("repeat"));
+        }
+        // A knob that had nothing but the number has nothing now.
+        let b: Binding = serde_json::from_str(r#"{"repeat":3}"#).unwrap();
+        assert!(b.is_empty() && validate_binding(key, &b).is_ok());
     }
 
     #[test]
@@ -1831,13 +1889,15 @@ mod tests {
     }
 
     #[test]
-    fn knobs_take_only_shortcuts_menus_and_the_volume() {
+    fn knobs_take_only_shortcuts_menus_clicks_and_the_volume() {
         let with = |a: serde_json::Value| -> Binding {
             serde_json::from_value(serde_json::json!({ "press": a })).unwrap()
         };
         let ok = [
             serde_json::json!({ "type": "key", "key": "KeyA", "mods": [], "hold": false }),
             serde_json::json!({ "type": "menu", "path": ["View", "Zoom In"] }),
+            serde_json::json!({ "type": "mouse", "x": 3452, "y": 127 }),
+            serde_json::json!({ "type": "mouse", "at": "cursor", "button": "right" }),
             serde_json::json!({ "type": "media", "key": "volumeUp" }),
             serde_json::json!({ "type": "media", "key": "volumeDown" }),
         ];
@@ -1912,25 +1972,6 @@ mod tests {
         assert_eq!(
             cfg.effective_binding_with_source("app:csp", "fm1/btn.SEL"),
             None
-        );
-    }
-
-    #[test]
-    fn repeat_alone_keeps_binding_non_empty() {
-        assert!(Binding::default().is_empty());
-        assert!(
-            Binding {
-                repeat: Some(1),
-                ..Default::default()
-            }
-            .is_empty()
-        );
-        assert!(
-            !Binding {
-                repeat: Some(5),
-                ..Default::default()
-            }
-            .is_empty()
         );
     }
 
@@ -2079,6 +2120,9 @@ mod tests {
             }
         ));
 
+        // `restore` of 1.2.0 and before is read over, and gone at the next save.
+        assert!(!serde_json::to_string(&legacy).unwrap().contains("restore"));
+
         // `at: "cursor"` without x/y and with explicit null both load and pass validation.
         let cursor_no_xy: Action =
             serde_json::from_str(r#"{"type":"mouse","at":"cursor","button":"right","clicks":1}"#)
@@ -2092,7 +2136,6 @@ mod tests {
                 y: None,
                 button: MouseButton::Right,
                 clicks: 1,
-                restore: false,
                 display: None,
             }
         ));
@@ -2488,6 +2531,7 @@ mod tests {
             (MediaKey::Next, "next"),
             (MediaKey::Previous, "previous"),
             (MediaKey::Shuffle, "shuffle"),
+            (MediaKey::Repeat, "repeat"),
             (MediaKey::VolumeUp, "volumeUp"),
             (MediaKey::VolumeDown, "volumeDown"),
             (MediaKey::Mute, "mute"),
@@ -2500,10 +2544,6 @@ mod tests {
             assert!(validate_action(&action, true).is_err());
         }
         assert!(serde_json::from_str::<Action>(r#"{"type":"media","key":"eject"}"#).is_err());
-        let shuffle = Action::Media {
-            key: MediaKey::Shuffle,
-        };
-        assert!(!shuffle.allows_knob_repeat(), "twice would undo it");
     }
 
     #[test]
@@ -2521,7 +2561,6 @@ mod tests {
             assert_eq!(json, format!(r#"{{"type":"sound","id":"{id}"}}"#));
             assert!(validate_action(&action, false).is_ok(), "{id}");
             assert!(validate_action(&action, true).is_err());
-            assert!(!action.allows_knob_repeat());
         }
         assert!(validate_action(&Action::Sound { id: "moo".into() }, false).is_err());
     }
@@ -2544,7 +2583,8 @@ mod tests {
             let sets = cfg.profiles[0].action_sets.entry(device).or_default();
             sets.on.insert(Preset::Right);
         }
-        assert!(cfg.pick_set("common", "smc-1", Preset::Right));
+        let picked = [("smc-1".to_string(), Preset::Right)].into();
+        cfg.sets_in_use.insert(COMMON_PROFILE.into(), picked);
         let mut json = serde_json::to_value(&cfg).unwrap();
         assert_eq!(
             json["profiles"][0]["actionSets"]["fm1"],
@@ -2562,37 +2602,86 @@ mod tests {
         assert_eq!(load(&path).unwrap(), cfg);
 
         // Turned off by the user: it is kept, and the one that is on is used.
-        let right = Some(Preset::Right);
-        assert_eq!(cfg.profiles[0].preset("fm1", right), right);
         let sets = cfg.profiles[0].action_sets.get_mut("fm1").unwrap();
         sets.off = std::mem::take(&mut sets.on);
         sets.names.insert("right".into(), "カラー".into());
         fs::write(&path, serde_json::to_string(&cfg).unwrap()).unwrap();
         assert_eq!(load(&path).unwrap(), cfg);
-        assert_eq!(cfg.profiles[0].preset("fm1", right), None);
-        assert_eq!(cfg.profiles[0].preset("smc-1", right), right);
+        assert_eq!(cfg.profiles[0].preset("fm1"), None);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Written by 1.2.0, with all that it can have.
+    const WITH_SETS: &str = r#"{
+        "format": "padkey-config", "version": 1,
+        "devices": [
+            {"id": "fm1", "layout": "fm1", "name": "FM-1"},
+            {"id": "smc-1", "layout": "smc-pad-pocket", "name": "SMC-PAD Pocket 1"}
+        ],
+        "profiles": [
+            {"id": "common", "name": "共通プロファイル",
+             "bindings": {
+                "fm1/btn.FX": {"label": "Top"},
+                "@left:fm1/btn.FX": {"label": "Left"},
+                "@right:fm1/btn.FX": {"label": "Right"},
+                "smc-1/pad.1": {"label": "1"},
+                "@top:smc-1/pad.1": {"label": "2"},
+                "@right:smc-1/pad.1": {"label": "3"}
+             },
+             "actionSets": {
+                "fm1": {"on": ["left"], "off": ["right"], "home": "top", "names": {"left": "カラー"}},
+                "smc-1": {"on": ["top", "right"], "names": {"default": "線画", "top": "仕上げ"}}
+             }}
+        ],
+        "setsInUse": {"common": {"smc-1": "right"}}
+    }"#;
+
+    #[test]
+    fn the_presets_that_are_not_used_stay_in_the_settings() {
+        let dir = std::env::temp_dir().join(format!("patty-kept-sets-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        let of = |json: &serde_json::Value| {
+            let p = &json["profiles"][0];
+            [&p["bindings"], &p["actionSets"], &json["setsInUse"]].map(Clone::clone)
+        };
+        let written: serde_json::Value = serde_json::from_str(WITH_SETS).unwrap();
+        fs::write(&path, WITH_SETS).unwrap();
+        let mut cfg = load(&path).unwrap();
+        cfg.validate().unwrap();
+        assert_eq!(cfg.profiles[0].preset("fm1"), None);
+        assert_eq!(cfg.profiles[0].preset("smc-1"), None);
+        // Opened, changed and saved, again and again.
+        for label in ["a", "b"] {
+            cfg.profiles[0].bindings.insert(
+                "fm1/btn.SEL".into(),
+                Binding {
+                    label: Some(label.into()),
+                    ..Default::default()
+                },
+            );
+            cfg.tidy_sets();
+            save(&path, &cfg).unwrap();
+            cfg = load(&path).unwrap();
+        }
+        cfg.profiles[0].bindings.remove("fm1/btn.SEL");
+        save(&path, &cfg).unwrap();
+        let saved = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(of(&saved), of(&written));
         fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn the_first_preset_has_a_side_of_its_own() {
-        let (l, t, r) = (Preset::Left, Preset::Top, Preset::Right);
+        let (l, t) = (Preset::Left, Preset::Top);
         let mut p = Config::default().profiles.remove(0);
-        // Alone, or on a side that nothing was made for: the first one.
-        assert_eq!(p.preset("fm1", Some(l)), None);
-        assert_eq!(p.side_in_use("fm1", None), t);
-        assert_eq!(p.side_in_use("smc-1", None), l);
+        assert_eq!(p.preset("fm1"), None);
         let sets = p.action_sets.entry("fm1".into()).or_default();
         sets.home = Some(l);
         sets.on.insert(t);
         p.find_presets();
         assert_eq!(p.action_sets["fm1"].home, Some(l));
-        assert_eq!(p.preset("fm1", Some(t)), Some(t));
-        // Nothing on the right: the nearest, as while the side is not known.
-        assert_eq!(p.preset("fm1", Some(r)), Some(t));
-        assert_eq!(p.side_in_use("fm1", Some(l)), l);
-        assert_eq!(p.side_in_use("fm1", Some(t)), t);
-        assert_eq!(p.side_in_use("fm1", None), t);
+        assert_eq!(p.preset("fm1"), Some(t));
 
         // Saved by a version that drops the side: the one made for the top keeps it.
         p.action_sets.get_mut("fm1").unwrap().home = None;
@@ -2607,41 +2696,28 @@ mod tests {
         }
         p.find_presets();
         assert_eq!(p.action_sets["fm1"].home, Some(t));
-        assert_eq!(p.preset("fm1", Some(t)), None);
-        assert_eq!(p.preset("smc-1", Some(l)), None);
-        assert_eq!(p.preset("smc-1", Some(t)), Some(t));
         assert_eq!(p.action_sets["smc-1"].home, None);
+        assert_eq!(p.preset("fm1"), None);
+        assert_eq!(p.preset("smc-1"), None);
     }
 
     #[test]
-    fn a_number_that_is_off_is_not_picked() {
-        let (l, t, r) = (Preset::Left, Preset::Top, Preset::Right);
-        let mut cfg = Config::default();
-        let sets = cfg.profiles[0]
-            .action_sets
-            .entry("smc-1".into())
-            .or_default();
+    fn on_and_off_at_once_is_off() {
+        let (t, r) = (Preset::Top, Preset::Right);
+        let mut p = Config::default().profiles.remove(0);
+        let sets = p.action_sets.entry("smc-1".into()).or_default();
         sets.on.extend([t, r]);
-        assert!(cfg.pick_set("common", "smc-1", r));
-        let sets = cfg.profiles[0].action_sets.get_mut("smc-1").unwrap();
-        sets.off.insert(l);
-        // An older picture of the cheat sheet still has the 1.
-        assert!(!cfg.pick_set("common", "smc-1", l));
-        assert_eq!(cfg.sets_in_use["common"]["smc-1"], r);
-
-        // On and off at once, in a file changed by hand: off, as on the pages.
-        let sets = cfg.profiles[0].action_sets.get_mut("smc-1").unwrap();
-        sets.off = [t].into();
-        cfg.profiles[0].find_presets();
-        assert!(!cfg.profiles[0].action_sets["smc-1"].is_on("smc-1", t));
-        assert!(cfg.profiles[0].action_sets["smc-1"].is_on("smc-1", r));
+        sets.off.insert(t);
+        p.find_presets();
+        assert!(!p.action_sets["smc-1"].is_on("smc-1", t));
+        assert!(p.action_sets["smc-1"].is_on("smc-1", r));
     }
 
     #[test]
-    fn any_preset_can_be_turned_off_but_the_last() {
+    fn one_preset_is_used_the_nearest_that_is_on() {
         let (l, t, r) = (Preset::Left, Preset::Top, Preset::Right);
         let mut p = Config::default().profiles.remove(0);
-        let set = |p: &mut Profile, device: &str, home, on: &[Preset], off: &[Preset]| {
+        let mut used = |device: &str, home, on: &[Preset], off: &[Preset]| {
             let sets = ActionSets {
                 on: on.iter().copied().collect(),
                 off: off.iter().copied().collect(),
@@ -2650,64 +2726,34 @@ mod tests {
             };
             p.action_sets.insert(device.into(), sets);
             p.find_presets();
-            let used = [Some(l), Some(t), Some(r), None].map(|s| p.side_in_use(device, s));
-            (used, p.knob_device().is_some())
+            p.preset(device)
         };
-        // The first one is on the left.
-        assert_eq!(
-            set(&mut p, "fm1", Some(l), &[t, r], &[]),
-            ([l, t, r, t], true)
-        );
-        assert_eq!(
-            set(&mut p, "fm1", Some(l), &[t, r], &[l]),
-            ([t, t, r, t], true)
-        );
-        assert_eq!(
-            set(&mut p, "fm1", Some(l), &[r], &[t]),
-            ([l, l, r, l], true)
-        );
-        assert_eq!(set(&mut p, "fm1", Some(l), &[r], &[l, t]), ([r; 4], false));
-        assert_eq!(set(&mut p, "fm1", Some(l), &[t], &[l]), ([t; 4], false));
-        // Never all of them, whatever the file says.
-        assert_eq!(set(&mut p, "fm1", Some(l), &[], &[l, t]), ([l; 4], false));
-        // Without the knob: 1, 2 and 3.
-        assert_eq!(set(&mut p, "smc-1", None, &[t, r], &[]).0, [l, t, r, l]);
-        assert_eq!(set(&mut p, "smc-1", None, &[t, r], &[l]).0, [t, t, r, t]);
-        assert_eq!(set(&mut p, "smc-1", None, &[], &[l, r]).0, [l; 4]);
-
-        // The bindings of the one that is on are used, and none are moved.
-        assert_eq!(p.preset("smc-1", Some(t)), None);
-        set(&mut p, "smc-1", None, &[t], &[l]);
-        assert_eq!(p.preset("smc-1", Some(l)), Some(t));
-
-        // On again, 1 does not take over from the one that is in use.
-        let mut cfg = Config::default();
-        cfg.profiles[0] = p;
-        cfg.tidy_sets();
-        assert_eq!(cfg.picked_side("common", "smc-1"), Some(t));
-        let sets = cfg.profiles[0].action_sets.get_mut("smc-1").unwrap();
-        sets.off.clear();
-        cfg.tidy_sets();
-        assert_eq!(cfg.picked_side("common", "smc-1"), Some(t));
+        // The same cases as in preset.test.mjs. `None` is the first one.
+        assert_eq!(used("fm1", None, &[l, r], &[]), None);
+        assert_eq!(used("fm1", Some(l), &[t, r], &[]), Some(t));
+        assert_eq!(used("fm1", Some(l), &[r], &[]), None);
+        assert_eq!(used("fm1", Some(l), &[r], &[l, t]), Some(r));
+        assert_eq!(used("fm1-2", None, &[l], &[t]), Some(l));
+        assert_eq!(used("smc-1", None, &[t, r], &[]), None);
+        assert_eq!(used("smc-1", None, &[t, r], &[l]), Some(t));
+        assert_eq!(used("smc-1", None, &[r], &[l, t]), Some(r));
+        // Never all of them off, whatever the file says.
+        assert_eq!(used("fm1", Some(l), &[], &[l, t]), None);
+        assert_eq!(used("smc-1", None, &[], &[l, r]), None);
     }
 
     #[test]
-    fn keys_and_sheets_name_their_preset() {
+    fn keys_name_their_preset() {
         assert_eq!(key_in(None, "fm1/btn.FX"), "fm1/btn.FX");
         // Only the first slash: a control can have one in its name.
         let key = key_in(Some(Preset::Left), "fm1/btn.PLAY/STOP");
         assert_eq!(key, "@left:fm1/btn.PLAY/STOP");
+        assert_eq!(
+            split_preset(&key),
+            ("fm1/btn.PLAY/STOP", Some(Preset::Left))
+        );
         assert_eq!(device_of(split_preset(&key).0), "fm1");
-        for preset in [None].into_iter().chain(Preset::ALL.map(Some)) {
-            assert_eq!(
-                split_preset(&sheet_name("app:csp", preset)),
-                ("app:csp", preset)
-            );
-        }
-        assert_eq!(picked_set("smc-1/set:top"), Some(("smc-1", Preset::Top)));
-        assert_eq!(picked_set("smc-1/set:up"), None);
-        assert_eq!(picked_set("smc-1/pad.1"), None);
-        assert!(has_knob("fm1") && has_knob("fm1-x") && !has_knob("smc-1"));
+        assert!(is_fm1("fm1") && is_fm1("fm1-x") && !is_fm1("smc-1"));
     }
 
     #[test]

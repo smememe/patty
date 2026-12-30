@@ -3,7 +3,7 @@
 
 import { drawNoisy } from './wip-noise.js';
 
-/** `png` and `jpeg` are the width and height of the files; `view` is the largest short side on the screen. */
+/** `label` is the tooltip of the button. `png` and `jpeg` are the width and height of the files; `view` is the largest short side on the screen. */
 export const WIP_SHAPES = [
   { id: 'square', label: '正方形', w: 1, h: 1, png: [1500, 1500], jpeg: [1000, 1000], view: 720 },
   { id: 'tall', label: '縦 9:16', w: 1, h: 16 / 9, png: [1080, 1920], jpeg: [675, 1200], view: 506 },

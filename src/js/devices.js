@@ -189,9 +189,10 @@ export function connectedInstances(instances, layouts, ports) {
  * What is plugged in and has no device (F-01), to ask about it without waiting for a signal:
  * [{newKind, unit}] for a model with no device, [{newUnit, unit}] for each unit of a model told
  * apart by units that no device is tied to. Nothing while a device of the model still waits for
- * its unit: the first signal says which one it is.
+ * its unit: the first signal says which one it is. Of a model with no device, a unit that is not
+ * among `met` (`metKey`) goes first.
  */
-export function unknownPlugged(instances, layouts, ports) {
+export function unknownPlugged(instances, layouts, ports, met = []) {
   const out = [];
   for (const layout of Object.values(layouts)) {
     const ofModel = ports.filter(p => portMatches(layout, p.name));
@@ -199,12 +200,62 @@ export function unknownPlugged(instances, layouts, ports) {
     const units = layout.match.byUnit ? [...new Set(ofModel.map(p => p.unit).filter(Boolean))] : [];
     const devices = instances.filter(i => i.layout === layout.id);
     if (!devices.length) {
-      out.push({ newKind: layout, unit: units[0] ?? null });
+      out.push({ newKind: layout, unit: units.find(u => !met.includes(metKey(layout, u))) ?? units[0] ?? null });
     } else if (devices.every(i => i.unit)) {
       out.push(...units.filter(u => !devices.some(i => i.unit === u)).map(unit => ({ newUnit: layout, unit })));
     }
   }
   return out;
+}
+
+/** What a question about adding a device is remembered by: its unit, or its model when that has no device. */
+export const askKey = (layoutId, unit) => (unit ? `unit:${unit}` : `layout:${layoutId}`);
+
+/** When each port that a question (`askKey`) is about was plugged in (`PortInfo::since`). */
+export function pluggedSince(key, layouts, ports) {
+  const about = p => (p.unit && askKey(null, p.unit) === key)
+    || Object.values(layouts).some(l => askKey(l.id, null) === key && portMatches(l, p.name));
+  return [...new Set(ports.filter(about).map(p => p.since))];
+}
+
+/**
+ * The questions already asked, { key: [since] }, that still hold: something they were about has
+ * been plugged in ever since. What was unplugged meanwhile is asked about again.
+ */
+export function stillAsked(asked, layouts, ports) {
+  return Object.fromEntries(Object.entries(asked)
+    .filter(([key, was]) => pluggedSince(key, layouts, ports).some(t => was.includes(t))));
+}
+
+/** What a device is known by once it was plugged in: its unit where that is told, else its model. */
+export const metKey = (layout, unit) => askKey(layout.id, layout.match.byUnit ? unit : null);
+
+/** The `metKey`s of what is plugged in now and has its device. */
+export function connectedKeys(instances, layouts, ports) {
+  const keys = new Set();
+  for (const layout of Object.values(layouts)) {
+    const devices = instances.filter(i => i.layout === layout.id);
+    for (const p of ports.filter(p => portMatches(layout, p.name))) {
+      const unit = layout.match.byUnit ? p.unit : null;
+      if (unit ? devices.some(i => i.unit === unit) : devices.length) keys.add(metKey(layout, unit));
+    }
+  }
+  return [...keys];
+}
+
+/**
+ * Whether to ask about adding something plugged in (`unknownPlugged`, F-01). One never met: always,
+ * once. The others: once each time they are plugged in, and only with `always`.
+ * `asked`: { key: [since] }, see `stillAsked`. `met`: the `metKey`s of what had a device or was asked about.
+ */
+export function shouldAsk({ newUnit, newKind, unit }, { always, asked, met }, layouts, ports) {
+  const layout = newUnit ?? newKind;
+  const held = stillAsked(asked, layouts, ports);
+  const own = metKey(layout, unit);
+  // Asked about by its model, before its unit could be read: the same one, not a new one.
+  const askedUnread = pluggedSince(own, layouts, ports).some(t => held[askKey(layout.id, null)]?.includes(t));
+  if (!met.includes(own) && !askedUnread) return true;
+  return always && !(askKey(layout.id, newUnit ? unit : null) in held);
 }
 
 /** Order in which devices are shown first: FM-1 before SMC-PAD. */
@@ -263,3 +314,9 @@ export function shouldRemindPermission({ trusted, modalOpen, dismissed, reminded
   }
   return { show: true, reminded: true };
 }
+
+/**
+ * Whether a device was ever plugged in here: now, before (`remembered`), or as a unit it was tied to.
+ * Until then someone may only be trying the app, and a device "not connected" would look like a fault.
+ */
+export const everConnected = (instances, connectedIds, remembered) => remembered || connectedIds.size > 0 || instances.some(i => !!i.unit);

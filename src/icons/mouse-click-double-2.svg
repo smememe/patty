@@ -1,0 +1,18 @@
+<!-- made by Patty -->
+<svg
+  class="lucide"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <rect x="2" y="2" width="11.5" height="18" rx="5.75" />
+  <path d="M2 9.5h11.5" />
+  <path d="M7.75 2v7.5H2V7.75A5.75 5.75 0 0 1 7.75 2z" fill="currentColor" />
+  <path d="M17 15a2.6 2.6 0 1 1 4.7 1.55L17 21.5h5.4" />
+</svg>

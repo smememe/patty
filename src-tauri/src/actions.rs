@@ -13,10 +13,12 @@ use crate::engine;
 use crate::menus;
 use crate::sender;
 
-pub const COMMON_MENU_ERROR: &str = "メニューはアプリ別プロファイルで設定してください";
+pub const COMMON_MENU_ERROR: &str =
+    "メニューは、アプリケーション別のプロファイルで設定してください";
 pub const WINDOWS_MENU_ERROR: &str =
     "Windowsではメニューのアクションは使えません。ショートカットのアクションを使ってください";
-pub const APP_SWITCHED_ERROR: &str = "アプリが切り替わったため中止しました";
+pub const APP_SWITCHED_ERROR: &str =
+    "アクション実行中にアプリケーションが切り替わったため、中止しました";
 
 /// A step that sends something to the app in front (a wait sends nothing).
 fn step_sends_input(step: &Action) -> bool {
@@ -202,15 +204,14 @@ impl Executor {
 
     #[cfg(test)]
     pub fn submit(&self, binding_key: &str, action: Action, ctx: RunContext) {
-        self.submit_with_repeat(binding_key, binding_key, action, 1, ctx);
+        self.submit_for(binding_key, binding_key, action, ctx);
     }
 
-    pub fn submit_with_repeat(
+    pub fn submit_for(
         &self,
         binding_key: &str,
         dedup_key: &str,
         action: Action,
-        repeat: usize,
         mut ctx: RunContext,
     ) {
         let canceled = self.canceled.lock().unwrap_or_else(|p| p.into_inner());
@@ -219,7 +220,6 @@ impl Executor {
         };
         ctx.canceled = canceled;
         ctx.abort = Arc::default(); // one per run, even for a context that was cloned
-        let repeat = repeat.max(1);
         // Run sequences and music on their own short-lived thread so long `Wait` steps, or a music
         // app that is still launching, never stall other buttons. Ignore duplicate triggers of the
         // same one while it is still running.
@@ -228,7 +228,7 @@ impl Executor {
             Action::Sequence { .. }
                 | Action::Music { .. }
                 | Action::Media {
-                    key: crate::config::MediaKey::Shuffle
+                    key: crate::config::MediaKey::Shuffle | crate::config::MediaKey::Repeat
                 }
         ) {
             let mut active = self
@@ -262,12 +262,9 @@ impl Executor {
                         id,
                         active: active_set,
                     };
-                    for _ in 0..repeat {
-                        if let Err(e) = run_with_context(&action, &ctx) {
-                            eprintln!("Patty: {key}: {e}");
-                            on_error(&key, &e);
-                            break;
-                        }
+                    if let Err(e) = run_with_context(&action, &ctx) {
+                        eprintln!("Patty: {key}: {e}");
+                        on_error(&key, &e);
                     }
                 });
             if let Err(e) = spawned {
@@ -283,11 +280,7 @@ impl Executor {
             return;
         }
         // The worker lives as long as the app; a send can only fail while quitting.
-        for _ in 0..repeat {
-            let _ = self
-                .tx
-                .send((binding_key.to_string(), action.clone(), ctx.clone()));
-        }
+        let _ = self.tx.send((binding_key.to_string(), action, ctx));
     }
 }
 
@@ -309,7 +302,7 @@ fn activate_and_press_menu(app_name: &str, path: &[String]) -> Result<(), String
         let deadline = Instant::now() + ACTIVATE_TIMEOUT;
         while !menus::is_frontmost_app(target) {
             if Instant::now() >= deadline {
-                return Err(format!("{target}を前面に出せませんでした"));
+                return Err(format!("{target}を前面に表示できませんでした"));
             }
             thread::sleep(ACTIVATE_POLL);
         }
@@ -351,7 +344,9 @@ pub fn run_with_context(action: &Action, ctx: &RunContext) -> Result<(), String>
                 if let Some(app) = &ctx.started_in
                     && !menus::is_frontmost_app(app)
                 {
-                    return Err("アプリが切り替わったため、メニューを実行できませんでした".into());
+                    return Err(
+                        "アクション実行中にアプリケーションが切り替わったため、メニューを実行できませんでした".into(),
+                    );
                 }
                 sender::press_menu(path)
             }
@@ -363,17 +358,16 @@ pub fn run_with_context(action: &Action, ctx: &RunContext) -> Result<(), String>
             display,
             button,
             clicks,
-            restore,
         } => match at {
             crate::config::MouseAt::Point => {
                 let (Some(x), Some(y)) = (*x, *y) else {
-                    return Err("マウスの位置が正しくありません".into());
+                    return Err("クリックする位置が正しくありません".into());
                 };
                 let point =
                     crate::displays::global_point(x, y, display.as_ref(), &crate::displays::all())?;
-                sender::click(Some(point), *button, *clicks, *restore)
+                sender::click(Some(point), *button, *clicks)
             }
-            crate::config::MouseAt::Cursor => sender::click(None, *button, *clicks, false),
+            crate::config::MouseAt::Cursor => sender::click(None, *button, *clicks),
         },
         Action::Text { text } => {
             let expanded = expand_text_template(text, local_now());
@@ -389,6 +383,9 @@ pub fn run_with_context(action: &Action, ctx: &RunContext) -> Result<(), String>
         Action::Media {
             key: crate::config::MediaKey::Shuffle,
         } => crate::music::shuffle(),
+        Action::Media {
+            key: crate::config::MediaKey::Repeat,
+        } => crate::music::repeat(),
         Action::Media { key } => sender::media_key(*key),
         Action::Sound { id } => crate::sound::play(id),
         Action::Music {
@@ -409,7 +406,7 @@ pub fn run_with_context(action: &Action, ctx: &RunContext) -> Result<(), String>
             ctx.started_in = if ctx.is_common {
                 None
             } else {
-                menus::frontmost_app_now()
+                menus::app_in_use_now()
             };
             for (i, step) in steps.iter().enumerate() {
                 if ctx.is_canceled() {
@@ -420,9 +417,9 @@ pub fn run_with_context(action: &Action, ctx: &RunContext) -> Result<(), String>
                     && let Some(app) = &ctx.started_in
                     && !menus::is_frontmost_app(app)
                 {
-                    return Err(format!("アクション {}: {APP_SWITCHED_ERROR}", i + 1));
+                    return Err(format!("STEP {}: {APP_SWITCHED_ERROR}", i + 1));
                 }
-                run_with_context(step, &ctx).map_err(|e| format!("アクション {}: {e}", i + 1))?;
+                run_with_context(step, &ctx).map_err(|e| format!("STEP {}: {e}", i + 1))?;
                 if matches!(
                     step,
                     Action::Open { .. } | Action::Url { .. } | Action::Mouse { .. }
@@ -535,15 +532,17 @@ pub enum TrySeen {
 pub fn try_refusal(seen: TrySeen, app: Option<&str>) -> Option<String> {
     let advice = match seen {
         TrySeen::Click(p, Some(frame)) if frame.contains(p) => {
-            "クリック位置からPattyをずらしてください".to_string()
+            "Pattyのウィンドウを、クリックする位置と重ならないようにしてください".to_string()
         }
         TrySeen::ProfileAppInFront(false) => {
             format!(
-                "{}を前面にしてください",
-                app.unwrap_or("プロファイルのアプリ")
+                "{}を前面に表示してください",
+                app.unwrap_or("プロファイルのアプリケーション")
             )
         }
-        TrySeen::PattyInFront(true) => "Patty以外のアプリを前面にしてください".to_string(),
+        TrySeen::PattyInFront(true) => {
+            "Patty以外のアプリケーションを前面に表示してください".to_string()
+        }
         _ => return None,
     };
     Some(format!("実行できませんでした。{advice}"))
@@ -939,14 +938,14 @@ mod tests {
             ],
         };
         let ctx = RunContext::for_current_os(true, None);
-        exec.submit_with_repeat("fm1/btn.A", "fm1/btn.A#long", seq(2000), 1, ctx.clone());
-        exec.submit_with_repeat("fm1/btn.B", "fm1/btn.B", seq(300), 1, ctx.clone());
+        exec.submit_for("fm1/btn.A", "fm1/btn.A#long", seq(2000), ctx.clone());
+        exec.submit_for("fm1/btn.B", "fm1/btn.B", seq(300), ctx.clone());
         thread::sleep(Duration::from_millis(30));
         let t0 = Instant::now();
         assert!(exec.abort_macros_of("fm1/btn.A"));
         assert!(!exec.abort_macros_of("fm1/btn.A"), "already stopped");
         // A new run under the same key is not undone by the old thread ending.
-        exec.submit_with_repeat("fm1/btn.A", "fm1/btn.A#long", seq(400), 1, ctx);
+        exec.submit_for("fm1/btn.A", "fm1/btn.A#long", seq(400), ctx);
         thread::sleep(Duration::from_millis(150));
         assert!(
             exec.active_sequences
@@ -1003,7 +1002,6 @@ mod tests {
             y,
             button: MouseButton::Left,
             clicks: 1,
-            restore: false,
             display: None,
         };
         let point = mouse(MouseAt::Point, Some(10.0), Some(20.0));
@@ -1059,11 +1057,11 @@ mod tests {
             // What happened, then what to do about it.
             let advice = msg.strip_prefix("実行できませんでした。").unwrap();
             assert!(advice.ends_with("てください"), "no advice: {advice}");
-            assert!(advice.chars().count() <= 22, "too long: {advice}");
+            assert!(advice.chars().count() <= 40, "too long: {advice}");
         }
         assert_eq!(
             try_refusal(TrySeen::ProfileAppInFront(false), Some("CLIP STUDIO PAINT")).unwrap(),
-            "実行できませんでした。CLIP STUDIO PAINTを前面にしてください"
+            "実行できませんでした。CLIP STUDIO PAINTを前面に表示してください"
         );
     }
 
@@ -1100,7 +1098,7 @@ mod tests {
     }
 
     #[test]
-    fn sequence_repeat_runs_n_times_and_long_press_uses_distinct_dedup_key() {
+    fn a_long_press_has_a_dedup_key_of_its_own() {
         let (err_tx, err_rx) = mpsc::channel::<String>();
         let exec = Executor::start(Box::new(move |key, _| {
             let _ = err_tx.send(key.to_string());
@@ -1113,27 +1111,6 @@ mod tests {
             canceled: Arc::default(),
             abort: Arc::default(),
         };
-        // A sequence with a short Wait followed by an erroring action stops on error,
-        // so test repeat with a sequence that succeeds (Wait { ms: 10 }) and verify elapsed time >= 30ms.
-        let repeat_seq = Action::Sequence {
-            steps: vec![Action::Wait { ms: 20 }],
-        };
-        let t0 = Instant::now();
-        exec.submit_with_repeat(
-            "fm1/knob.KNOB1:cw",
-            "fm1/knob.KNOB1:cw",
-            repeat_seq,
-            3,
-            common_ctx.clone(),
-        );
-        // Wait until the active sequence finishes (3 * 20ms = 60ms).
-        thread::sleep(Duration::from_millis(120));
-        assert!(t0.elapsed() >= Duration::from_millis(60));
-        assert!(
-            exec.active_sequences.lock().unwrap().is_empty(),
-            "sequence guard should clear after all repeats finish"
-        );
-
         // Tap sequence running on `fm1/btn.FX` must not block long-press sequence on `fm1/btn.FX#long`.
         let slow_tap = Action::Sequence {
             steps: vec![Action::Wait { ms: 300 }],
@@ -1143,8 +1120,8 @@ mod tests {
                 path: vec!["ファイル".into(), "保存".into()],
             }],
         };
-        exec.submit_with_repeat("fm1/btn.FX", "fm1/btn.FX", slow_tap, 1, common_ctx.clone());
-        exec.submit_with_repeat("fm1/btn.FX", "fm1/btn.FX#long", failing_long, 1, common_ctx);
+        exec.submit_for("fm1/btn.FX", "fm1/btn.FX", slow_tap, common_ctx.clone());
+        exec.submit_for("fm1/btn.FX", "fm1/btn.FX#long", failing_long, common_ctx);
         let key = err_rx
             .recv_timeout(Duration::from_millis(200))
             .expect("long-press sequence should run concurrently with tap sequence");

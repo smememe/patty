@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changedSlots, createUndo, dropsAction, losesPicture, typesText, undoKey } from '../src/js/undo.js';
+import { changedSlots, createUndo, dropsAction, isCopyKey, isCutKey, losesPicture, typesText, undoKey } from '../src/js/undo.js';
 
 test('nothing to undo or redo at first', () => {
   const u = createUndo();
@@ -118,4 +118,26 @@ test('only the side that a change touched is named, so the other side keeps its 
   assert.deepEqual(changedSlots({ press: text, longPress: url }, null), ['press', 'longPress']);
   assert.deepEqual(changedSlots({ press: text, label: 'x' }, { press: text }), []);
   assert.deepEqual(changedSlots(null, null), []);
+});
+
+test('⌘C on macOS and Ctrl+C on Windows copy, without other modifiers', () => {
+  const press = (extra, k = 'c') => ({ key: k, altKey: false, shiftKey: false, metaKey: false, ctrlKey: false, ...extra });
+  assert.equal(isCopyKey(press({ metaKey: true }), true), true);
+  assert.equal(isCopyKey(press({ ctrlKey: true }), true), false);
+  assert.equal(isCopyKey(press({ ctrlKey: true }), false), true);
+  assert.equal(isCopyKey(press({ metaKey: true }), false), false);
+  assert.equal(isCopyKey(press({ metaKey: true, shiftKey: true }), true), false);
+  assert.equal(isCopyKey(press({ ctrlKey: true, altKey: true }), false), false);
+  assert.equal(isCopyKey(press({}), true), false);
+  assert.equal(isCopyKey(press({ metaKey: true }, 'v'), true), false);
+});
+
+test('⌘X on macOS and Ctrl+X on Windows cut, without other modifiers', () => {
+  const press = (extra, k = 'x') => ({ key: k, altKey: false, shiftKey: false, metaKey: false, ctrlKey: false, ...extra });
+  assert.equal(isCutKey(press({ metaKey: true }), true), true);
+  assert.equal(isCutKey(press({ ctrlKey: true }), true), false);
+  assert.equal(isCutKey(press({ ctrlKey: true }), false), true);
+  assert.equal(isCutKey(press({ metaKey: true, shiftKey: true }), true), false);
+  assert.equal(isCutKey(press({}), true), false);
+  assert.equal(isCutKey(press({ metaKey: true }, 'c'), true), false);
 });

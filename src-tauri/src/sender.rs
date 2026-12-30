@@ -102,6 +102,50 @@ impl SentKeys {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+const KEY_FAILED: &str = "キーを送信できませんでした";
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+const TEXT_FAILED: &str = "テキストを送信できませんでした";
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+const CLICK_FAILED: &str = "クリックを送信できませんでした";
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+const POSITION_FAILED: &str = "カーソル位置を取得できませんでした";
+
+/// A menu item that was found but offers no way to run it from outside.
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+const MENU_NOT_PRESSABLE: &str = "このメニュー項目は、Pattyから実行できません";
+
+/// What to tell when macOS answers `code` (AXError) to pressing a menu item of `app`. Only what the code says for sure is named; the others keep their number.
+#[cfg(any(target_os = "macos", test))]
+fn menu_press_error(code: i32, app: &str) -> String {
+    let app = if app.is_empty() {
+        "アプリケーション"
+    } else {
+        app
+    };
+    match code {
+        // No answer in time: an item that opens a dialog may have run all the same.
+        -25204 => format!("{app}から応答がありません"),
+        -25206 => MENU_NOT_PRESSABLE.into(),
+        -25211 => MENU_NOT_TRUSTED.into(),
+        // The item is gone since it was found.
+        -25202 => "メニューを実行できませんでした。もう一度お試しください".into(),
+        -25208 => format!("{app}は、Pattyからのメニューの実行に対応していません"),
+        _ => format!("メニューを実行できませんでした ({code})"),
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+const MENU_NOT_TRUSTED: &str =
+    "「アクセシビリティ」の許可がないため、メニューを実行できませんでした";
+
+/// Tells the developer what went wrong with UI Automation, and the user what to do.
+#[cfg(target_os = "windows")]
+pub(crate) fn uia_failed(e: windows::core::Error) -> String {
+    eprintln!("Patty: UI Automation: {e}");
+    "メニュー項目を取得できませんでした。Pattyを再起動してください".into()
+}
+
 /// Menu titles compare without case, surrounding spaces and a trailing "…" / "...".
 pub fn menu_title_matches(actual: &str, wanted: &str) -> bool {
     fn norm(s: &str) -> String {
@@ -142,7 +186,7 @@ pub fn utf16_chunks(text: &str, max_units: usize) -> Vec<Vec<u16>> {
 pub fn open_target(target: &str) -> Result<(), String> {
     let target = target.trim();
     if !crate::config::is_absolute_target(target) {
-        return Err("開くアプリかファイルは絶対パスで指定してください".into());
+        return Err("開くアプリケーションかファイルは絶対パスで指定してください".into());
     }
     let path = std::path::Path::new(target);
     if !path.exists() {
@@ -228,7 +272,6 @@ mod imp {
     use core_foundation::base::{CFRetain, CFType, CFTypeRef, TCFType};
     use core_foundation::boolean::CFBoolean;
     use core_foundation::string::{CFString, CFStringRef};
-    use core_graphics::display::CGDisplay;
     use core_graphics::event::{
         CGEvent, CGEventFlags, CGEventTapLocation, CGEventType, CGMouseButton, EventField,
     };
@@ -250,9 +293,12 @@ mod imp {
         fn AXUIElementPerformAction(element: AXUIElementRef, action: CFStringRef) -> i32;
     }
 
-    fn source() -> Result<CGEventSource, String> {
-        CGEventSource::new(CGEventSourceStateID::HIDSystemState)
-            .map_err(|_| "入力を作れませんでした (CGEventSource)".to_string())
+    /// `failed`: what the user is told, the same as when the event itself cannot be made.
+    fn source(failed: &str) -> Result<CGEventSource, String> {
+        CGEventSource::new(CGEventSourceStateID::HIDSystemState).map_err(|_| {
+            eprintln!("Patty: CGEventSource could not be made");
+            failed.to_string()
+        })
     }
 
     fn flags(mods: &[Modifier]) -> CGEventFlags {
@@ -281,7 +327,7 @@ mod imp {
     fn check_trusted() -> Result<(), String> {
         is_trusted()
             .then_some(())
-            .ok_or_else(|| "アクセシビリティの許可がないため、実行できません".into())
+            .ok_or_else(|| "「アクセシビリティ」の許可がないため、実行できませんでした".into())
     }
 
     /// `also_held`: modifiers held by other controls apply to these events too
@@ -290,10 +336,10 @@ mod imp {
         if events.iter().any(|e| e.down) {
             check_trusted()?;
         }
-        let source = source()?;
+        let source = source(KEY_FAILED)?;
         for e in events {
             let ev = CGEvent::new_keyboard_event(source.clone(), e.code, e.down)
-                .map_err(|_| "キー入力を作れませんでした (CGEvent)".to_string())?;
+                .map_err(|_| KEY_FAILED.to_string())?;
             if e.modifier_key {
                 ev.set_type(CGEventType::FlagsChanged);
             }
@@ -344,7 +390,7 @@ mod imp {
             MediaKey::VolumeUp => 0,
             MediaKey::VolumeDown => 1,
             MediaKey::Mute => 7,
-            MediaKey::Shuffle => return None, // `music::shuffle`
+            MediaKey::Shuffle | MediaKey::Repeat => return None, // asked for in `music`
         };
         let state: isize = if down { 0xA } else { 0xB };
         // SAFETY: the signatures match the two NSEvent methods; the CGEvent belongs to the
@@ -386,8 +432,7 @@ mod imp {
     pub fn media_key(key: MediaKey) -> Result<(), String> {
         check_trusted()?;
         for down in [true, false] {
-            let ev = media_event(key, down)
-                .ok_or_else(|| "メディアキーの入力を作れませんでした (NSEvent)".to_string())?;
+            let ev = media_event(key, down).ok_or_else(|| KEY_FAILED.to_string())?;
             ev.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, OWN_EVENT_MARK);
             ev.post(CGEventTapLocation::HID);
         }
@@ -398,11 +443,11 @@ mod imp {
     /// without the clipboard.
     pub fn type_text(text: &str) -> Result<(), String> {
         check_trusted()?;
-        let source = source()?;
+        let source = source(TEXT_FAILED)?;
         for chunk in utf16_chunks(text, 20) {
             for down in [true, false] {
                 let ev = CGEvent::new_keyboard_event(source.clone(), 0, down)
-                    .map_err(|_| "テキスト入力を作れませんでした (CGEvent)".to_string())?;
+                    .map_err(|_| TEXT_FAILED.to_string())?;
                 ev.set_string_from_utf16_unchecked(&chunk);
                 ev.set_flags(CGEventFlags::empty());
                 ev.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, OWN_EVENT_MARK);
@@ -415,30 +460,19 @@ mod imp {
 
     /// The pointer position (global coordinates).
     pub fn mouse_position() -> Result<(f64, f64), String> {
-        let ev =
-            CGEvent::new(source()?).map_err(|_| "マウスの位置を読めませんでした".to_string())?;
+        let ev = CGEvent::new(source(POSITION_FAILED)?).map_err(|_| POSITION_FAILED.to_string())?;
         let p = ev.location();
         Ok((p.x, p.y))
     }
 
-    pub fn click(
-        point: Option<(f64, f64)>,
-        button: MouseButton,
-        clicks: u8,
-        restore: bool,
-    ) -> Result<(), String> {
+    pub fn click(point: Option<(f64, f64)>, button: MouseButton, clicks: u8) -> Result<(), String> {
         check_trusted()?;
-        let source = source()?;
-        let (at, before) = match point {
-            Some((x, y)) => {
-                let before = if restore { mouse_position().ok() } else { None };
-                (CGPoint::new(x, y), before)
-            }
-            None => {
-                let (cx, cy) = mouse_position()?;
-                (CGPoint::new(cx, cy), None)
-            }
+        let source = source(CLICK_FAILED)?;
+        let (x, y) = match point {
+            Some(p) => p,
+            None => mouse_position()?,
         };
+        let at = CGPoint::new(x, y);
         let (down_t, up_t, btn) = match button {
             MouseButton::Left => (
                 CGEventType::LeftMouseDown,
@@ -458,23 +492,19 @@ mod imp {
         };
         if point.is_some() {
             let mv = CGEvent::new_mouse_event(source.clone(), CGEventType::MouseMoved, at, btn)
-                .map_err(|_| "マウスの入力を作れませんでした".to_string())?;
+                .map_err(|_| CLICK_FAILED.to_string())?;
             mv.post(CGEventTapLocation::HID);
             thread::sleep(Duration::from_millis(15));
         }
         for n in 1..=clicks.max(1) {
             for t in [down_t, up_t] {
                 let ev = CGEvent::new_mouse_event(source.clone(), t, at, btn)
-                    .map_err(|_| "マウスの入力を作れませんでした".to_string())?;
+                    .map_err(|_| CLICK_FAILED.to_string())?;
                 ev.set_integer_value_field(EventField::MOUSE_EVENT_CLICK_STATE, n as i64);
                 ev.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, OWN_EVENT_MARK);
                 ev.post(CGEventTapLocation::HID);
             }
             thread::sleep(Duration::from_millis(30));
-        }
-        if let Some((bx, by)) = before {
-            CGDisplay::warp_mouse_cursor_position(CGPoint::new(bx, by))
-                .map_err(|_| "マウスを元の位置に戻せませんでした".to_string())?;
         }
         Ok(())
     }
@@ -531,11 +561,12 @@ mod imp {
             arr.iter().map(|c| Element(c.clone())).collect()
         }
 
-        fn press(&self) -> Result<(), String> {
+        /// `app`: the name of the app the item is in.
+        fn press(&self, app: &str) -> Result<(), String> {
             let action = CFString::new("AXPress");
             match unsafe { AXUIElementPerformAction(self.raw(), action.as_concrete_TypeRef()) } {
                 0 => Ok(()),
-                e => Err(format!("メニューを押せませんでした (AXError {e})")),
+                e => Err(menu_press_error(e, app)),
             }
         }
     }
@@ -543,16 +574,16 @@ mod imp {
     /// Presses a menu item of the frontmost app by its titles, from the menu bar down.
     pub fn press_menu(path: &[String]) -> Result<(), String> {
         if !is_trusted() {
-            return Err("アクセシビリティの許可がないため、メニューを操作できません".into());
+            return Err(MENU_NOT_TRUSTED.into());
         }
         let system =
             Element(unsafe { CFType::wrap_under_create_rule(AXUIElementCreateSystemWide()) });
         let app = system
             .element("AXFocusedApplication")
-            .ok_or("いちばん手前のアプリが見つかりません")?;
+            .ok_or("前面のアプリケーションが見つかりません")?;
         let bar = app
             .element("AXMenuBar")
-            .ok_or("いちばん手前のアプリのメニューバーが見つかりません")?;
+            .ok_or("前面のアプリケーションのメニュー項目を取得できませんでした")?;
         let mut items = bar.children();
         for (depth, wanted) in path.iter().enumerate() {
             let Some(item) = items
@@ -560,18 +591,18 @@ mod imp {
                 .find(|i| menu_title_matches(&i.title(), wanted))
             else {
                 return Err(format!(
-                    "メニュー「{}」が見つかりません",
+                    "メニュー「{}」が見つかりません。メニュー項目を再取得して設定してください",
                     path[..=depth].join(" > ")
                 ));
             };
             if depth + 1 == path.len() {
                 if !item.enabled() {
                     return Err(format!(
-                        "メニュー「{}」は今は使えません (灰色)",
+                        "メニュー「{}」は現在使用できません",
                         path.join(" > ")
                     ));
                 }
-                return item.press();
+                return item.press(&app.title());
             }
             // A menu bar item or submenu item holds its menu as the only child.
             items = item
@@ -631,13 +662,13 @@ mod imp {
         fn MapVirtualKeyExW(code: u32, map_type: u32, dwhkl: *mut std::ffi::c_void) -> u32;
     }
 
-    fn send_inputs(inputs: &[INPUT]) -> Result<(), String> {
+    fn send_inputs(inputs: &[INPUT], failed: &str) -> Result<(), String> {
         if inputs.is_empty() {
             return Ok(());
         }
         let sent = unsafe { SendInput(inputs, size_of::<INPUT>() as i32) };
         if sent as usize != inputs.len() {
-            return Err("入力を送れませんでした (SendInput)".into());
+            return Err(failed.into());
         }
         Ok(())
     }
@@ -753,7 +784,7 @@ mod imp {
         let sent = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) } as usize;
         keys.done(&plan, sent);
         if sent != inputs.len() {
-            return Err("入力を送れませんでした (SendInput)".into());
+            return Err(KEY_FAILED.into());
         }
         Ok(())
     }
@@ -768,12 +799,16 @@ mod imp {
             MediaKey::VolumeDown => VK_VOLUME_DOWN,
             MediaKey::Mute => VK_VOLUME_MUTE,
             MediaKey::Shuffle => return Err("シャッフルはMacだけで使えます".into()),
+            MediaKey::Repeat => return Err("リピートはMacだけで使えます".into()),
         }
         .0;
-        send_inputs(&[
-            key_input(vk, 0, KEYEVENTF_EXTENDEDKEY),
-            key_input(vk, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP),
-        ])
+        send_inputs(
+            &[
+                key_input(vk, 0, KEYEVENTF_EXTENDEDKEY),
+                key_input(vk, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP),
+            ],
+            KEY_FAILED,
+        )
     }
 
     /// Types text as Unicode key events (20 UTF-16 units per batch), without the clipboard.
@@ -790,7 +825,7 @@ mod imp {
                 inputs.push(key_input(vk, unit, flags));
                 inputs.push(key_input(vk, unit, flags | KEYEVENTF_KEYUP));
             }
-            send_inputs(&inputs)?;
+            send_inputs(&inputs, TEXT_FAILED)?;
             thread::sleep(Duration::from_millis(5));
         }
         Ok(())
@@ -799,22 +834,11 @@ mod imp {
     /// The pointer position (global screen coordinates).
     pub fn mouse_position() -> Result<(f64, f64), String> {
         let mut pt = POINT::default();
-        unsafe { GetCursorPos(&mut pt) }
-            .map_err(|_| "マウスの位置を読めませんでした".to_string())?;
+        unsafe { GetCursorPos(&mut pt) }.map_err(|_| POSITION_FAILED.to_string())?;
         Ok((pt.x as f64, pt.y as f64))
     }
 
-    pub fn click(
-        point: Option<(f64, f64)>,
-        button: MouseButton,
-        clicks: u8,
-        restore: bool,
-    ) -> Result<(), String> {
-        let before = if point.is_some() && restore {
-            mouse_position().ok()
-        } else {
-            None
-        };
+    pub fn click(point: Option<(f64, f64)>, button: MouseButton, clicks: u8) -> Result<(), String> {
         if let Some((x, y)) = point {
             unsafe { SetCursorPos(x.round() as i32, y.round() as i32) }
                 .map_err(|_| "マウスを移動できませんでした".to_string())?;
@@ -854,12 +878,8 @@ mod imp {
                     },
                 },
             ];
-            send_inputs(&pair)?;
+            send_inputs(&pair, CLICK_FAILED)?;
             thread::sleep(Duration::from_millis(30));
-        }
-        if let Some((bx, by)) = before {
-            unsafe { SetCursorPos(bx.round() as i32, by.round() as i32) }
-                .map_err(|_| "マウスを元の位置に戻せませんでした".to_string())?;
         }
         Ok(())
     }
@@ -905,35 +925,35 @@ mod imp {
                     return HmenuOutcome::TopLevelNotFound;
                 }
                 return HmenuOutcome::Err(format!(
-                    "メニュー「{}」が見つかりません",
+                    "メニュー「{}」が見つかりません。メニュー項目を再取得して設定してください",
                     path[..=depth].join(" > ")
                 ));
             };
             if depth + 1 == path.len() {
                 if (state & (MF_DISABLED.0 | MF_GRAYED.0)) != 0 {
                     return HmenuOutcome::Err(format!(
-                        "メニュー「{}」は今は使えません (灰色)",
+                        "メニュー「{}」は現在使用できません",
                         path.join(" > ")
                     ));
                 }
                 let cmd_id = unsafe { GetMenuItemID(cur_menu, idx) };
                 if cmd_id == u32::MAX {
                     return HmenuOutcome::Err(format!(
-                        "メニュー「{}」は押せません (サブメニューです)",
+                        "メニュー「{}」を実行できませんでした。メニュー項目を再取得して設定してください",
                         path.join(" > ")
                     ));
                 }
                 if let Err(e) = unsafe {
                     PostMessageW(Some(hwnd), WM_COMMAND, WPARAM(cmd_id as usize), LPARAM(0))
                 } {
-                    return HmenuOutcome::Err(format!("メニューを押せませんでした ({e})"));
+                    return HmenuOutcome::Err(format!("メニューを実行できませんでした ({e})"));
                 }
                 return HmenuOutcome::Executed;
             }
             let sub = unsafe { GetSubMenu(cur_menu, idx) };
             if sub.0.is_null() {
                 return HmenuOutcome::Err(format!(
-                    "メニュー「{}」が見つかりません",
+                    "メニュー「{}」が見つかりません。メニュー項目を再取得して設定してください",
                     path[..=depth + 1].join(" > ")
                 ));
             }
@@ -997,7 +1017,7 @@ mod imp {
             unsafe { el.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) }
         {
             return unsafe { inv.Invoke() }
-                .map_err(|e| format!("メニューを押せませんでした ({e})"));
+                .map_err(|e| format!("メニューを実行できませんでした ({e})"));
         }
         if let Ok(leg) = unsafe {
             el.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
@@ -1005,7 +1025,7 @@ mod imp {
             )
         } {
             return unsafe { leg.DoDefaultAction() }
-                .map_err(|e| format!("メニューを押せませんでした ({e})"));
+                .map_err(|e| format!("メニューを実行できませんでした ({e})"));
         }
         if let Ok(pat) = unsafe {
             el.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
@@ -1013,9 +1033,9 @@ mod imp {
             )
         } {
             return unsafe { pat.Expand() }
-                .map_err(|e| format!("メニューを押せませんでした ({e})"));
+                .map_err(|e| format!("メニューを実行できませんでした ({e})"));
         }
-        Err("メニューを押せませんでした (Invokeパターンに対応していません)".into())
+        Err(MENU_NOT_PRESSABLE.into())
     }
 
     /// Presses a menu item of the frontmost app by its titles, from the menu bar down.
@@ -1025,7 +1045,7 @@ mod imp {
         }
         let hwnd = unsafe { GetForegroundWindow() };
         if hwnd.0.is_null() {
-            return Err("いちばん手前のアプリが見つかりません".into());
+            return Err("前面のアプリケーションが見つかりません".into());
         }
 
         // 1. Standard Win32 HMENU path (works directly via WM_COMMAND without opening popups).
@@ -1046,9 +1066,9 @@ mod imp {
         }
         let uia: IUIAutomation =
             unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
-                .map_err(|e| format!("UI Automationを初期化できませんでした ({e})"))?;
+                .map_err(uia_failed)?;
         let window = unsafe { uia.ElementFromHandle(hwnd) }
-            .map_err(|_| "いちばん手前のアプリが見つかりません".to_string())?;
+            .map_err(|_| "前面のアプリケーションが見つかりません".to_string())?;
 
         let bar_cond = menus::control_type_condition(&uia, UIA_MenuBarControlTypeId.0)?;
         let menu_cond = menus::control_type_condition(&uia, UIA_MenuControlTypeId.0)?;
@@ -1060,9 +1080,12 @@ mod imp {
             .unwrap_or_default();
         if bars.is_empty() {
             if hmenu_had_bar {
-                return Err(format!("メニュー「{}」が見つかりません", path[0]));
+                return Err(format!(
+                    "メニュー「{}」が見つかりません。メニュー項目を再取得して設定してください",
+                    path[0]
+                ));
             }
-            return Err("いちばん手前のアプリのメニューバーが見つかりません".into());
+            return Err("前面のアプリケーションのメニュー項目を取得できませんでした".into());
         }
         let mut items: Vec<IUIAutomationElement> = bars
             .iter()
@@ -1080,14 +1103,14 @@ mod imp {
         for (depth, wanted) in path.iter().enumerate() {
             let Some(item) = find_matching(items, wanted) else {
                 return Err(format!(
-                    "メニュー「{}」が見つかりません",
+                    "メニュー「{}」が見つかりません。メニュー項目を再取得して設定してください",
                     path[..=depth].join(" > ")
                 ));
             };
             if depth + 1 == path.len() {
                 if !element_enabled(&item) {
                     return Err(format!(
-                        "メニュー「{}」は今は使えません (灰色)",
+                        "メニュー「{}」は現在使用できません",
                         path.join(" > ")
                     ));
                 }
@@ -1130,12 +1153,7 @@ mod imp {
     pub fn mouse_position() -> Result<(f64, f64), String> {
         Err(NOT_YET.into())
     }
-    pub fn click(
-        _point: Option<(f64, f64)>,
-        _b: MouseButton,
-        _c: u8,
-        _r: bool,
-    ) -> Result<(), String> {
+    pub fn click(_point: Option<(f64, f64)>, _b: MouseButton, _c: u8) -> Result<(), String> {
         Err(NOT_YET.into())
     }
     pub fn press_menu(_path: &[String]) -> Result<(), String> {
@@ -1151,6 +1169,17 @@ pub use imp::{click, is_trusted, media_key, mouse_position, post, press_menu, ty
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_menu_that_could_not_be_pressed_tells_only_what_is_known() {
+        let told = |code| menu_press_error(code, "CLIP STUDIO PAINT");
+        // It may have run: not told as a failure.
+        assert_eq!(told(-25204), "CLIP STUDIO PAINTから応答がありません");
+        assert_eq!(told(-25206), MENU_NOT_PRESSABLE);
+        assert_eq!(told(-25211), MENU_NOT_TRUSTED);
+        assert_eq!(told(-25200), "メニューを実行できませんでした (-25200)");
+        assert!(menu_press_error(-25208, "").starts_with("アプリケーションは、"));
+    }
 
     #[test]
     fn menu_titles() {

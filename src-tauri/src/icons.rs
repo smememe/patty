@@ -171,7 +171,7 @@ pub fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
 
 fn app_icon_too_large() -> String {
     format!(
-        "アプリのアイコンが大きすぎます (縦横{APP_ICON_MAX_SIDE}px・{}MBまで)",
+        "アプリケーションのアイコンが大きすぎます (縦横{APP_ICON_MAX_SIDE}px・{}MBまで)",
         APP_ICON_MAX_BYTES / (1024 * 1024)
     )
 }
@@ -180,7 +180,7 @@ fn app_icon_too_large() -> String {
 /// `src/js/image-limits.js`.
 pub(crate) fn image_too_large() -> String {
     format!(
-        "画像が大きすぎます。{IMAGE_MAX_SIDE}×{IMAGE_MAX_SIDE}px・{}MBまでの画像を選んでください",
+        "画像が大きすぎます。{IMAGE_MAX_SIDE}×{IMAGE_MAX_SIDE}px・{}MBまでの画像を選択してください",
         IMAGE_MAX_BYTES / (1024 * 1024)
     )
 }
@@ -198,7 +198,12 @@ fn check_image_pixels(width: u32, height: u32) -> Result<(), String> {
 
 /// Reads an image file the user picked, refusing a heavy one before loading it into memory.
 pub fn read_picked_image(path: &Path) -> Result<Vec<u8>, String> {
-    let failed = |e| format!("画像ファイルを読めませんでした ({}): {e}", path.display());
+    let failed = |e| {
+        format!(
+            "画像ファイルを読み込めませんでした ({}): {e}",
+            path.display()
+        )
+    };
     if std::fs::metadata(path).map_err(failed)?.len() > IMAGE_MAX_BYTES as u64 {
         return Err(image_too_large());
     }
@@ -213,20 +218,20 @@ pub(crate) fn decode_picked_image(raw: &[u8]) -> Result<image::DynamicImage, Str
     if raw.len() > IMAGE_MAX_BYTES {
         return Err(image_too_large());
     }
-    let fmt =
-        image::guess_format(raw).map_err(|_| "PNGまたはJPEGの画像を選んでください".to_string())?;
+    let fmt = image::guess_format(raw)
+        .map_err(|_| "PNGまたはJPEGの画像を選択してください".to_string())?;
     if !matches!(fmt, ImageFormat::Png | ImageFormat::Jpeg) {
-        return Err("PNGまたはJPEGの画像を選んでください".into());
+        return Err("PNGまたはJPEGの画像を選択してください".into());
     }
     let mut decoder = ImageReader::with_format(Cursor::new(raw), fmt)
         .into_decoder()
-        .map_err(|e| format!("画像を読み込めませんでした: {e}"))?;
+        .map_err(|e| format!("画像を開けません: {e}"))?;
     let (raw_w, raw_h) = decoder.dimensions();
     check_image_pixels(raw_w, raw_h)?;
     // A broken Exif orientation is not worth refusing the picture for: it is shown as stored.
     let orientation = decoder.orientation().ok();
-    let mut img = image::DynamicImage::from_decoder(decoder)
-        .map_err(|e| format!("画像を読み込めませんでした: {e}"))?;
+    let mut img =
+        image::DynamicImage::from_decoder(decoder).map_err(|e| format!("画像を開けません: {e}"))?;
     if let Some(orient) = orientation {
         img.apply_orientation(orient);
     }
@@ -334,14 +339,14 @@ pub fn normalize_app_icon_png(raw: &[u8]) -> Result<(String, Vec<u8>), String> {
     if raw.len() > APP_ICON_MAX_BYTES {
         return Err(app_icon_too_large());
     }
-    let fmt =
-        image::guess_format(raw).map_err(|_| "PNGまたはJPEGの画像を選んでください".to_string())?;
+    let fmt = image::guess_format(raw)
+        .map_err(|_| "PNGまたはJPEGの画像を選択してください".to_string())?;
     if !matches!(fmt, ImageFormat::Png | ImageFormat::Jpeg) {
-        return Err("PNGまたはJPEGの画像を選んでください".into());
+        return Err("PNGまたはJPEGの画像を選択してください".into());
     }
     let mut decoder = ImageReader::with_format(Cursor::new(raw), fmt)
         .into_decoder()
-        .map_err(|e| format!("画像を読み込めませんでした: {e}"))?;
+        .map_err(|e| format!("画像を開けません: {e}"))?;
     let (raw_w, raw_h) = decoder.dimensions();
     if raw_w == 0 || raw_h == 0 {
         return Err("画像のサイズが正しくありません".into());
@@ -350,8 +355,8 @@ pub fn normalize_app_icon_png(raw: &[u8]) -> Result<(String, Vec<u8>), String> {
         return Err(app_icon_too_large());
     }
     let orientation = decoder.orientation().ok();
-    let mut img = image::DynamicImage::from_decoder(decoder)
-        .map_err(|e| format!("画像を読み込めませんでした: {e}"))?;
+    let mut img =
+        image::DynamicImage::from_decoder(decoder).map_err(|e| format!("画像を開けません: {e}"))?;
     if let Some(orient) = orientation {
         img.apply_orientation(orient);
     }
@@ -414,8 +419,12 @@ pub fn save_icon_png(dir: &Path, id: &str, png_bytes: &[u8]) -> Result<PathBuf, 
     if dest.exists() {
         return Ok(dest);
     }
-    std::fs::create_dir_all(dir)
-        .map_err(|e| format!("画像フォルダを作れませんでした ({}): {e}", dir.display()))?;
+    std::fs::create_dir_all(dir).map_err(|e| {
+        format!(
+            "画像フォルダを作成できませんでした ({}): {e}",
+            dir.display()
+        )
+    })?;
     let tmp = dir.join(format!(".{id}.png.tmp.{}", std::process::id()));
     std::fs::write(&tmp, png_bytes)
         .map_err(|e| format!("画像を書き込めませんでした ({}): {e}", tmp.display()))?;
@@ -656,7 +665,7 @@ mod tests {
             let msg = normalize_icon_png(&over).unwrap_err();
             assert_eq!(
                 msg,
-                "画像が大きすぎます。5000×5000px・20MBまでの画像を選んでください"
+                "画像が大きすぎます。5000×5000px・20MBまでの画像を選択してください"
             );
             assert!(
                 normalize_app_icon_png(&over)

@@ -1,10 +1,9 @@
 import {
-  DEFAULT_INSTANCES, buildIndex, matchNote, portMatches, firstNote, learnInstance, newInstance, relearned, unknownPlugged, isOtherControl, connectedInstances, pickDefaultInstance, pickDefaultControl, controlsForList, hasVentBetween, controlNotes, shouldRemindPermission,
+  DEFAULT_INSTANCES, buildIndex, matchNote, portMatches, firstNote, learnInstance, newInstance, relearned, unknownPlugged, askKey, metKey, connectedKeys, shouldAsk, pluggedSince, stillAsked, isOtherControl, connectedInstances, everConnected, pickDefaultInstance, pickDefaultControl, controlsForList, hasVentBetween, controlNotes, shouldRemindPermission,
 } from './js/devices.js';
 import {
-  renderLayout, knobMark, isHexColor, resolveHighlightStyle,
+  MASTER, isMaster, SCREEN_RIM, renderLayout, turnMaster, isHexColor, resolveHighlightStyle,
   resolveHighlightRange, adjustHighlightRange, remapHighlightRangeForTrim, utf16ToCodePointOffset,
-  turnMaster,
 } from './js/render.js';
 import { deviceThemesForLayout, resolveDeviceTheme } from './js/device-themes.js';
 import { ICON_GROUPS, ICONS } from './js/icon-data.js';
@@ -12,9 +11,9 @@ import { searchIcons } from './js/icon-search.js';
 import { isMacosPlatform, setIsJisKeyboard, setIsMacos, isImeKey } from './js/keys.js';
 import { createUnsavedEdits } from './js/unsaved-edits.js';
 import { updateWindow } from './js/update-window.js';
-import { actionBody, actionText, applyActionUpdate, blankMusic, blankAction, cancelCountdown, createBindingMutationGuard, createBindingSaveQueue, ICON_CLOSE, iconButton, isBindingEmpty, isKnobKey, knobVolume, LONG_FIELDS, openName, readySteps, typeChips, untitledIcon } from './js/actions-ui.js';
+import { actionBody, actionText, actionToSave, blankMusic, blankAction, bare, cancelCountdown, createBindingMutationGuard, createBindingSaveQueue, createMacrosOnTheWay, draftSaved, endFreshSteps, forElsewhere, forgetPutRight, ICON_CLOSE, iconButton, isBindingEmpty, isKnobKey, knobVolume, LONG_FIELDS, markPasted, openName, runningMacro, sameAction, sameGroup, savedForm, setHome, typeChips, unfinished, untitledIcon } from './js/actions-ui.js';
 import {
-  PAPER_SIZES, DEFAULT_PAPER_SIZE, SCREEN_BODY_COLOR, THEME_BODY_COLOR_PREFIX, resolveOrientation, paperDimensions, paperPixels, buildPageRule,
+  PAPER_SIZES, DEFAULT_PAPER_SIZE, pickedDevices, SCREEN_BODY_COLOR, THEME_BODY_COLOR_PREFIX, resolveOrientation, paperDimensions, paperPixels, buildPageRule,
   deviceExportPixels, printDisplayEntry, buildExportFilenames, sanitizeFilePart,
   cheatsheetTheme, resolveCheatsheetBodyColor, buildCheatsheetPageSvg,
   buildCheatsheetDeviceSvg, buildCheatsheetPages, renderPageSvgToPngBase64, waitForEmbeddedImages,
@@ -26,14 +25,16 @@ import {
 } from './js/seals.js';
 import { watchModals } from './js/modal-focus.js';
 import { startTutorial, tutorialSteps } from './js/tutorial.js';
-import { copyProfileBindings, copySources, findProfileForApp } from './js/profile-source.js';
+import { copyProfileBindings, copySources, findProfileForApp, menuPasteRefusal, usesMenu } from './js/profile-source.js';
 import { readVolume, soundPlayer } from './js/sounds.js';
 import { firmwareNotice, staysClosed } from './js/firmware-notice.js';
 import { blockBrowserKeys } from './js/browser-keys.js';
 import { changedSlots, createUndo, dropsAction, typesText, undoKey } from './js/undo.js';
-import { FLOAT_LONG_EDGE_PX, createFloatSync, floatBinding, floatEdge, floatHits, floatSheet, floatShows } from './js/float.js';
+import { FLOAT_LONG_EDGE_PX, createFloatSync, floatBinding, floatHits, floatScreen, floatShows } from './js/float.js';
 import { stepper } from './js/stepper.js';
-import { PRESET_NAME_MAX, SETS, SIDES, givenName, hasActions, hasKnob, hasPresets, inPreset, knobOnSheet, MASTER, madePresets, makePreset, numberOf, ownerOfKey, presetAt, presetFields, presetInUse, presetName, presetSources, presetState, renamePreset, setsOf, setsOnSheet, usePreset, sideOf } from './js/preset.js';
+import { fitsLongPress, hasLongPress, hasSide, sideToTake, REFUSAL_HOLD_MS, SIDE_HOLD_MS, SIDE_SETTLE_MS, sideRefusal, swapSides, withLongPress } from './js/long-drop.js';
+import { MASTER_FIRST, MASTER_NONE, masterEditor, masterSets } from './js/master.js';
+import { inPreset, ownerOfKey, presetFields, usedPreset } from './js/preset.js';
 /** What runs the screen: told when a profile changes, which it otherwise sees at the next minute. */
 
 const tauri = window.__TAURI__;
@@ -61,24 +62,25 @@ const backend = tauri ? {
   setBinding: (key, binding, profile) => tauri.core.invoke('set_binding', { profile, key, binding }),
   setBindings: (updates, profile) => tauri.core.invoke('set_bindings', { profile, updates }),
   setProfiles: profiles => tauri.core.invoke('set_profiles', { profiles }),
-  pickSet: (profile, device, side) => tauri.core.invoke('pick_action_set', { profile, device, side }),
   setDevices: devices => tauri.core.invoke('set_devices', { devices }),
-  declineDevice: (unit, layout) => tauri.core.invoke('decline_device', { unit, layout }),
   getAppSettings: () => tauri.core.invoke('get_app_settings'),
   setAutostart: on => tauri.core.invoke('set_autostart', { on }),
   setShowInDock: on => tauri.core.invoke('set_show_in_dock', { on }),
   showAbout: () => tauri.core.invoke('show_about'),
   openHelp: () => tauri.core.invoke('open_help'),
   setWipAccountName: name => tauri.core.invoke('set_wip_account_name', { name }),
+  setMasterSwitch: what => tauri.core.invoke('set_master_switch', { what }),
   setLongPressMs: ms => tauri.core.invoke('set_long_press_ms', { ms }),
   checkUpdate: () => tauri.core.invoke('check_update'),
   openReleaseUrl: url => tauri.core.invoke('open_release_url', { url }),
   startUpdate: (attempt, version) => tauri.core.invoke('start_update', { attempt, version }),
   cancelUpdate: attempt => tauri.core.invoke('cancel_update', { attempt }),
+  wipPictureKept: () => tauri.core.invoke('wip_picture_kept'),
   installUpdate: attempt => tauri.core.invoke('install_update', { attempt }),
   accessibility: prompt => tauri.core.invoke('accessibility', { prompt }),
   ports: () => tauri.core.invoke('midi_ports'),
   mousePosition: () => tauri.core.invoke('mouse_position'),
+  showMain: () => tauri.core.invoke('show_main'),
   tryAction: (action, delayMs, opts = {}) => {
     // These open without the permission.
     if (!['memo', 'wip', 'open', 'url', 'sound'].includes(action.type)) remindPermissionIfNeeded();
@@ -102,8 +104,9 @@ const backend = tauri ? {
   pauseMusic: service => tauri.core.invoke('pause_music', { service }),
   floatState: () => tauri.core.invoke('float_state'),
   setFloatDevice: (device, on, profile) => tauri.core.invoke('set_float_device', { device, on, profile }),
+  showOpenProfile: profile => tauri.core.invoke('show_open_profile', { profile }),
   setFloatDevices: (devices, profiles) => tauri.core.invoke('set_float_devices', { devices, profiles }),
-  setFloatImage: (device, profile, pngBase64, hits, edge, drawnAs) => tauri.core.invoke('set_float_image', { device, profile, pngBase64, hits, edge, drawnAs }),
+  setFloatImage: (device, profile, pngBase64, hits, screen, drawnAs) => tauri.core.invoke('set_float_image', { device, profile, pngBase64, hits, screen, drawnAs }),
   getIconImages: ids => tauri.core.invoke('get_icon_images', { ids }),
   saveAppIconImage: target => tauri.core.invoke('save_app_icon_image', { target }),
   pickIconImageFile: () => tauri.core.invoke('pick_icon_image_file'),
@@ -128,7 +131,7 @@ const backend = tauri ? {
   };
   let mockAutostart = false;
   return {
-    getConfig: async () => ({ config: structuredClone(config), path: '(ブラウザ表示・保存されません)', problem: null }),
+    getConfig: async () => ({ config: structuredClone(config), path: '(ブラウザ表示・保存されません)', problem: null, home: '/Users/name' }),
     setBinding: async (key, binding, profileId = 'common') => {
       const p = config.profiles.find(x => x.id === profileId) ?? config.profiles[0];
       const b = p.bindings;
@@ -136,24 +139,21 @@ const backend = tauri ? {
       return structuredClone(config);
     },
     setBindings: async (updates, profileId) => applyBindingBatch(config, updates, profileId),
-    pickSet: async (profile, device, side) => { config.setsInUse = { ...config.setsInUse, [profile]: { ...config.setsInUse?.[profile], [device]: side } }; },
     setProfiles: async profiles => { config.profiles = profiles; return structuredClone(config); },
     setDevices: async devices => { config.devices = devices; return structuredClone(config); },
-    declineDevice: async (unit, layout) => {
-      if (unit) config.declinedUnits = [...(config.declinedUnits ?? []), unit];
-      if (layout) config.declinedLayouts = [...(config.declinedLayouts ?? []), layout];
-      return structuredClone(config);
-    },
-    getAppSettings: async () => ({ deviceUnits: true, autostart: mockAutostart, showInDock: !!config.showInDock, isMacos: true, isJisKeyboard: (await navigator.keyboard?.getLayoutMap?.())?.get('BracketLeft') === '@', version: '1.2.0' }),
+    getAppSettings: async () => ({ deviceUnits: true, autostart: mockAutostart, showInDock: !!config.showInDock, isMacos: true, isJisKeyboard: (await navigator.keyboard?.getLayoutMap?.())?.get('BracketLeft') === '@', version: '1.3.0' }),
     setAutostart: async on => { mockAutostart = !!on; return mockAutostart; },
     setShowInDock: async on => { config.showInDock = !!on; return structuredClone(config); },
     setWipAccountName: async name => { config.wipAccountName = name; return structuredClone(config); },
+    setMasterSwitch: async what => { config.masterSwitch = what; return structuredClone(config); },
     setLongPressMs: async ms => { config.longPressMs = ms; return structuredClone(config); },
-    checkUpdate: async () => ({ current: '1.2.0', latest: 'v1.2.0', hasUpdate: false, url: 'https://github.com/smememe/patty/releases' }),
+    checkUpdate: async () => ({ current: '1.3.0', latest: 'v1.3.0', hasUpdate: false, url: 'https://github.com/smememe/patty/releases' }),
     openReleaseUrl: async url => { window.open(url, '_blank', 'noopener'); },
+    wipPictureKept: async () => false,
     accessibility: async prompt => { if (prompt) mockTrusted = true; return mockTrusted; },
     ports: async () => [],
     mousePosition: async () => ({ x: 640, y: 400, display: { x: 0, y: 0, w: 1920, h: 1080 } }),
+    showMain: async () => {},
     tryAction: async () => { remindPermissionIfNeeded(); throw new Error('ブラウザ表示では実行できません'); },
     pickPath: async folder => (folder ? '/Applications' : '/Applications/TextEdit.app'),
     pickApp: async () => 'Safari',
@@ -238,8 +238,13 @@ const backend = tauri ? {
 
 // ---------- state ----------
 
-/** Empty song drafts shown in place of a saved action. */
-const draftsOverSaved = new WeakSet();
+/** A saved list of ids, or null. */
+function storedIds(key) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(key));
+    return Array.isArray(raw) ? raw.filter(x => typeof x === 'string') : null;
+  } catch { return null; }
+}
 
 const state = {
   layouts: {},
@@ -249,13 +254,10 @@ const state = {
   ports: [],
   connected: new Set(),
   shownId: null, // the device on screen
+  everConnected: false, // true once any device was plugged in; until then none is called missing
   userPicked: false, // true once the user chose a device with the switcher
   selectedControl: null,
   profile: 'common',
-  side: null, // the side of the knob on screen (A-07), or null for the first preset wherever it is. See shownPreset().
-  turned: null, // the side the MASTER knob is on, whatever is on screen; null while that is not known
-  masterTurn: null, // how far it is turned, 0 to 127
-  sets: {}, // the sides of the other devices: `setsInUse` of the settings, a moment later while something is typed
   learning: null, // layout id while waiting for "press Pad 1"
   learnRefused: null, // the note of a control that did not look like Pad 1
   unmatched: null, // {layout, portName, channel, note}
@@ -269,6 +271,7 @@ const state = {
   drafts: new Map(), // `${bindingKey}|press` -> an action still being filled in (not saved yet)
   openLong: new Set(), // binding keys whose long-press section the user opened
   appIcons: new Map(), // appName -> icon data URL (`data:image/png;base64,...`)
+  masterTurn: null, // how far the MASTER knob is turned, 0 to 127; null while that is not known
   iconImages: new Map(), // iconImage id -> `data:image/png;base64,...` (or null if missing)
   swapMode: false, // true while drag-to-swap mode is active on the device board
   clipboard: null, // { isKnob: boolean, data: object } copied from a control via right-click
@@ -277,13 +280,7 @@ const state = {
   sealPaper: DEFAULT_SEAL_PAPER,
   sealColor: 'color',
   sealShape: DEFAULT_SEAL_SHAPE,
-  // Device ids left out of the cheat sheet (print and image export); unchecked in the print panel.
-  printExcluded: (() => {
-    try {
-      const raw = JSON.parse(localStorage.getItem('padkey.cheatsheet.excluded.v1') || '[]');
-      return new Set(Array.isArray(raw) ? raw.filter(x => typeof x === 'string') : []);
-    } catch { return new Set(); }
-  })(),
+  printDevices: storedIds('padkey.cheatsheet.devices.v1'), // device ids ticked in the print panel; null until one is ticked or unticked
   printBodyColors: (() => {
     try {
       const raw = JSON.parse(localStorage.getItem('padkey.cheatsheet.bodyColors.v1') || '{}');
@@ -311,14 +308,8 @@ const profilesForDisplay = () => [...profiles().filter(p => p.id !== 'common'), 
 const computerIcon = (isMacos, ink = '#3D3118') => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="${ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${isMacos ? '<path d="M5 6h14" stroke="#F2601F" stroke-linecap="butt"/><rect x="4" y="4" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>' : '<path d="M4 5h16" stroke="#F2601F" stroke-linecap="butt"/><rect x="3" y="3" width="18" height="13" rx="1.5"/><path d="M12 16v5M8 21h8"/>'}</svg>`)}`;
 const bindingOf = key => profile()?.bindings[key] ?? null;
 
-/** The action sets of a device in the profile on screen. */
-const setsFor = inst => setsOf(profile(), inst?.id ?? '');
-/** The preset of a device on screen: the first one where this profile does not use the chosen one. */
-const shownPreset = inst => (inst ? presetInUse(setsFor(inst), hasKnob(inst.id) ? state.side : state.sets[state.profile]?.[inst.id]) : null);
-/** What the keys of this device start with in the preset on screen. */
-const ownerOf = inst => inPreset(inst.id, shownPreset(inst));
-/** The profile as a heading, with the preset of the device where it has more than one. */
-const sheetTitle = inst => profileLabel(profile()) + (hasPresets(setsFor(inst)) ? ` / ${presetName(setsFor(inst), shownPreset(inst))}` : '');
+/** What the keys of this device start with in the profile on screen. */
+const ownerOf = inst => inPreset(inst.id, usedPreset(profile(), inst.id));
 
 const resolveIconImage = id => (id ? (state.iconImages.get(id) ?? null) : null);
 
@@ -356,8 +347,8 @@ function displayText(key) {
 
 // ---------- menus and messages ----------
 
-/** A Material 3 style menu under `anchor`. items: {label, icon (image URL) or iconSvg (markup), action, checked, disabled}, {label, children} (submenu to the right) or {divider}. `quoted` puts a name in 「」 before the label. `small` is for the menu of a control that is small itself. */
-function openMenu(anchor, items, { small = false } = {}) {
+/** A Material 3 style menu under `anchor`. items: {label, icon (image URL) or iconSvg (markup), action, checked, disabled}, {label, children} (submenu to the right) or {divider}. `quoted` puts a name in 「」 before the label. `small` is for the menu of a control that is small itself, `wide` for one with a long item. */
+function openMenu(anchor, items, { small = false, wide = false } = {}) {
   stopRecording();
   const menu = $('#menu');
   if (!menu.hidden && menu.dataset.anchor === anchor.id) { closeMenu(); return; }
@@ -485,6 +476,7 @@ function openMenu(anchor, items, { small = false } = {}) {
   menu.replaceChildren(...items.map(it => renderMenuEntry(it)));
   menu.classList.toggle('compact', items.every(it => it.iconSvg));
   menu.classList.toggle('small', small);
+  menu.classList.toggle('wide', wide);
   menu.dataset.anchor = anchor.id;
   menu.hidden = false;
   placeMenu(menu, anchor.getBoundingClientRect());
@@ -530,10 +522,27 @@ function closeMenu() {
 }
 
 let toastTimer = null;
-function toast(message) {
+/** The message is in the middle of the column with the device, which moves with the list and the window. */
+function placeToast() {
   const t = $('#toast');
-  t.textContent = message;
+  if (t.hidden) return;
+  const stage = $('.stage').getBoundingClientRect();
+  t.style.setProperty('--toast-x', `${stage.left + stage.width / 2}px`);
+  t.style.setProperty('--toast-room', `${stage.width - 24}px`);
+}
+new ResizeObserver(placeToast).observe($('.stage'));
+// A window narrower than the page scrolls sideways.
+addEventListener('scroll', placeToast, { passive: true });
+
+/** `message` as for `askConfirm`. `done`: what was asked for went well. */
+function toast(message, { done = false } = {}) {
+  const t = $('#toast');
+  // Without the name an Error made here puts before its text.
+  if (typeof message === 'string') t.textContent = message.replace(/(^|。)Error: /, '$1');
+  else showButtonSentence(t, message);
+  t.classList.toggle('is-done', done);
   t.hidden = false;
+  placeToast();
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, 5000);
 }
@@ -638,16 +647,18 @@ function refresh({ preserveComposingInspector = false, keepTyped = true } = {}) 
   ensureIconImages();
   state.index = buildIndex(instances(), state.layouts);
   state.connected = connectedInstances(instances(), state.layouts, state.ports);
+  if (!state.everConnected && everConnected(instances(), state.connected, prefs.get('everConnected', false) === true)) {
+    state.everConnected = true;
+    prefs.set('everConnected', true);
+  }
   const current = shown();
   if (!(state.userPicked && current)) {
     const next = pickDefaultInstance(instances(), state.connected);
     if (next?.id !== state.shownId) state.selectedControl = null;
     state.shownId = next?.id ?? null;
   }
-  if (!isBusy()) state.sets = state.config?.setsInUse ?? {};
   const shownLayout = state.layouts[shown()?.layout];
-  const setsShown = state.selectedControl === SETS && shownLayout && !hasKnob(state.shownId);
-  if (!setsShown && !shownLayout?.controls.some(c => c.id === state.selectedControl && (c.id !== MASTER || showsPresets(shown())))) {
+  if (!shownLayout?.controls.some(c => c.id === state.selectedControl && (c.id !== MASTER || lcd.master))) {
     state.selectedControl = pickDefaultControl(shownLayout)?.id ?? null;
   }
   if (state.userPicked && state.shownId) prefs.set('device', state.shownId);
@@ -705,10 +716,9 @@ function renderTabs() {
 /** Makes the titles below each knob part of it for the mouse: clicking them selects the knob. */
 function addKnobTitleAreas(svg, layout) {
   for (const c of layout.controls) {
-    const master = c.id === MASTER && showsPresets(shown()); // all of its frame
-    if (c.kind !== 'knob' || (c.inactive && !master)) continue;
+    if (c.kind !== 'knob' || (c.inactive && !(c.id === MASTER && lcd.master))) continue;
     const area = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-    const attrs = { class: 'knob-titles', ...(master ? { x: c.x - 38, y: c.y + c.r - 63, width: 76, height: 98 } : { x: c.x - 46, y: c.y + c.r, width: 92, height: 36 }) };
+    const attrs = { class: 'knob-titles', x: c.x - 46, y: c.y + c.r, width: 92, height: 36 };
     for (const [name, value] of Object.entries(attrs)) area.setAttribute(name, value);
     svg.querySelector(`[data-control="${CSS.escape(c.id)}"]`)?.prepend(area);
   }
@@ -717,8 +727,14 @@ function addKnobTitleAreas(svg, layout) {
 /** The switch above the board belongs to the device shown there. Set once the pictures are supported. */
 let renderFloatSwitch = () => {};
 
-/** The screen of the FM-1: whether its window is offered, what it shows now (a data URL), whether only the strip above is used, and whether its window is open. */
-const lcd = { shown: false, picture: null, blank: false, open: false, master: !tauri && new URLSearchParams(location.search).has('master') };
+/** The screen of the FM-1: whether its window is offered, what it shows now (a data URL), whether only the strip above is used, whether it is set to off, whether its window is open, and whether its upper and lower strip are in use. */
+const lcd = { shown: false, picture: null, blank: false, open: false, off: false, master: false, strips: [true, false] };
+// For looking at it in a browser: ?master, ?master=off with the screen turned off by it, or ?master=both or lower for the strips in use
+if (!tauri && new URLSearchParams(location.search).has('master')) {
+  const how = new URLSearchParams(location.search).get('master'), off = how === 'off';
+  Object.assign(lcd, { shown: true, master: true, off, strips: [how !== 'lower', how === 'both' || how === 'lower'] });
+  if (off) state.masterTurn = 0; // where it turns the screen off
+}
 /** The firmware of the connected FM-1: what there is to tell, and which of it was closed since the app opened. */
 const firmware = { kind: null, name: null, closed: null };
 // For looking at it in a browser: ?firmware=old
@@ -729,26 +745,22 @@ const LCD_ICON = 'M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0
 
 /** The screen of the device opens the window that sets what it shows. It is drawn larger than it is, to be read. */
 function addLcdButton(svg, layout) {
-  const place = layout.shapes.find(s => s.style === 'dashed'), frame = svg.querySelector('.shape.dashed');
-  if (!place || !frame || !lcd.shown) return;
+  const place = layout.shapes.find(s => s.style === 'dashed');
+  if (!place || !lcd.shown) return;
   const ns = 'http://www.w3.org/2000/svg';
   const make = (name, attrs) => {
     const node = document.createElementNS(ns, name);
     for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
     return node;
   };
-  const size = 176, rim = 26, x = place.x + place.w / 2 + 11 - size / 2;
-  // Level with the knobs beside it, its name about so too.
-  const knob = layout.controls.find(c => c.kind === 'knob'), y = knob.y - knob.r + rim;
-  // The rim is a line of 34, drawn to both sides of the edge of this.
-  for (const [k, v] of Object.entries({ x: x - rim + 17, y: y - rim + 17, width: size + 2 * rim - 34, height: size + 2 * rim - 34 })) frame.setAttribute(k, v);
+  const rim = SCREEN_RIM, size = place.w - rim, x = place.x + rim / 2, y = place.y + rim / 2;
   const box = { x, y, width: size, height: size };
-  const name = make('text', { class: 'name', x: x + size / 2, y: knob.y - knob.r - 5.5, 'text-anchor': 'middle' });
+  const name = make('text', { class: 'name', x: x + size / 2, y: y - rim - 5.5, 'text-anchor': 'middle' });
   const settings = make('tspan', { class: 'lcd-name-ja', dx: 1.5 });
   settings.textContent = '設定';
   name.append('DISPLAY', settings);
   const g = make('g', { class: lcd.open ? 'lcd-button selected' : 'lcd-button', role: 'button', tabindex: '0', 'aria-label': 'ディスプレイ設定' });
-  g.append(make('rect', { class: 'lcd-hit', x: x - rim, y: y - rim, width: size + 2 * rim, height: size + 2 * rim, rx: 34 }), make('rect', { ...box, fill: '#000' }));
+  g.append(make('rect', { class: 'lcd-hit', x: x - rim, y: y - rim, width: size + 2 * rim, height: size + 2 * rim, rx: place.r + rim / 2 }), make('rect', { ...box, fill: '#000' }));
   const { picture } = lcd;
   if (picture) g.append(make('image', { ...box, href: picture }));
   if (lcd.blank) {
@@ -757,7 +769,12 @@ function addLcdButton(svg, layout) {
     icon.append(make('path', { d: LCD_ICON }));
     g.append(icon);
   }
-  g.append(make('rect', { class: 'lcd-ring', x: x - rim - 3, y: y - rim - 3, width: size + 2 * rim + 6, height: size + 2 * rim + 6, rx: 37 }));
+  if (lcd.off) {
+    const off = make('text', { class: 'lcd-off', x: x + size / 2, y: y + size / 2, 'text-anchor': 'middle', 'dominant-baseline': 'central' });
+    off.textContent = 'OFF';
+    g.append(off);
+  }
+  g.append(make('rect', { class: 'lcd-ring', x: x - rim - 3, y: y - rim - 3, width: size + 2 * rim + 6, height: size + 2 * rim + 6, rx: place.r + rim / 2 + 3 }));
   const open = () => tauri?.core.invoke('open_lcd').catch(e => toast(String(e)));
   g.addEventListener('click', open);
   g.addEventListener('keydown', e => {
@@ -769,15 +786,20 @@ function addLcdButton(svg, layout) {
   svg.append(g);
 }
 
+/** The two lines under the MASTER knob; null while it sets nothing or cannot be used. */
+const masterLines = config => (lcd.master ? masterSets(config?.masterSwitch) : null);
+
 async function setupLcd() {
   let latest = 0;
   async function read() {
     const request = ++latest;
-    const [picture, blank, shown, notice, master] = await tauri.core.invoke('lcd_board');
+    const [picture, blank, shown, notice, master, isOff, strips] = await tauri.core.invoke('lcd_board');
     if (latest !== request) return;
-    const visibilityChanged = lcd.shown !== shown || lcd.master !== master;
-    const layout = !lcd.picture || lcd.blank !== blank;
-    Object.assign(lcd, { shown, picture, blank, master });
+    const visibilityChanged = lcd.shown !== shown || lcd.master !== master, masterChanged = lcd.master !== master;
+    const layout = !lcd.picture || lcd.blank !== blank || lcd.off !== isOff;
+    const others = String(lcd.strips) !== String(strips);
+    Object.assign(lcd, { shown, picture, blank, master, off: isOff, strips });
+    if (masterChanged) redrawFloat();
     const [kind, name] = notice ?? [null, null];
     if (firmware.kind !== kind || firmware.name !== name) {
       Object.assign(firmware, { kind, name });
@@ -786,6 +808,7 @@ async function setupLcd() {
     if (visibilityChanged) refresh({ preserveComposingInspector: true });
     else if (layout) renderStage();
     else if (picture) document.querySelector('.lcd-button image')?.setAttribute('href', picture);
+    if (others && !visibilityChanged && state.selectedControl === MASTER) renderInspector();
   }
   const update = () => read().catch(e => log(`ディスプレイを表示できませんでした: ${e}`, 'error'));
   await tauri.event.listen('lcd-status', update);
@@ -793,218 +816,9 @@ async function setupLcd() {
   await read();
 }
 
-let openPresetMenu = null;
-let switchPreset = null;
-
-/** Also with one set only: the knob, or the buttons in its place, are there to make another. */
-const showsPresets = inst => !!inst && (!hasKnob(inst.id) || lcd.master || madePresets(setsFor(inst)));
-
-/** The presets of the profile, above the board (A-07). The names of those that cannot be used are grey. */
-function renderPresets() {
-  const box = $('#presets'), inst = shown(), p = setsFor(inst), knob = hasKnob(p.device);
-  box.hidden = !state.layouts[inst?.layout] || !showsPresets(inst);
-  if (box.hidden) return;
-  const now = shownPreset(inst);
-  box.classList.toggle('is-numbers', !knob);
-  $('#preset-tabs').replaceChildren(...SIDES.map(side => {
-    const preset = presetAt(p, side, state.turned), name = presetName(p, preset, state.turned), on = presetState(p, preset) === 'on';
-    const tab = document.createElement('button');
-    tab.type = 'button';
-    tab.className = 'preset-tab' + (preset === now ? ' active' : '') + (on ? '' : ' is-off');
-    tab.dataset.side = side;
-    if (knob) tab.innerHTML = knobMark(side);
-    if (!knob || preset === now) {
-      const text = document.createElement('span');
-      text.className = 'txt';
-      text.textContent = preset === now ? name : numberOf(p, preset);
-      tab.append(text);
-    }
-    tab.title = name;
-    tab.setAttribute('aria-label', name);
-    tab.setAttribute('aria-pressed', String(preset === now));
-    tab.id = `preset-tab-${side}`;
-    tab.addEventListener('click', () => {
-      if (preset === now || !on) { if (!state.swapMode) selectControl(knob ? MASTER : SETS); } // where it can be turned on
-      else if (knob) showPreset(side);
-      else pickSet(inst.id, side);
-    });
-    return tab;
-  }));
-  markPresetInUse();
-}
-
-/** What the MASTER knob is set with (A-07), or the buttons 1, 2 and 3: a box for each action set. */
-function presetCards() {
-  const inst = shown(), p = setsFor(inst), now = shownPreset(inst), knob = hasKnob(p.device);
-  const title = document.createElement('div');
-  title.className = 'preset-title';
-  title.textContent = 'アクションセット';
-  const about = document.createElement('p');
-  about.className = 'preset-about';
-  about.textContent = `${knob ? 'ノブの向きで' : ''}セットを切り替えられます`;
-  return [title, about, ...SIDES.map(side => {
-    const preset = presetAt(p, side, state.turned), name = presetName(p, preset, state.turned), made = presetState(p, preset), on = made === 'on';
-    const card = document.createElement('div');
-    card.className = 'preset-card' + (preset === now ? ' active' : '') + (on ? '' : ' is-off');
-    card.dataset.side = side;
-    const pick = document.createElement('button');
-    pick.type = 'button';
-    pick.className = 'preset-pick';
-    if (knob) pick.innerHTML = knobMark(side);
-    const text = document.createElement('span');
-    text.className = 'txt';
-    text.textContent = name;
-    pick.append(text);
-    pick.setAttribute('aria-pressed', String(preset === now));
-    pick.disabled = !on;
-    pick.addEventListener('click', () => (knob ? showPreset(side) : pickSet(inst.id, side)));
-    card.append(pick);
-    const use = document.createElement('button');
-    use.type = 'button';
-    use.className = 'swap-switch';
-    use.setAttribute('role', 'switch');
-    use.setAttribute('aria-checked', String(on));
-    use.setAttribute('aria-label', name);
-    use.disabled = on && !hasPresets(p); // the last one stays on
-    use.innerHTML = '<span class="swap-switch-track" aria-hidden="true"><span class="swap-switch-thumb"></span></span>';
-    use.id = `preset-use-${side}`;
-    use.addEventListener('click', e => {
-      if (made !== 'none') { switchPreset?.(preset, !on); return; }
-      e.stopPropagation(); // a click elsewhere closes it
-      openPresetMenu?.(use, preset);
-    });
-    card.append(use);
-    const more = document.createElement('button');
-    more.type = 'button';
-    more.id = `preset-more-${side}`;
-    more.className = 'preset-more';
-    more.setAttribute('aria-haspopup', 'menu');
-    more.setAttribute('aria-label', `${name}のメニュー`);
-    more.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
-    more.addEventListener('click', e => {
-      e.stopPropagation(); // a click elsewhere closes it
-      openPresetMenu?.(more, preset);
-    });
-    card.append(more);
-    return card;
-  })];
-}
-
-/** The action sets start at the left end of the figure, which is narrower than its place in a low window,
-    and the tail of the balloon points at the MASTER knob. */
-function placePresetTail() {
-  const tail = $('#preset-tail'), knob = $('#board .control.preset');
-  tail.hidden = !knob || $('#presets').hidden;
-  const figure = tail.hidden ? null : knob.ownerSVGElement;
-  const { width: w = 1, height: h = 1 } = figure?.viewBox.baseVal ?? {}, place = figure?.getBoundingClientRect();
-  const inset = place ? Math.max(0, (place.width - place.height * w / h) / 2) : 0;
-  $('.stage-bar').style.setProperty('--figure-inset', `${inset.toFixed(1)}px`);
-  if (tail.hidden) return;
-  const tabs = $('#preset-tabs').getBoundingClientRect(), at = knob.getBoundingClientRect();
-  const x = Math.min(Math.max(at.left + at.width / 2 - tabs.left, 14), tabs.width - 14);
-  tail.style.left = `${x}px`;
-  const active = $('#preset-tabs .active').getBoundingClientRect();
-  tail.classList.toggle('on', x >= active.left - tabs.left && x < active.right - tabs.left);
-}
-const presetTailWatch = new ResizeObserver(placePresetTail);
-
-function showPreset(side) {
-  behind = false;
-  // Kept as it is, for another profile that has it, or while another device is on screen.
-  const sets = setsFor(shown());
-  if (!hasKnob(sets.device) || presetInUse(sets, side) === shownPreset(shown())) { state.side = side; return; }
-  leaveTypedField(); // it belongs to the preset that is left
-  closeMenu(); // so does what a menu would do
-  state.side = side; // what is half made stays: its key tells the preset
-  refresh();
-}
-
-/** The side of a device without the knob: this is what its buttons do from now on, not only what is shown. */
-async function pickSet(device, side, id = state.profile) {
-  leaveTypedField();
-  closeMenu();
-  try {
-    await backend.pickSet(id, device, side);
-    // The app tells it as well (`sets-in-use`), a moment later.
-    onSets({ ...state.config.setsInUse, [id]: { ...state.config.setsInUse?.[id], [device]: side } });
-  } catch (e) {
-    toast(String(e));
-  }
-}
-
-/** Another one was picked, here or on the cheat sheet. */
-function onSets(sets) {
-  if (!state.config) return;
-  state.config.setsInUse = sets;
-  followSets();
-}
-
-function followSets() {
-  if (!state.config || isBusy()) return; // `catchUp`
-  const before = shownPreset(shown());
-  state.sets = state.config.setsInUse ?? {};
-  if (shownPreset(shown()) === before) return;
-  closeMenu();
-  refresh();
-}
-
-/** The marks: orange for the action set in use, and an edge around the side the MASTER knob is on when it has none. */
-function markPresetInUse() {
-  const p = setsFor(shown());
-  if (!hasKnob(p.device)) return; // the one on screen is the one in use
-  const used = presetInUse(p, state.turned), usedSide = sideOf(p, used, state.turned);
-  for (const e of document.querySelectorAll('.preset-tab, .preset-card')) {
-    e.classList.toggle('in-use', e.dataset.side === usedSide);
-    e.classList.toggle('knob-here', e.dataset.side === state.turned && state.turned !== usedSide);
-  }
-  $('#list-preset').classList.toggle('in-use', shownPreset(shown()) === used);
-}
-
-/** A menu or a dialog is open: it is about what was on screen when it was opened. */
-const isAsking = () => !!document.querySelector('#menu:not([hidden]), .modal-backdrop:not([hidden])');
-/** Something is being typed, recorded or asked. */
-const isBusy = () => !!state.recording || !!document.activeElement?.matches('input, textarea') || isAsking();
-/** The knob was turned meanwhile, and its preset is not on screen yet. */
-let behind = false;
-function catchUp() {
-  if (isBusy()) return;
-  if (behind) showPreset(state.turned);
-  followSets();
-}
-
-/** The knob was turned: the preset it chose is shown. */
-function onSide(side) {
-  const inst = shown(), moved = side !== state.turned && hasKnob(inst?.id) && showsPresets(inst) && !madePresets(setsFor(inst));
-  state.turned = side;
-  if (moved) { // the only one goes with the knob; what is being typed belongs to it still
-    renderStage();
-    renderListPreset();
-    if (state.selectedControl === MASTER) renderInspector();
-  }
-  markPresetInUse();
-  if (isBusy()) behind = true;
-  else showPreset(side);
-}
-
-/** The MASTER knob on the board: turned as it is in the hand, which need not be to the set on screen. */
-function masterKnob(inst) {
-  const sets = setsFor(inst), preset = shownPreset(inst);
-  const knob = knobOnSheet(sets, preset) ?? (hasKnob(inst.id) && showsPresets(inst) ? { used: sideOf(sets, preset, state.turned) } : null);
-  return knob && { ...knob, turn: state.masterTurn };
-}
-
-/** The picture turns with the knob in the hand. */
-function followMaster(turn) {
-  state.masterTurn = turn;
-  if (turn != null) turnMaster($('#board svg'), turn);
-  else if (hasKnob(shown()?.id)) renderStage(); // not known any more: to the set on screen
-}
-
 function renderStage() {
   const inst = shown();
   renderFloatSwitch();
-  renderPresets();
-  $('#preset-tail').hidden = true;
   const board = $('#board');
   board.replaceChildren();
   const swapBtn = $('#swap-mode-btn');
@@ -1020,18 +834,18 @@ function renderStage() {
   }
   if (!inst) return;
   const layout = state.layouts[inst.layout];
-  const on = state.connected.has(inst.id);
+  const on = state.connected.has(inst.id) || !state.everConnected;
   $('#offline').hidden = on;
   board.classList.toggle('disconnected', !on);
   const deviceTheme = resolveDeviceTheme(layout.id, inst.color);
   const svg = renderLayout(layout, key => displayText(`${ownerOf(inst)}/${key}`), {
-    knob: masterKnob(inst),
     deviceTheme,
     largeIcons: true,
     largeText: true,
     highlightSurface: deviceTheme
       ? { tap: deviceTheme.key, long: deviceTheme.key, knob: deviceTheme.body }
       : undefined,
+    knob: lcd.master ? { turn: state.masterTurn, sets: masterLines(state.config) } : null,
   });
   addKnobTitleAreas(svg, layout);
   addLcdButton(svg, layout);
@@ -1043,7 +857,7 @@ function renderStage() {
   }
   svg.addEventListener('pointerover', e => {
     const g = e.target.closest('.control');
-    if (!g || g.matches('.inactive') || (state.swapMode && g.matches('.preset'))) return;
+    if (!g || g.matches('.inactive') || (state.swapMode && isMaster(g))) return;
     svg.querySelector(`[data-ring-for="${CSS.escape(g.dataset.control)}"]`)?.classList.add('hover');
   });
   svg.addEventListener('pointerout', e => {
@@ -1053,13 +867,13 @@ function renderStage() {
     svg.querySelector(`[data-ring-for="${CSS.escape(g.dataset.control)}"]`)?.classList.remove('hover');
   });
   svg.addEventListener('click', e => {
-    if (state.swapMode) return;
+    if (state.swapMode) return; // setupSwapDrag tells a click from a drag
     const g = e.target.closest('.control');
     if (g && !g.matches('.inactive')) selectControl(g.dataset.control);
   });
   svg.addEventListener('contextmenu', e => {
     const g = e.target.closest('.control');
-    if (!g || g.matches('.inactive, .preset')) return;
+    if (!g || g.matches('.inactive') || isMaster(g)) return;
     e.preventDefault();
     const ctrl = layout.controls.find(c => c.id === g.dataset.control);
     if (ctrl) openControlContextMenu(e.clientX, e.clientY, inst, ctrl);
@@ -1068,8 +882,6 @@ function renderStage() {
     setupSwapDrag(svg, inst, layout);
   }
   board.append(svg);
-  placePresetTail();
-  presetTailWatch.observe(board);
   markSelected();
 }
 
@@ -1089,67 +901,318 @@ function renderLearningBoard(board, layout) {
   board.append(svg);
 }
 
-/** Drag-and-drop swap on the SVG board while swapMode is active. */
+/** A button in a sentence: its name, or what it types, after the icon that was chosen for it. */
+const sentenceButton = b => ({ name: b.label || actionText(b.press), icon: b.icon, iconImage: b.iconImage });
+
+/** That in a frame. */
+function buttonNameEl({ name, icon, iconImage }) {
+  const node = document.createElement('span');
+  node.className = 'button-name';
+  const image = resolveIconImage(iconImage);
+  if (image) {
+    const img = document.createElement('img');
+    img.src = image;
+    img.alt = '';
+    node.append(img);
+  } else if (icon && Object.hasOwn(ICONS, icon)) {
+    node.append(iconSvg(icon, 14));
+  }
+  node.append(name);
+  return node;
+}
+
+/** Fills `node` with a sentence that starts with a button. Lines break between clauses, so that no line is left with the last character or two. */
+function showButtonSentence(node, { button, text }) {
+  const [first, ...rest] = text.split(/(?<=[。、])/);
+  node.replaceChildren(buttonNameEl(button), ` ${first}`, ...rest.map(clause => {
+    const part = document.createElement('span');
+    part.className = 'clause';
+    part.textContent = clause;
+    return part;
+  }));
+}
+
+const SIDE_NAMES = { tap: '短押し', long: '長押し' };
+
+/** The two sides of the button `control`, drawn over it: the tap above, the long press below. `usable`: those that can be marked; the others are empty or, on the button it is dragged to, cannot take it. `ring`: of the button, whose line goes around the side that is marked. `taken`: it is the button that is dragged. */
+function buttonHalves(control, { usable, ring, taken = false }) {
+  const make = (tag, attrs) => {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    return node;
+  };
+  // As it is drawn: a theme can place and size a button other than the layout does.
+  const [x, y, w, h, radius] = ['x', 'y', 'width', 'height', 'rx'].map(name => Number(control.querySelector('.face').getAttribute(name)));
+  const r = Math.min(radius, h / 2);
+  const mid = y + h / 2;
+  const banSign = (cy, size) => {
+    const [cx, br] = [x + w / 2, size / 2], d = br * Math.SQRT1_2;
+    const g = make('g', { class: 'drop-ban' });
+    g.append(make('circle', { cx, cy, r: br, 'stroke-width': size / 7 }), make('path', { d: `M${cx - d} ${cy - d}L${cx + d} ${cy + d}`, 'stroke-width': size / 7 }));
+    return g;
+  };
+  const half = (side, edge, turn) => {
+    const g = make('g', { class: `drop-half${usable.includes(side) ? '' : ' is-unusable'}` });
+    const inward = edge < mid ? r : -r;
+    g.append(make('path', { d: `M${x} ${mid}V${edge + inward}a${r} ${r} 0 0 ${turn} ${r} ${-inward}H${x + w - r}a${r} ${r} 0 0 ${turn} ${r} ${inward}V${mid}Z` }));
+    if (!taken && !usable.includes(side)) {
+      if (usable.length) g.append(banSign((edge + mid) / 2, Math.min(18, h / 3)));
+      return g;
+    }
+    const text = make('text', { x: x + w / 2, y: (edge + mid) / 2, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': Math.min(16, w / 5, h / 3) });
+    text.textContent = usable.includes(side) ? SIDE_NAMES[side] : '空';
+    g.append(text);
+    return g;
+  };
+  const halves = { tap: half('tap', y, 1), long: half('long', y + h, 0) };
+  const node = make('g', { class: `drop-halves ${taken ? 'is-source' : 'is-target'}` });
+  // Behind both, or what is written on the button shows through the line where they meet.
+  node.append(make('rect', { x, y, width: w, height: h, rx: r }), halves.tap, halves.long);
+  if (!taken && !usable.length) node.append(banSign(mid, Math.min(w, h) * .5));
+  return {
+    node,
+    /** The side at that height, usable or not. The node has to be in the drawing. */
+    sideAt: clientY => (clientY > halves.long.querySelector('path').getBoundingClientRect().top ? 'long' : 'tap'),
+    mark(side) {
+      for (const [name, g] of Object.entries(halves)) {
+        const on = name === side && usable.includes(name);
+        g.classList.toggle('on', on);
+        const line = getComputedStyle(ring);
+        const path = g.querySelector('path');
+        path.setAttribute('style', on ? `stroke: ${line.stroke}; stroke-width: ${line.strokeWidth}` : '');
+        // Not across the middle while the button is as it was: its name is there.
+        path.setAttribute('d', path.getAttribute('d').replace(/Z?$/, node.classList.contains('is-hint') ? '' : 'Z'));
+        if (on) node.append(g); // its line goes over the other side
+      }
+    },
+  };
+}
+
+/**
+ * Drag-and-drop on the SVG board while swapMode is active.
+ *
+ * the button taken              | what moves     | dropped on another button
+ * dragged off at once           | all of it      | the two change places
+ * held for SIDE_HOLD_MS first   | one side of it | that side and one of the other button change places
+ *
+ * Let go in the button before either, it was a click: that selects it, as it does outside this mode.
+ *
+ * Held, it splits in two: the side under the pointer is the one that is taken, and moving up and down in the
+ * button picks the other. The button it is dragged to takes it on the same side, and when it is kept over that
+ * one for SIDE_HOLD_MS as well, that splits too and takes it on the side under the pointer.
+ *
+ * Dropped anywhere else, or on a side that cannot take it, nothing changes. Kept over such a side for
+ * REFUSAL_HOLD_MS, the drag ends there and a dialog says why.
+ */
 function setupSwapDrag(svg, inst, layout) {
   let dragFrom = null;
   let dragFromEl = null;
+  let dragPointer = null;
+  let dragProfile = null;
+  let hasLeft = false; // the button that was taken: it is no click any more, also when it is brought back
+  let dragSide = null; // the side that is taken, or null for the whole button
+  let dragHalves = null;
+  let grabTimer = null;
+  let settleTimer = null;
+  let settlingOn = null; // the other side, while it is not certain that the pointer stays there
   let hoverTarget = null;
   let hoverTargetEl = null;
+  let halves = null; // of the button it is over, while one side is dragged
+  let usable = []; // the sides of that button which can take it
+  let isSplit = false;
+  let splitTimer = null;
+  let refusalTimer = null; // runs while it is over a side that cannot take it
+  let pointerY = 0;
 
-  const clearDrag = () => {
-    dragFromEl?.classList.remove('drag-source');
-    if (hoverTarget) svg.querySelector(`[data-ring-for="${CSS.escape(hoverTarget.id)}"]`)?.classList.remove('drag-target');
+  const ringOf = c => svg.querySelector(`[data-ring-for="${CSS.escape(c.id)}"]`);
+  const bindingAt = c => bindingOf(`${ownerOf(inst)}/${c.id}`);
+
+  const stopRefusing = () => {
+    clearTimeout(refusalTimer);
+    refusalTimer = null;
+  };
+
+  const leaveTarget = () => {
+    clearTimeout(splitTimer);
+    isSplit = false;
+    stopRefusing();
+    halves?.node.remove();
+    halves = null;
+    usable = [];
+    if (hoverTarget) ringOf(hoverTarget)?.classList.remove('drag-target');
     hoverTargetEl?.classList.remove('drag-target');
-    dragFrom = null;
-    dragFromEl = null;
     hoverTarget = null;
     hoverTargetEl = null;
   };
 
+  const pointedSide = () => (isSplit ? halves.sideAt(pointerY) : dragSide);
+
+  /** Why it cannot go where it is now, or null. */
+  const refusalHere = () => {
+    const why = sideRefusal(bindingAt(dragFrom), dragSide, bindingAt(hoverTarget), pointedSide());
+    return why && { button: sentenceButton(why.button), text: why.text };
+  };
+
+  /** Ends the drag, with everything where it was, and says why. */
+  const refuse = () => {
+    const why = svg.isConnected && hoverTarget && halves ? refusalHere() : null;
+    const pointer = dragPointer;
+    clearDrag();
+    try { svg.releasePointerCapture(pointer); } catch { /* ignore */ }
+    if (why) askConfirm('ここには設定できません', why, '閉じる', { okOnly: true, unprompted: true });
+  };
+
+  /** Marks the side it would go into. */
+  const showTarget = () => {
+    if (!halves) return;
+    halves.mark(pointedSide());
+    if (!refusalHere()) stopRefusing();
+    else refusalTimer ??= setTimeout(refuse, REFUSAL_HOLD_MS);
+  };
+
+  const enterTarget = (c, el) => {
+    hoverTarget = c;
+    hoverTargetEl = el;
+    el.classList.add('drag-target');
+    if (!dragSide) {
+      ringOf(c)?.classList.add('drag-target');
+      return;
+    }
+    usable = ['tap', 'long'].filter(side => swapSides(bindingAt(dragFrom), dragSide, bindingAt(c), side));
+    halves = buttonHalves(el, { usable, ring: ringOf(c) });
+    halves.node.classList.add('is-hint'); // only the line, over what is written on the button
+    svg.append(halves.node);
+    showTarget();
+    if (!usable.length) return;
+    splitTimer = setTimeout(() => {
+      isSplit = true;
+      halves.node.classList.remove('is-hint');
+      showTarget();
+    }, SIDE_HOLD_MS);
+  };
+
+  /** The dashed line around the side that is taken, while the other can still be picked: once it left the button, only where it goes has one. */
+  const showChoosing = on => {
+    dragHalves.node.classList.toggle('is-choosing', on);
+    // The line of a selected button would fill the gaps of the dashes.
+    ringOf(dragFrom).style.display = on ? 'none' : '';
+  };
+
+  const takeSide = side => {
+    dragSide = side;
+    dragHalves.mark(side);
+  };
+
+  const splitTaken = () => {
+    const b = bindingAt(dragFrom);
+    const there = ['tap', 'long'].filter(side => hasSide(b, side));
+    if (!there.length) return;
+    dragHalves = buttonHalves(dragFromEl, { usable: there, ring: ringOf(dragFrom), taken: true });
+    svg.append(dragHalves.node);
+    showChoosing(true);
+    takeSide(sideToTake(b, dragHalves.sideAt(pointerY)));
+  };
+
+  const stopSettling = () => {
+    clearTimeout(settleTimer);
+    settlingOn = null;
+  };
+
+  /** Moving in the button that was split picks a side. Not at once: the way out of the button can lead across the other one. */
+  const pickSide = () => {
+    const side = dragHalves.sideAt(pointerY);
+    if (side === dragSide || !hasSide(bindingAt(dragFrom), side)) { stopSettling(); return; }
+    if (settlingOn === side) return;
+    settlingOn = side;
+    settleTimer = setTimeout(() => {
+      stopSettling();
+      takeSide(side);
+    }, SIDE_SETTLE_MS);
+  };
+
+  const clearDrag = () => {
+    leaveTarget();
+    clearTimeout(grabTimer);
+    stopSettling();
+    if (dragHalves) showChoosing(false);
+    dragHalves?.node.remove();
+    dragHalves = null;
+    dragSide = null;
+    dragFromEl?.classList.remove('drag-source');
+    dragFrom = null;
+    dragFromEl = null;
+    dragPointer = null;
+  };
+
   svg.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || dragFrom || undoRunning) return;
     const g = e.target.closest('.control');
-    if (!g || g.matches('.inactive, .preset')) return;
+    if (!g || g.matches('.inactive') || isMaster(g)) return;
     const c = layout.controls.find(x => x.id === g.dataset.control);
     if (!c) return;
     e.preventDefault();
+    closeMenu(); // or Escape would close that and leave the drag
+    leaveTypedField(); // the press takes the focus from nothing
     dragFrom = c;
+    dragProfile = state.profile;
     dragFromEl = g;
+    dragPointer = e.pointerId;
+    pointerY = e.clientY;
+    hasLeft = false;
     g.classList.add('drag-source');
+    if (c.kind !== 'knob') grabTimer = setTimeout(splitTaken, SIDE_HOLD_MS);
     try { svg.setPointerCapture(e.pointerId); } catch { /* ignore */ }
   });
 
-  svg.addEventListener('pointermove', e => {
-    if (!dragFrom) return;
+  const follow = e => {
+    pointerY = e.clientY;
     const hitEl = document.elementFromPoint(e.clientX, e.clientY)?.closest('.control');
-    const hitCtrl = hitEl && !hitEl.matches('.inactive, .preset')
+    if (dragHalves) showChoosing(hitEl === dragFromEl);
+    if (hitEl !== dragFromEl) {
+      hasLeft = true;
+      clearTimeout(grabTimer); // it left with the whole button
+      stopSettling();
+    } else if (dragSide) {
+      pickSide();
+    }
+    const hitCtrl = hitEl && !hitEl.matches('.inactive') && !isMaster(hitEl)
       ? layout.controls.find(x => x.id === hitEl.dataset.control)
       : null;
     const compatible = hitCtrl && hitCtrl.id !== dragFrom.id && (hitCtrl.kind === 'knob') === (dragFrom.kind === 'knob');
-    if (hoverTargetEl && hoverTargetEl !== hitEl) {
-      hoverTargetEl.classList.remove('drag-target');
-      if (hoverTarget) svg.querySelector(`[data-ring-for="${CSS.escape(hoverTarget.id)}"]`)?.classList.remove('drag-target');
-      hoverTargetEl = null;
-      hoverTarget = null;
-    }
-    if (compatible) {
-      hoverTarget = hitCtrl;
-      hoverTargetEl = hitEl;
-      hitEl.classList.add('drag-target');
-      svg.querySelector(`[data-ring-for="${CSS.escape(hitCtrl.id)}"]`)?.classList.add('drag-target');
-    }
-  });
+    if (hoverTarget && hoverTarget.id !== hitCtrl?.id) leaveTarget();
+    if (compatible && !hoverTarget) enterTarget(hitCtrl, hitEl);
+    showTarget();
+  };
+  svg.addEventListener('pointermove', e => { if (dragFrom && e.pointerId === dragPointer) follow(e); });
 
-  const finish = async () => {
-    if (!dragFrom) return;
+  const finish = async e => {
+    if (!dragFrom || e.pointerId !== dragPointer) return;
+    follow(e); // it can be let go elsewhere than it was last seen
     const from = dragFrom;
     const to = hoverTarget;
+    const fromSide = dragSide;
+    const toSide = halves && pointedSide();
+    const refused = halves && refusalHere();
     clearDrag();
-    if (to) await swapControls(inst, from, to);
+    if (!hasLeft && !fromSide) { selectControl(from.id); return; }
+    if (!to || refused || state.profile !== dragProfile) return;
+    if (!fromSide) await swapControls(inst, from, to);
+    else await swapControlSides(inst, from, fromSide, to, toSide);
   };
 
   svg.addEventListener('pointerup', finish);
-  svg.addEventListener('pointercancel', clearDrag);
+  for (const type of ['pointercancel', 'lostpointercapture']) svg.addEventListener(type, e => { if (e.pointerId === dragPointer) clearDrag(); });
+  svg.addEventListener('contextmenu', clearDrag);
+
+  // A finger or a pen that was held still asks for the menu as well, though here it was held to take a side.
+  // The right button, of a mouse or of a pen, still opens it.
+  let wasHeld = false;
+  svg.addEventListener('pointerdown', e => { wasHeld = e.pointerType !== 'mouse' && e.button === 0; }, { capture: true });
+  svg.addEventListener('contextmenu', e => {
+    if (!wasHeld) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, { capture: true });
 }
 
 /** `write` sends whole lists, so make them inside it: the bindings being saved are waited for first, and those that come later wait for it. */
@@ -1185,9 +1248,17 @@ function beginBindingMutation(queueKeys) {
   };
 }
 
-async function saveBindingBatch(profileId, updates, slotsOf = () => ['press', 'longPress']) {
+/** What an edit can change (`part` of `save`) in each side of a button. */
+const PARTS_OF = { press: ['title', 'icon', 'press'], longPress: ['long'] };
+
+/** `slotsOf`: the sides whose drafts go; `replaced`: the sides that are new, so what could not be written there is not tried again. */
+async function saveBindingBatch(profileId, updates, slotsOf = () => ['press', 'longPress'], replaced = slotsOf) {
   const next = await backend.setBindings(updates, profileId);
   state.config = next;
+  for (const key of Object.keys(updates)) {
+    const part = replaced(key).flatMap(slot => PARTS_OF[slot]);
+    if (part.length) unsavedEdits.saved(`${profileId}\0${key}`, unsavedEdits.mark(), { part, whole: true });
+  }
   for (const key of Object.keys(updates)) {
     for (const slot of slotsOf(key)) state.drafts.delete(`${key}|${slot}`);
   }
@@ -1204,9 +1275,12 @@ function ownBindingsAt(profileId, keys) {
   return Object.fromEntries(keys.map(k => [k, own[k] ? structuredClone(own[k]) : null]));
 }
 
-/** Call inside the save queue, right before and after the write, so `before` is what was really there. */
-function recordBindingUndo(profileId, before, after) {
-  undo.record({ profileId, before, after: structuredClone(after) });
+/**
+ * Call inside the save queue, right before and after the write, so `before` is what was really there.
+ * `draftPairs`: of a swap, what `swapDrafts` was given. Taking it back is the same swap again.
+ */
+function recordBindingUndo(profileId, before, after, draftPairs = null) {
+  undo.record({ profileId, before, after: structuredClone(after), draftPairs });
 }
 
 async function putBindingsBack(entry, values) {
@@ -1220,18 +1294,16 @@ async function putBindingsBack(entry, values) {
   const queueKeys = keys.map(k => `${entry.profileId}\0${k}`);
   const endMutation = beginBindingMutation(queueKeys);
   try {
-    // What was left unfinished would hide what is back, but only on the side that comes back.
-    const slotsOf = k => changedSlots(entry.before[k], entry.after[k]);
-    await enqueueBindingSave(queueKeys, () => saveBindingBatch(entry.profileId, structuredClone(values), slotsOf));
+    // What was left unfinished would hide what is back, but only on the side that comes back. A swap takes it along.
+    const changed = k => changedSlots(entry.before[k], entry.after[k]);
+    await enqueueBindingSave(queueKeys, () => saveBindingBatch(entry.profileId, structuredClone(values), entry.draftPairs ? () => [] : changed, changed));
+    if (entry.draftPairs && state.profile === entry.profileId) swapDrafts(entry.draftPairs);
     // Shown where it happened, or the toast would speak of something that cannot be seen.
     if (state.profile !== entry.profileId) {
       state.profile = entry.profileId;
       state.drafts.clear();
       state.selectedControl = null;
     }
-    const [device, preset] = ownerOfKey(keys[0]);
-    if (hasKnob(device)) state.side = sideOf(setsOf(profile(), device), preset, state.turned);
-    else if (device === state.shownId && preset !== shownPreset(shown())) await pickSet(device, preset ?? 'left');
   } finally {
     endMutation();
     refresh();
@@ -1244,6 +1316,7 @@ let undoRunning = false;
 async function runUndo(way) {
   if (undoRunning) return;
   undoRunning = true;
+  closeMenu(); // what it would do is for the profile shown now
   try {
     // An edit still on its way to the file counts as made: it goes first, and empties this if it is one that does.
     stopRecording();
@@ -1255,7 +1328,7 @@ async function runUndo(way) {
     const done = await putBindingsBack(entry, values);
     // Nowhere to put it back: it is dropped without a word.
     if (!done) { undo.clear(); return; }
-    toast(way === 'undo' ? '元に戻しました' : 'やり直しました');
+    toast(way === 'undo' ? '元に戻しました' : 'やり直しました', { done: true });
   } catch (e) {
     undo.clear();
     toast(`${way === 'undo' ? '元に戻せませんでした' : 'やり直せませんでした'}: ${e}`);
@@ -1264,9 +1337,21 @@ async function runUndo(way) {
   }
 }
 
+/** What is still being filled in goes with the button, or the side of it, that it is for. `pairs`: of `bindingKey|slot`. */
+function swapDrafts(pairs) {
+  for (const [a, b] of pairs) {
+    const [atA, atB] = [state.drafts.get(a), state.drafts.get(b)];
+    for (const [k, draft] of [[a, atB], [b, atA]]) {
+      if (draft) state.drafts.set(k, draft);
+      else state.drafts.delete(k);
+    }
+  }
+}
+
 /** Swaps all bindings (tap + long press, or cw + ccw for knobs) between two compatible controls. */
 async function swapControls(inst, a, b) {
   stopRecording();
+  leaveTypedField();
   flushAllTitleFields();
   const profileId = state.profile, owner = ownerOf(inst);
   const isKnob = a.kind === 'knob';
@@ -1288,10 +1373,16 @@ async function swapControls(inst, a, b) {
         updates[kA] = valB;
         updates[kB] = valA;
       }
+      const pairs = suffixes.flatMap(s => ['press', 'longPress'].map(slot => [`${owner}/${a.id}${s}|${slot}`, `${owner}/${b.id}${s}|${slot}`]));
+      // Something unfinished alone changes places as well, and is taken back the same way.
+      if (pairs.flat().some(k => state.drafts.has(k))) {
+        for (const s of suffixes) for (const c of [a, b]) updates[`${owner}/${c.id}${s}`] ??= null;
+      }
       if (Object.keys(updates).length) {
         const before = ownBindingsAt(profileId, Object.keys(updates));
-        await saveBindingBatch(profileId, updates);
-        recordBindingUndo(profileId, before, updates);
+        await saveBindingBatch(profileId, updates, () => [], () => ['press', 'longPress']);
+        if (state.profile === profileId) swapDrafts(pairs);
+        recordBindingUndo(profileId, before, updates, pairs);
         swapped = true;
       }
     });
@@ -1306,26 +1397,104 @@ async function swapControls(inst, a, b) {
   }
 }
 
-/** Right-click context menu on a control: Copy / Paste / Clear. */
+const NO_LONGER_FITS = 'ボタンの内容が変わりました。もう一度お試しください';
+
+/** Swaps one side ('tap' or 'long') of button `a` with one of `b`. */
+async function swapControlSides(inst, a, sideA, b, sideB) {
+  stopRecording();
+  leaveTypedField();
+  flushAllTitleFields();
+  const profileId = state.profile, owner = ownerOf(inst);
+  const kA = `${owner}/${a.id}`, kB = `${owner}/${b.id}`;
+  disposeTitleFields([kA, kB]);
+  const queueKeys = [kA, kB].map(k => `${profileId}\0${k}`);
+  const endMutation = beginBindingMutation(queueKeys);
+  try {
+    await enqueueBindingSave(queueKeys, async () => {
+      const before = ownBindingsAt(profileId, [kA, kB]);
+      // An edit still being saved when it was dropped can have changed what fits.
+      const moved = hasSide(before[kA], sideA) && swapSides(before[kA], sideA, before[kB], sideB);
+      if (!moved) throw new Error(NO_LONGER_FITS);
+      const updates = { [kA]: moved.from, [kB]: moved.to };
+      const slot = side => (side === 'long' ? 'longPress' : 'press');
+      await saveBindingBatch(profileId, updates, () => [], k => [slot(k === kA ? sideA : sideB)]);
+      const pairs = [[`${kA}|${slot(sideA)}`, `${kB}|${slot(sideB)}`]];
+      if (state.profile === profileId) swapDrafts(pairs);
+      recordBindingUndo(profileId, before, updates, pairs);
+    });
+    log(`${a.label}の${SIDE_NAMES[sideA]}と${b.label}の${SIDE_NAMES[sideB]}を入れ替えました`, 'info');
+  } catch (e) {
+    toast(`入れ替えられませんでした: ${e instanceof Error ? e.message : e}`);
+  } finally {
+    endMutation();
+    refresh();
+  }
+}
+
+/** Puts the tap of the copied binding into the long press of `ctrl`, in place of what was there. */
+async function pasteIntoLongPress(inst, ctrl, copied) {
+  stopRecording();
+  leaveTypedField();
+  flushAllTitleFields();
+  const profileId = state.profile, key = `${ownerOf(inst)}/${ctrl.id}`;
+  disposeTitleFields([key]);
+  const queueKeys = [`${profileId}\0${key}`];
+  const endMutation = beginBindingMutation(queueKeys);
+  try {
+    await enqueueBindingSave(queueKeys, async () => {
+      const before = ownBindingsAt(profileId, [key]);
+      if (!fitsLongPress(copied, before[key])) throw new Error(NO_LONGER_FITS);
+      const updates = { [key]: withLongPress(before[key], copied) };
+      await saveBindingBatch(profileId, updates, () => ['longPress']);
+      markPasted(`${key}|longPress`, updates[key].longPressDraft ?? updates[key].longPress);
+      recordBindingUndo(profileId, before, updates);
+    });
+    log(`${ctrl.label}の長押しに貼り付けました`, 'info');
+  } catch (e) {
+    toast(`長押しに貼り付けられませんでした: ${e instanceof Error ? e.message : e}`);
+  } finally {
+    endMutation();
+    refresh();
+  }
+}
+
+/** Right-click context menu on a control: Copy / Paste / Paste into the long press / Clear. */
 function openControlContextMenu(x, y, inst, ctrl) {
+  if (undoRunning) return; // it can go to another profile
+  const profileId = state.profile;
   const isKnob = ctrl.kind === 'knob';
   const suffixes = isKnob ? [':cw', ':ccw'] : [''];
   const owner = ownerOf(inst);
   const keys = suffixes.map(s => `${owner}/${ctrl.id}${s}`);
   const hasBinding = keys.some(k => !!bindingOf(k));
   const canPaste = !!state.clipboard && state.clipboard.isKnob === isKnob;
+  const copiedTap = canPaste && !isKnob ? structuredClone(state.clipboard.data['']) : null;
+  // All of it or nothing: what was left out of a paste would not be noticed. The item is not greyed out, so that it can say why.
+  const refusal = (bindings, isTapOnly = false) => {
+    const sides = bindings.flatMap(b => [
+      { label: b.label, press: b.pressDraft ?? b.press, icon: b.icon, iconImage: b.iconImage },
+      ...(isTapOnly ? [] : [{ label: b.longLabel, press: b.longPressDraft ?? b.longPress, icon: b.longIcon, iconImage: b.longIconImage }]),
+    ]);
+    const text = menuPasteRefusal(sides.map(s => s.press), state.clipboard.from, profile());
+    return text && { button: sentenceButton(sides.find(s => usesMenu(s.press))), text };
+  };
 
   const items = [
     {
       label: 'コピー',
-      disabled: !hasBinding,
-      action: () => {
+      disabled: !keys.some(k => bindingOf(k) && !isBindingEmpty(forElsewhere(bindingOf(k)))),
+      action: async () => {
+        // What was just taken out or set is still on its way to what is read here.
+        await enqueueBindingSave.flushAll();
+        const p = profiles().find(p => p.id === profileId);
         const data = {};
-        for (const s of suffixes) {
-          const b = bindingOf(`${owner}/${ctrl.id}${s}`);
-          if (b) data[s] = structuredClone(b);
-        }
-        state.clipboard = { isKnob, data };
+        suffixes.forEach((s, i) => {
+          const b = p?.bindings[keys[i]];
+          if (b) data[s] = forElsewhere(b);
+        });
+        if (Object.values(data).every(isBindingEmpty)) return;
+        const from = p.id === 'common' ? null : { app: p.app ?? p.name, name: profileLabel(p) };
+        state.clipboard = { isKnob, data, from };
         log(`${ctrl.label}をコピーしました`, 'info');
       },
     },
@@ -1334,9 +1503,11 @@ function openControlContextMenu(x, y, inst, ctrl) {
       disabled: !canPaste,
       action: async () => {
         if (!state.clipboard) return;
+        const no = refusal(Object.values(state.clipboard.data));
+        if (no) { toast(no); return; }
         const clipData = structuredClone(state.clipboard.data);
-        const profileId = state.profile;
         stopRecording();
+        leaveTypedField();
         disposeTitleFields(keys);
         flushAllTitleFields();
         const queueKeys = suffixes.map(s => `${profileId}\0${owner}/${ctrl.id}${s}`);
@@ -1346,6 +1517,9 @@ function openControlContextMenu(x, y, inst, ctrl) {
             const updates = Object.fromEntries(keys.map((k, i) => [k, clipData[suffixes[i]] ?? null]));
             const before = ownBindingsAt(profileId, keys);
             await saveBindingBatch(profileId, updates);
+            for (const [key, pasted] of Object.entries(updates)) {
+              for (const slot of ['press', 'longPress']) markPasted(`${key}|${slot}`, pasted?.[`${slot}Draft`] ?? pasted?.[slot]);
+            }
             recordBindingUndo(profileId, before, updates);
           });
           log(`${ctrl.label}に貼り付けました`, 'info');
@@ -1357,24 +1531,37 @@ function openControlContextMenu(x, y, inst, ctrl) {
         }
       },
     },
+    {
+      label: '長押しに貼り付け',
+      disabled: isKnob || !fitsLongPress(copiedTap, bindingOf(keys[0])),
+      action: () => {
+        const no = refusal([copiedTap], true);
+        if (no) { toast(no); return; }
+        pasteIntoLongPress(inst, ctrl, copiedTap);
+      },
+    },
     { divider: true },
     {
-      label: '空にする',
+      label: 'すべてクリア',
       disabled: !hasBinding,
       action: async () => {
         stopRecording();
         if (prefs.get('confirmClear', true)) {
+          // A knob has a mark for each way: none of them stands for all of it.
+          const b = isKnob ? null : bindingOf(keys[0]);
+          const marked = b?.icon || b?.iconImage ? b : { icon: b?.longIcon, iconImage: b?.longIconImage };
           const ok = await askConfirm(
-            '空にする',
-            `${ctrl.label}を空にしますか？`,
-            '消す',
+            'すべてクリア',
+            { button: { name: ctrl.label, icon: marked?.icon, iconImage: marked?.iconImage }, text: 'の設定をすべてクリアしますか？' },
+            'すべてクリア',
             // It can be taken back with ⌘Z, so the button that goes on is the main one.
             { skippable: true, okIsMain: true },
           );
           if (!ok) return;
           if ($('#confirm-skip')?.checked) prefs.set('confirmClear', false);
         }
-        const profileId = state.profile;
+        if (state.profile !== profileId) return;
+        leaveTypedField();
         disposeTitleFields(keys);
         flushAllTitleFields();
         const queueKeys = keys.map(k => `${profileId}\0${k}`);
@@ -1386,7 +1573,7 @@ function openControlContextMenu(x, y, inst, ctrl) {
             await saveBindingBatch(profileId, updates);
             recordBindingUndo(profileId, before, updates);
           });
-          log(`${ctrl.label}を空にしました`, 'info');
+          log(`${ctrl.label}の設定をすべてクリアしました`, 'info');
         } catch (e) {
           toast(String(e));
         } finally {
@@ -1429,7 +1616,7 @@ function transferPreferences() {
   };
 }
 
-const soundFailed = err => log(`音を鳴らせませんでした: ${err}`, 'error');
+const soundFailed = err => log(`効果音を再生できませんでした: ${err}`, 'error');
 let soundVolume = 50;
 const setVolume = volume => {
   soundVolume = volume;
@@ -1567,15 +1754,6 @@ function listRows(inst, layout) {
   return rows;
 }
 
-/** The action set above the list. */
-function renderListPreset() {
-  const title = $('#list-preset'), inst = shown(), p = setsFor(inst), preset = shownPreset(inst), knob = hasKnob(p.device);
-  title.hidden = !state.layouts[inst?.layout] || !(knob ? showsPresets(inst) : hasPresets(p));
-  title.querySelector('.mark').innerHTML = knob ? knobMark(sideOf(p, preset, state.turned)) : '';
-  title.querySelector('.txt').textContent = presetName(p, preset, state.turned);
-  markPresetInUse();
-}
-
 function renderList() {
   const pane = $('#list-pane');
   if (!pane || pane.hidden) return;
@@ -1583,7 +1761,6 @@ function renderList() {
   const inst = shown();
   const layout = inst && state.layouts[inst.layout];
   const rows = layout ? listRows(inst, layout) : [];
-  renderListPreset();
   if (!layout) {
     const li = document.createElement('li');
     li.className = 'al-empty';
@@ -1818,6 +1995,9 @@ function markSelected() {
   document.querySelectorAll(`[data-control="${esc}"], [data-ring-for="${esc}"]`).forEach(e => e.classList.add('selected'));
 }
 
+/** The control the panel was last drawn for. */
+let inspectedControl = null;
+
 /** `keepTyped`: false when what is being typed belonged to settings that are gone. */
 function renderInspector({ keepTyped = true } = {}) {
   if (leavingField) { inspectorRenderDeferred = true; return; }
@@ -1826,7 +2006,7 @@ function renderInspector({ keepTyped = true } = {}) {
   else typedField()?.addEventListener('change', e => e.stopImmediatePropagation(), { capture: true });
   inspectorRenderDeferred = false;
   // The ⋯ menu belongs to the control being redrawn.
-  if (/^(type-more|preset-more|preset-use)-/.test($('#menu').dataset.anchor ?? '')) closeMenu();
+  if (/^type-more-/.test($('#menu').dataset.anchor ?? '')) closeMenu();
   stopRecording();
   flushAllTitleFields({ includeComposing: false });
   disposeTitleFields();
@@ -1838,12 +2018,17 @@ function renderInspector({ keepTyped = true } = {}) {
   const layout = inst && state.layouts[inst.layout];
   const c = layout?.controls.find(x => x.id === state.selectedControl);
   const owner = inst && ownerOf(inst);
-  // Drop empty drafts and drafts that hide a saved action once another control is shown.
+  // Drop empty drafts once another control is shown.
   const here = inst && c ? `${owner}/${c.id}` : null;
-  for (const [k, d] of state.drafts) {
-    if ((!d?.type || draftsOverSaved.has(d)) && !(here && (k.startsWith(`${here}|`) || k.startsWith(`${here}:`)))) state.drafts.delete(k);
+  const inspected = here && `${state.profile}\0${here}`;
+  if (inspected !== inspectedControl) {
+    endFreshSteps();
+    forgetPutRight();
   }
-  if (!c && state.selectedControl === SETS && layout) box.append(...presetCards());
+  inspectedControl = inspected;
+  for (const [k, d] of state.drafts) {
+    if (!d?.type && !(here && (k.startsWith(`${here}|`) || k.startsWith(`${here}:`)))) state.drafts.delete(k);
+  }
   if (!c) return;
   const head = document.createElement('div');
   head.className = 'insp-head ' + c.kind;
@@ -1854,8 +2039,7 @@ function renderInspector({ keepTyped = true } = {}) {
   box.append(head);
 
   if (c.id === MASTER) {
-    box.append(...presetCards());
-    markPresetInUse();
+    box.append(masterEditor(state.config?.masterSwitch, chooseMasterSwitch, resolveDeviceTheme(inst.layout, inst.color)?.body, prefs.get('master.kept', null), lcd.strips));
     return;
   }
   for (const n of controlNotes(c, inst.shift)) {
@@ -1866,6 +2050,28 @@ function renderInspector({ keepTyped = true } = {}) {
     box.append(card);
   }
   if (tutorialSong) box.querySelector('.slot > .action')?.replaceWith(songExample());
+}
+
+/** The picture turns with the knob in the hand. */
+function followMaster(turn) {
+  state.masterTurn = turn;
+  if (turn == null) masterSeen = null; // what is told next is where it is, not a turn
+  // Drawn again when it is not known any more.
+  if (turn == null && lcd.master) renderStage();
+  else turnMaster($('#board svg'), turn);
+}
+
+/** What the MASTER knob sets from now on. */
+async function chooseMasterSwitch(what) {
+  const before = state.config?.masterSwitch ?? MASTER_FIRST;
+  try {
+    state.config = await backend.setMasterSwitch(what);
+    if (what === MASTER_NONE && before !== what) prefs.set('master.kept', before);
+  } catch (e) {
+    toast(String(e));
+  }
+  renderStage();
+  if (state.selectedControl === MASTER) renderInspector();
 }
 
 /** Swaps the right-turn and left-turn bindings of a knob, for when they were set the wrong way round. */
@@ -2001,29 +2207,35 @@ function slotEditor(key, n, isKnob) {
     key, which: 'press',
     action: b.press,
     savedAction: () => latestBindingFor().press,
-    allowHold: !isKnob && !b.longPress,
-    onChange: (a, dk) => saveHere(() => {
-      const latest = latestBindingFor();
-      return { ...latest, press: applyActionUpdate(a, latest.press, dk ? state.drafts.get(dk) : undefined) };
-    }, dk, { part: 'press', whole: typeof a !== 'function', sets: a?.sets }),
+    draft: b.pressDraft,
+    savedDraft: () => latestBindingFor().pressDraft,
+    allowHold: !isKnob && !b.longPress && !b.longPressDraft,
+    onChange: (a, dk, canUndo, settled, left) => {
+      const next = actionToSave(a, dk ? state.drafts.get(dk) : undefined);
+      return saveHere(() => {
+        const latest = latestBindingFor();
+        const made = next(savedForm(latest, 'press'));
+        return { ...latest, press: bare(made), pressDraft: left === undefined ? unfinished(made) : left ?? undefined };
+      }, dk, { part: 'press', whole: typeof a !== 'function' || a.whole, sets: a?.sets, canUndo, settled });
+    },
   }));
-
-  if (isKnob) {
-    card.append(repeatField(b.repeat, v => saveHere(() => ({ ...latestBindingFor(), repeat: v }), null, { part: 'repeat', whole: true })));
-  }
 
   if (!isKnob) {
     // Folded at first; open when a long press is set or being set, or the user opened it.
     const fold = document.createElement('details');
     fold.className = 'long-fold';
-    fold.open = !!b.longPress || !!b.longLabel || !!b.longIcon || !!b.longIconImage || !!b.longHighlight || state.drafts.has(`${key}|longPress`) || state.openLong.has(key);
+    fold.open = !!b.longPress || !!b.longLabel || !!b.longIcon || !!b.longIconImage || !!b.longHighlight || !!b.longPressDraft || state.drafts.has(`${key}|longPress`) || state.openLong.has(key);
     const summary = document.createElement('summary');
     // Folded, nothing is set yet, so it reads as something to add.
     summary.innerHTML = '<svg class="long-add" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span class="long-add">長押しも設定</span>'
       + '<span class="long-set">長押し設定</span>';
     fold.append(summary);
     // Once open it is a heading: the × beside it is what takes the long press away.
-    summary.addEventListener('click', e => { if (fold.open) e.preventDefault(); });
+    summary.addEventListener('click', e => {
+      if (fold.open) e.preventDefault();
+      // The `toggle` comes late: a text left by this same click is saved and drawn again before it.
+      else state.openLong.add(key);
+    });
     fold.addEventListener('toggle', () => {
       if (fold.open) state.openLong.add(key); else state.openLong.delete(key);
     });
@@ -2082,29 +2294,35 @@ function slotEditor(key, n, isKnob) {
       key, which: 'longPress',
       action: b.longPress,
       savedAction: () => latestBindingFor().longPress,
+      draft: b.longPressDraft,
+      savedDraft: () => latestBindingFor().longPressDraft,
       allowHold: false,
-      disabled: longDisabled ? 'タップのアクションが「入力し続ける」なので、長押しは使えません' : null,
-      onChange: (a, dk) => saveHere(() => {
-        const latest = latestBindingFor();
-        return { ...latest, longPress: applyActionUpdate(a, latest.longPress, dk ? state.drafts.get(dk) : undefined) };
-      }, dk, { part: 'long.press', whole: typeof a !== 'function', sets: a?.sets }),
+      disabled: longDisabled ? '短押しのアクションが「入力し続ける」なので、長押しは使えません' : null,
+      onChange: (a, dk, canUndo, settled, left) => {
+        const next = actionToSave(a, dk ? state.drafts.get(dk) : undefined);
+        return saveHere(() => {
+          const latest = latestBindingFor();
+          const made = next(savedForm(latest, 'longPress'));
+          return { ...latest, longPress: bare(made), longPressDraft: left === undefined ? unfinished(made) : left ?? undefined };
+        }, dk, { part: 'long.press', whole: typeof a !== 'function' || a.whole, sets: a?.sets, canUndo, settled });
+      },
     });
     fold.append(editor);
     const wrap = document.createElement('div');
     wrap.className = 'long-wrap';
     wrap.append(fold);
     const longDraft = `${key}|longPress`;
-    const clear = iconButton(ICON_CLOSE, '長押しを消す', async () => {
+    const clear = iconButton(ICON_CLOSE, '長押しをクリア', async () => {
       stopRecording();
       // A title typed just now counts too.
       flushAllTitleFields({ includeComposing: true });
       await enqueueBindingSave.flushAll();
       const saved = hasLongPress(latestBindingFor());
-      if (saved && !await confirmClear('長押しを消す', '長押しの設定を消しますか？')) return;
-      state.drafts.delete(longDraft);
+      if (saved && !await confirmClear('長押しをクリア', '長押しの設定をクリアしますか？')) return;
       state.openLong.delete(key);
-      if (!saved) { renderInspector(); return; }
-      await saveHere(() => ({ ...latestBindingFor(), ...Object.fromEntries(LONG_FIELDS.map(f => [f, undefined])) }), null, { part: 'long', whole: true });
+      if (!saved) { state.drafts.delete(longDraft); renderInspector(); return; }
+      await takeOut(scopeKey, () => (
+        saveHere(() => ({ ...latestBindingFor(), ...Object.fromEntries(LONG_FIELDS.map(f => [f, undefined])) }), longDraft, { part: 'long', whole: true })));
     });
     // There from the moment the part is opened; folded, only when something is set.
     const showClear = () => { clear.hidden = !(fold.open && !longDisabled) && !hasLongPress(b) && !state.drafts.has(longDraft); };
@@ -2116,35 +2334,28 @@ function slotEditor(key, n, isKnob) {
   return card;
 }
 
-const hasLongPress = b => LONG_FIELDS.some(f => b[f] !== undefined && b[f] !== null && b[f] !== '' && b[f] !== false);
+/**
+ * Saves with `write` what a × takes out. The panel is still drawn with it until then, and a field used there would put
+ * it back: the panel waits, and what is drawn now saves nothing any more.
+ */
+async function takeOut(queueKey, write) {
+  const saved = write();
+  const endMutation = beginBindingMutation([queueKey]);
+  try {
+    await saved;
+  } finally {
+    endMutation();
+    renderInspector();
+  }
+}
 
 /** Asks before something saved is removed, unless the user turned that off. */
 async function confirmClear(title, message) {
   if (!prefs.get('confirmClear', true)) return true;
-  if (!await askConfirm(title, message, '消す', { skippable: true, okIsMain: true })) return false;
+  if (!await askConfirm(title, message, 'クリア', { skippable: true, okIsMain: true })) return false;
   if ($('#confirm-skip')?.checked) prefs.set('confirmClear', false);
   return true;
 }
-
-/** Knobs: how many times one detent sends the action (1–5). `onSave` gets undefined for 1. */
-function repeatField(value, onSave) {
-  const row = document.createElement('label');
-  row.className = 'field repeat-field';
-  row.innerHTML = '<span class="field-label">1目盛りで</span><input class="text-input num" type="number" min="1" max="5" step="1"><span class="repeat-unit">回</span>';
-  const input = row.querySelector('input');
-  input.value = String(value ?? 1);
-  const spot = document.createComment('');
-  input.replaceWith(spot);
-  spot.replaceWith(stepper(input, { upLabel: '増やす', downLabel: '減らす', onStep: () => input.dispatchEvent(new Event('change')) }));
-  input.addEventListener('change', () => {
-    const n = Math.min(5, Math.max(1, Math.round(Number(input.value)) || 1));
-    input.value = String(n);
-    onSave(n === 1 ? undefined : n);
-  });
-  input.addEventListener('keydown', e => { if (e.key === 'Enter' && !isImeKey(e)) input.blur(); });
-  return row;
-}
-
 const RECENT_HIGHLIGHT_MAX = 6;
 
 function getRecentHighlightColors() {
@@ -2202,7 +2413,7 @@ function isAnyTitleComposing() {
 /** The field of an action that is being typed in: what it holds is saved when it is left. */
 const typedField = () => {
   const el = document.activeElement;
-  return el?.matches('#inspector :is(.action-body, .repeat-field) :is(textarea, input[type="text"], input[type="number"])') ? el : null;
+  return el?.matches('#inspector .action-body :is(textarea, input[type="text"], input[type="number"])') ? el : null;
 };
 let leavingField = false;
 /** Saves what is being typed: a field that is just taken away tells nobody. */
@@ -2325,8 +2536,8 @@ function buildHighlightPanel({ color, hasTarget, onPointerDown, onPreview, onSel
 
   const plusWrap = document.createElement('label');
   plusWrap.className = 'hl-plus-btn' + (!hasTarget && !color ? ' is-disabled' : '');
-  plusWrap.title = '色を選ぶ';
-  plusWrap.setAttribute('aria-label', '色を選ぶ');
+  plusWrap.title = '色を選択';
+  plusWrap.setAttribute('aria-label', '色を選択');
   plusWrap.addEventListener('mousedown', () => { onPointerDown?.(); });
   const plusGlyph = document.createElement('span');
   plusGlyph.textContent = '+';
@@ -2346,10 +2557,10 @@ function buildHighlightPanel({ color, hasTarget, onPointerDown, onPreview, onSel
 
   const clearBtn = document.createElement('button');
   clearBtn.type = 'button';
-  clearBtn.className = 'hl-panel-clear';
-  clearBtn.textContent = '×';
-  clearBtn.title = '強調を外す';
-  clearBtn.setAttribute('aria-label', '強調を外す');
+  clearBtn.className = 'icon-small hl-panel-clear';
+  clearBtn.innerHTML = ICON_CLOSE;
+  clearBtn.title = '強調をクリア';
+  clearBtn.setAttribute('aria-label', '強調をクリア');
   clearBtn.disabled = !color;
   clearBtn.addEventListener('mousedown', e => { e.preventDefault(); onPointerDown?.(); });
   clearBtn.addEventListener('click', () => { onClear(); });
@@ -2423,7 +2634,7 @@ function iconPicker(iconValue, imageId, onSave) {
   const appBtn = document.createElement('button');
   appBtn.type = 'button';
   appBtn.className = 'btn-tonal small-btn';
-  appBtn.textContent = 'アプリ';
+  appBtn.textContent = 'アプリケーション';
 
   const imgBtn = document.createElement('button');
   imgBtn.type = 'button';
@@ -2447,7 +2658,8 @@ function iconPicker(iconValue, imageId, onSave) {
   const none = document.createElement('button');
   none.type = 'button';
   none.className = 'btn-outline small-btn icon-picker-none';
-  none.textContent = 'アイコンなし';
+  none.textContent = 'なし';
+  none.title = 'アイコンなし';
   none.addEventListener('click', () => onSave({ icon: undefined, iconImage: undefined }));
 
   actions.append(appBtn, imgBtn, none);
@@ -2612,7 +2824,7 @@ function titleField({
   input.disabled = disabled;
 
   // Its room is kept while there is nothing to empty, so that the text does not move.
-  const empty = iconButton(ICON_CLOSE, '表示名とアイコンを消す', async () => {
+  const empty = iconButton(ICON_CLOSE, '表示名とアイコンをクリア', async () => {
     // What was just typed is saved first, in the field of an action too: left there, the cursor would take ⌘Z.
     leaveTypedField();
     flushPending({ includeComposing: true });
@@ -2788,6 +3000,8 @@ function titleField({
       wrap.classList.remove('is-editing');
     },
     onClear: () => {
+      // A name typed just now stays when the color is taken back.
+      if (input.value.trim() !== (savedLabel ?? '')) saveCurrent(hlBg ?? undefined, hlRange, { skipInspector: true });
       pendingNativeColor = null;
       hlBg = null;
       hlRange = null;
@@ -2798,7 +3012,7 @@ function titleField({
       syncPanelControls();
       panel.hidden = true;
       if (activeTitleHl?.field === field) activeTitleHl = null;
-      saveCurrent(undefined, null, { skipInspector: true });
+      saveCurrent(undefined, null, { skipInspector: true, canUndo: true });
       if (document.activeElement === input) input.blur();
       wrap.classList.remove('is-editing');
     },
@@ -2977,8 +3191,11 @@ function titleField({
   return { field, closePicker: closeAll };
 }
 
-/** One action slot: type chips (with a clear button once a type is chosen) and the editor of that type. */
-function actionEditor({ key, which, action, savedAction, allowHold, disabled, onChange }) {
+/**
+ * One action slot: type chips (with a clear button once a type is chosen) and the editor of that type.
+ * `onChange(action or update, draft key, canUndo, settled, left)`: `left` is what is kept beside the action, as `unfinished` gives it for it when left out.
+ */
+function actionEditor({ key, which, action, savedAction, draft, savedDraft, allowHold, disabled, onChange }) {
   const wrap = document.createElement('div');
   wrap.className = 'action' + (disabled ? ' is-disabled' : '');
   if (disabled) {
@@ -2991,7 +3208,26 @@ function actionEditor({ key, which, action, savedAction, allowHold, disabled, on
   const curProf = profile();
   const isCommon = !curProf || curProf.id === 'common';
   const draftKey = `${key}|${which}`;
-  const shown = state.drafts.get(draftKey) ?? action ?? null;
+  const queueKey = `${state.profile}\0${key}`;
+  const slot = `${queueKey}|${which}`;
+  // What was left unfinished is there again after another profile was shown, or Patty was closed. Until it is edited it
+  // goes with what is saved: an edit on its way can leave it behind.
+  const held = state.drafts.get(draftKey);
+  if (!held || draftsAsSaved.has(held)) {
+    state.drafts.delete(draftKey);
+    if (draft) {
+      draftsAsSaved.add(draft);
+      state.drafts.set(draftKey, draft);
+    }
+  }
+  const inHand = state.drafts.get(draftKey);
+  const shown = macrosOnTheWay.shown(slot, inHand, action, draftsAsSaved.has(inHand));
+  let isRemoving = false;
+  /** Saves `a` in place of what is there: a macro, or null for none. `next` is what it becomes on screen, `over` the draft it was made from. */
+  const saveMacro = (a, next, over, draft = null, left = undefined) => {
+    const settled = macrosOnTheWay.set(slot, next, over);
+    return onChange(a, draft, isRemoving, settled, left)?.finally(settled);
+  };
   wrap.append(typeChips(
     shown?.type ?? null,
     type => {
@@ -3006,15 +3242,23 @@ function actionEditor({ key, which, action, savedAction, allowHold, disabled, on
       stopRecording();
       // Text typed just now is saved by the click that brought us here, after this was drawn.
       await enqueueBindingSave.flushAll();
-      const saved = savedAction();
-      // Only a saved action asks; an unsaved draft is just dropped.
+      const saved = savedAction() ?? savedDraft();
+      // Only what is saved asks; an unsaved draft is just dropped.
       if (saved && !await confirmClear(
-        'アクションを消す',
-        `${which === 'longPress' ? '長押しの' : 'この'}アクションを消しますか？`,
+        'アクションをクリア',
+        `${which === 'longPress' ? '長押しの' : 'この'}アクションをクリアしますか？`,
       )) return;
-      state.drafts.delete(draftKey);
-      if (saved) onChange(null);
-      else renderInspector();
+      // Gone once that is saved, or it would come back from what is there until then.
+      const shownDraft = state.drafts.get(draftKey);
+      if (!saved) { state.drafts.delete(draftKey); renderInspector(); return; }
+      await takeOut(queueKey, () => {
+        isRemoving = true; // also when only something unfinished goes
+        try {
+          return saved.type === 'sequence' ? saveMacro(null, null, shownDraft, draftKey) : onChange(null, draftKey, isRemoving);
+        } finally {
+          isRemoving = false;
+        }
+      });
     },
     { allowMenu: state.isMacos && !isCommon, allowMusic: true, allowFloat: true, knob: isKnobKey(key) },
   ));
@@ -3023,6 +3267,7 @@ function actionEditor({ key, which, action, savedAction, allowHold, disabled, on
     allowHold,
     isKnob: isKnobKey(key),
     isLong: which === 'longPress',
+    slot: draftKey,
     toast,
     backend,
     isMacos: state.isMacos,
@@ -3037,16 +3282,28 @@ function actionEditor({ key, which, action, savedAction, allowHold, disabled, on
       preview: id => sounds.preview(id).catch(soundFailed),
     },
     musicService,
-    recording: { get: () => state.recording, set: c => { state.recording = c; if (!c) setTimeout(catchUp); } },
-    onChange: a => onChange(a, draftKey),
+    recording: { get: () => state.recording, set: c => { state.recording = c; } },
+    onChange: a => (a?.type === 'sequence' ? saveMacro(a, a, state.drafts.get(draftKey), draftKey) : onChange(a, draftKey, isRemoving)),
+    removing: fn => {
+      isRemoving = true;
+      try { fn(); } finally { isRemoving = false; }
+    },
     onDraft: (a, emptied = false) => {
-      if (action && ['music', 'sound', 'media'].includes(a.type)) draftsOverSaved.add(a);
       state.drafts.set(draftKey, a);
-      // One empty step must not keep the others from being saved.
-      const ready = readySteps(a, action);
-      if (ready && JSON.stringify(ready) !== JSON.stringify(action)) onChange(ready, null);
-      // Its last step or its text was taken away: the saved one must not go on running unseen.
-      else if (action?.type === a.type && (emptied || (a.type === 'sequence' && !a.steps.length))) onChange(null, null);
+      // Asked now: a save can have ended since this was drawn, while a pointer was held.
+      const current = () => macrosOnTheWay.current(slot, savedAction());
+      // What is on its way to the file, or could not be written and is tried again, may differ from what is saved now.
+      const unsettled = enqueueBindingSave.hasPending() || unsavedEdits.has(queueKey);
+      const left = unfinished(a) ?? null; // null: nothing is kept beside it
+      const isNew = now => unsettled || !sameAction(now, savedAction()) || !sameAction(left, savedDraft());
+      if (a.type === 'sequence') {
+        // One step still being filled in must not keep the others from being saved, nor one taken out go on running.
+        const running = runningMacro(a);
+        if (isNew(running)) saveMacro(running, left ?? running, null, null, left);
+      // What it did was taken away, or another kind was chosen: the saved one must not go on running unseen.
+      } else if (emptied && (sameGroup(current(), a) || isNew(null))) {
+        onChange(Object.assign(latest => (sameGroup(latest, a) ? null : latest), { whole: true }), null, false, undefined, left);
+      }
       renderInspectorWhenIdle();
     },
   }));
@@ -3054,41 +3311,44 @@ function actionEditor({ key, which, action, savedAction, allowHold, disabled, on
 }
 
 function stopRecording() {
-  if (state.recording) setTimeout(catchUp);
   state.recording?.abort();
   state.recording = null;
   cancelCountdown();
 }
 
 // Recording takes every key first: what is typed into a field would become the shortcut.
-document.addEventListener('focusout', () => setTimeout(catchUp));
-const whenClosed = new MutationObserver(() => setTimeout(catchUp));
-for (const e of document.querySelectorAll('#menu, .modal-backdrop')) whenClosed.observe(e, { attributeFilter: ['hidden'] });
 document.addEventListener('focusin', e => { if (state.recording && typesText(e.target)) stopRecording(); });
 
 const enqueueBindingSave = createBindingSaveQueue();
 const unsavedEdits = createUnsavedEdits();
+const macrosOnTheWay = createMacrosOnTheWay();
+/** The drafts in `state.drafts` that were put there from the settings, and not made here. */
+const draftsAsSaved = new WeakSet();
 
 function save(key, bindingOrFn, targetProfile = state.profile, clearDraftKey = null, options = {}) {
   const queueKey = `${targetProfile}\0${key}`;
   const draft = state.drafts.get(clearDraftKey);
-  const version = bindingMutationGuard.versionOf(queueKey);
   const madeAt = unsavedEdits.mark();
-  const write = async () => {
+  const write = async (again = false) => {
     const binding = typeof bindingOrFn === 'function' ? bindingOrFn() : bindingOrFn;
     const clean = Object.fromEntries(Object.entries(binding).filter(([, v]) => v !== undefined && v !== ''));
+    // One that failed before must not hold up everything for good: a long press that was set since does not go with it.
+    if (again && clean.press?.hold && (clean.longPress || clean.longPressDraft)) return;
     const empty = isBindingEmpty(clean);
     const before = ownBindingsAt(targetProfile, [key]);
     const after = { [key]: empty ? null : clean };
     const next = await backend.setBinding(key, after[key], targetProfile);
-    // The × of an action, of the long press or of a title can be taken back; any other edit ends what could be.
+    // The × of an action, of a part of it, of the long press or of a title can be taken back; any other edit ends what could be.
     const longGone = options?.part === 'long' && !!before[key] && hasLongPress(before[key]);
     const changed = JSON.stringify(before[key]) !== JSON.stringify(after[key]);
     if (dropsAction(before[key], after[key]) || longGone || (changed && options?.canUndo && before[key])) recordBindingUndo(targetProfile, before, after);
     else if (changed) undo.clear();
     state.config = next;
+    options?.settled?.();
     // A draft made while this was being saved is newer than what was saved.
-    if (clearDraftKey && state.drafts.get(clearDraftKey) === draft) state.drafts.delete(clearDraftKey);
+    draftSaved(draft);
+    const inHand = state.drafts.get(clearDraftKey);
+    if (clearDraftKey && (inHand === draft || draftsAsSaved.has(inHand))) state.drafts.delete(clearDraftKey);
     renderBoardWhenIdle();
     if (!options?.skipInspector || inspectorRenderDeferred) renderInspectorWhenIdle();
   };
@@ -3097,10 +3357,10 @@ function save(key, bindingOrFn, targetProfile = state.profile, clearDraftKey = n
       await write();
       unsavedEdits.saved(queueKey, madeAt, options);
     } catch (e) {
+      options?.settled?.();
       unsavedEdits.failed(queueKey, madeAt, async () => {
-        // What it belonged to was replaced or removed since.
-        if (!bindingMutationGuard.canSave(queueKey, version) || !profiles().some(p => p.id === targetProfile)) return;
-        await write();
+        if (!profiles().some(p => p.id === targetProfile)) return; // removed since
+        await write(true);
       }, options);
       toast(String(e));
       renderInspectorWhenIdle();
@@ -3139,7 +3399,7 @@ async function addOrSwitchAppProfile(appName, displayLabel = null) {
       target = findProfileForApp(profiles(), cleanName);
       if (target) return state.config;
       const source = profiles().find(p => p.id === sourceId);
-      if (sourceId && !source) throw new Error('コピー元が見つかりません');
+      if (sourceId && !source) throw new Error('複製元が見つかりません');
       target = {
         id: makeProfileId(cleanName),
         name: cleanLabel.slice(0, 40),
@@ -3246,12 +3506,14 @@ function closeConfirmModal(accepted) {
 }
 
 /**
+ * `message` is a string, or { button, text } to start with a button ({ name, icon, iconImage }), in a frame.
  * `skippable` shows a "don't ask again" box; read its state from `#confirm-skip` after the promise resolves.
  * `extra` ({ label, run }) adds a button that keeps the question open; `run` returns the new message,
  * or null when nothing was done.
+ * `okOnly` leaves out the cancel button: there is nothing to choose.
  * `okIsMain` makes the OK button the main one, at the right end; otherwise that is the cancel button.
  */
-function askConfirm(title, message, okLabel = '削除する', { skippable = false, okIsMain = false, cancelLabel = 'キャンセル', unprompted = false } = {}) {
+function askConfirm(title, message, okLabel = '削除する', { skippable = false, okIsMain = false, cancelLabel = 'キャンセル', unprompted = false, okOnly = false } = {}) {
   stopRecording();
   const modal = $('#confirm-modal');
   if (!modal) return Promise.resolve(true);
@@ -3261,20 +3523,26 @@ function askConfirm(title, message, okLabel = '削除する', { skippable = fals
   const skip = $('#confirm-skip');
   if (skip) skip.checked = false;
   $('#confirm-title').textContent = title;
-  $('#confirm-message').textContent = message;
+  if (typeof message === 'string') {
+    $('#confirm-message').textContent = message;
+  } else {
+    showButtonSentence($('#confirm-message'), message);
+  }
   const okBtn = $('#confirm-ok');
   okBtn.textContent = okLabel;
   const cancelBtn = $('#confirm-cancel');
   cancelBtn.textContent = cancelLabel;
-  okBtn.className = okIsMain ? 'btn-filled' : 'btn-tonal btn-danger';
+  cancelBtn.hidden = okOnly;
+  okBtn.className = okIsMain || okOnly ? 'btn-filled' : 'btn-tonal btn-danger';
   cancelBtn.className = okIsMain ? 'btn-tonal' : 'btn-filled';
   okBtn.parentElement.append(...(okIsMain ? [cancelBtn, okBtn] : [okBtn, cancelBtn]));
   modal.hidden = false;
   // Opened by Patty itself, not by a click: the focus ring would show as if the keyboard were in
   // use. Hidden until a key is pressed.
-  cancelBtn.classList.toggle('no-ring', unprompted);
-  if (unprompted) modal.addEventListener('keydown', () => cancelBtn.classList.remove('no-ring'), { once: true });
-  cancelBtn.focus();
+  const first = okOnly ? okBtn : cancelBtn;
+  for (const b of [okBtn, cancelBtn]) b.classList.toggle('no-ring', unprompted && b === first);
+  if (unprompted) modal.addEventListener('keydown', () => first.classList.remove('no-ring'), { once: true });
+  first.focus();
   return new Promise(resolve => {
     confirmResolve = resolve;
   });
@@ -3286,7 +3554,7 @@ async function deleteCurrentProfile() {
   if (!cur) return;
   const ok = await askConfirm(
     'プロファイルを削除',
-    `プロファイル「${cur.name}」を削除しますか？このアプリ専用のアクションは元に戻せません。`,
+    `プロファイル「${cur.name}」を削除しますか？このアプリケーション専用のアクションは元に戻せません`,
   );
   if (!ok) return;
   try {
@@ -3317,18 +3585,18 @@ async function openAddAppProfileMenu(anchor) {
       const already = !!findProfileForApp(profiles(), app.name);
       const displayName = app.label || app.name;
       items.push({
-        label: already ? `${displayName} (登録済み)` : displayName,
+        label: already ? `${displayName} (追加済み)` : displayName,
         icon: app.icon ?? state.appIcons.get(app.name) ?? null,
         checked: already,
         action: () => addOrSwitchAppProfile(app.name, app.label),
       });
     }
   } else {
-    items.push({ label: '(起動中のアプリを取得できませんでした)', disabled: true });
+    items.push({ label: '(取得できませんでした)', disabled: true });
   }
   items.push({ divider: true });
   items.push({
-    label: 'ほかのアプリを選ぶ…',
+    label: 'ほかのアプリケーションを選択…',
     action: async () => {
       try {
         const pickedName = await backend.pickApp?.();
@@ -3340,7 +3608,7 @@ async function openAddAppProfileMenu(anchor) {
   });
   // Force open the menu with the running apps list under the profile button.
   $('#menu').hidden = true;
-  openMenu(anchor, items);
+  openMenu(anchor, items, { wide: true });
 }
 
 async function openProfileMenu(anchor) {
@@ -3354,7 +3622,7 @@ async function openProfileMenu(anchor) {
       action: () => { if (p.id !== state.profile) switchProfile(p.id); }, // it would drop what is half made
     })),
     {
-      label: '+ アプリ別のプロファイルを追加…',
+      label: '+ アプリケーション別のプロファイルを追加…',
       action: () => openAddAppProfileMenu(anchor),
     },
   ];
@@ -3377,12 +3645,35 @@ async function openProfileMenu(anchor) {
       }],
     });
   }
-  openMenu(anchor, items);
+  openMenu(anchor, items, { wide: true });
+}
+
+const pickedToPrint = () => pickedDevices(instances().map(i => i.id), state.printDevices, storedIds('padkey.cheatsheet.excluded.v1') ?? []);
+
+function deviceCheck({ device, layout }) {
+  const label = document.createElement('label');
+  label.className = 'print-device-check';
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.checked = pickedToPrint().includes(device.id);
+  box.addEventListener('change', () => {
+    const others = pickedToPrint().filter(id => id !== device.id);
+    state.printDevices = box.checked ? [...others, device.id] : others;
+    try {
+      localStorage.setItem('padkey.cheatsheet.devices.v1', JSON.stringify(state.printDevices));
+    } catch (e) {
+      console.error('出力するデバイスを保存できませんでした', e);
+    }
+    renderPrintModal();
+  });
+  label.append(box, document.createTextNode(device.name || layout.name));
+  return label;
 }
 
 /** The devices ticked in the print panel; print, preview and image export use only these. */
 function cheatsheetEntries() {
-  return allCheatsheetEntries().filter(e => !state.printExcluded.has(e.device.id));
+  const picked = pickedToPrint();
+  return allCheatsheetEntries().filter(e => picked.includes(e.device.id));
 }
 
 function allSealEntries() {
@@ -3390,24 +3681,25 @@ function allSealEntries() {
 }
 
 function sealEntries() {
-  return allSealEntries().filter(e => !state.printExcluded.has(e.device.id));
+  const picked = pickedToPrint();
+  return allSealEntries().filter(e => picked.includes(e.device.id));
 }
 
-/** As it is now: the profile and the preset can be changed while the pictures are made. */
+/** As it is now: the profile can be changed while the pictures are made. */
 function allCheatsheetEntries() {
   const shownProfile = profile();
   return instances()
     .map(device => {
       const layout = state.layouts[device.layout];
       if (!layout) return null;
-      const preset = shownPreset(device);
+      const owner = ownerOf(device);
       return {
         device,
         layout,
-        title: sheetTitle(device),
-        knob: knobOnSheet(setsFor(device), preset),
+        title: profileLabel(shownProfile),
+        masterSets: masterLines(state.config),
         assigned: key => {
-          const binding = shownProfile?.bindings[`${inPreset(device.id, preset)}/${key}`] ?? null;
+          const binding = shownProfile?.bindings[`${owner}/${key}`] ?? null;
           return printDisplayEntry(binding, actionText, resolveIconImage, { textOnly: isKnobKey(key) });
         },
       };
@@ -3426,34 +3718,18 @@ function renderSealModal() {
   if (!chipsEl || !previewEl) return;
 
   const paperLabel = $('#print-paper-label');
-  if (paperLabel) paperLabel.textContent = '用紙';
+  if (paperLabel) paperLabel.textContent = '用紙サイズ';
 
   const devicesEl = $('#print-devices');
   if (devicesEl) {
-    devicesEl.replaceChildren(...allSealEntries().map(entry => {
-      const label = document.createElement('label');
-      label.className = 'print-device-check';
-      const box = document.createElement('input');
-      box.type = 'checkbox';
-      box.checked = !state.printExcluded.has(entry.device.id);
-      box.addEventListener('change', () => {
-        if (box.checked) state.printExcluded.delete(entry.device.id);
-        else state.printExcluded.add(entry.device.id);
-        try {
-          localStorage.setItem('padkey.cheatsheet.excluded.v1', JSON.stringify([...state.printExcluded]));
-        } catch { /* ignore */ }
-        renderPrintModal();
-      });
-      label.append(box, document.createTextNode(entry.device.name || entry.layout.name));
-      return label;
-    }));
+    devicesEl.replaceChildren(...allSealEntries().map(deviceCheck));
   }
 
   const dims = sealPaperDimensions(state.sealPaper);
   chipsEl.replaceChildren(...SEAL_PAPER_SIZES.map(p => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'chip-filter' + (p.id === state.sealPaper ? ' on' : '');
+    b.className = 'sound-kind' + (p.id === state.sealPaper ? ' on' : '');
     b.setAttribute('role', 'radio');
     b.setAttribute('aria-checked', String(p.id === state.sealPaper));
     b.textContent = p.label;
@@ -3472,7 +3748,7 @@ function renderSealModal() {
     colorChipsEl.replaceChildren(...colorOptions.map(opt => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'chip-filter' + (opt.id === state.sealColor ? ' on' : '');
+      b.className = 'sound-kind' + (opt.id === state.sealColor ? ' on' : '');
       b.setAttribute('role', 'radio');
       b.setAttribute('aria-checked', String(opt.id === state.sealColor));
       b.textContent = opt.label;
@@ -3488,7 +3764,7 @@ function renderSealModal() {
     shapeChipsEl.replaceChildren(...SEAL_SHAPES.map(opt => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'chip-filter' + (opt.id === state.sealShape ? ' on' : '');
+      b.className = 'sound-kind' + (opt.id === state.sealShape ? ' on' : '');
       b.setAttribute('role', 'radio');
       b.setAttribute('aria-checked', String(opt.id === state.sealShape));
       b.textContent = opt.label;
@@ -3540,8 +3816,6 @@ function renderSealModal() {
 
 function renderPrintModal() {
   const isSeal = state.printMode === 'seal';
-  const titleEl = $('#print-title');
-  if (titleEl) titleEl.textContent = isSeal ? 'ラベルを出力' : 'チートシートを出力';
   const csModeBtn = $('#print-mode-cheatsheet');
   const sealModeBtn = $('#print-mode-seal');
   if (csModeBtn) {
@@ -3579,23 +3853,7 @@ function renderPrintModal() {
 
   const devicesEl = $('#print-devices');
   if (devicesEl) {
-    devicesEl.replaceChildren(...allCheatsheetEntries().map(entry => {
-      const label = document.createElement('label');
-      label.className = 'print-device-check';
-      const box = document.createElement('input');
-      box.type = 'checkbox';
-      box.checked = !state.printExcluded.has(entry.device.id);
-      box.addEventListener('change', () => {
-        if (box.checked) state.printExcluded.delete(entry.device.id);
-        else state.printExcluded.add(entry.device.id);
-        try {
-          localStorage.setItem('padkey.cheatsheet.excluded.v1', JSON.stringify([...state.printExcluded]));
-        } catch { /* ignore */ }
-        renderPrintModal();
-      });
-      label.append(box, document.createTextNode(entry.device.name || entry.layout.name));
-      return label;
-    }));
+    devicesEl.replaceChildren(...allCheatsheetEntries().map(deviceCheck));
   }
 
   const entries = cheatsheetEntries();
@@ -3605,7 +3863,7 @@ function renderPrintModal() {
   chipsEl.replaceChildren(...PAPER_SIZES.map(p => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'chip-filter' + (p.id === state.printPaper ? ' on' : '');
+    b.className = 'sound-kind' + (p.id === state.printPaper ? ' on' : '');
     b.setAttribute('role', 'radio');
     b.setAttribute('aria-checked', String(p.id === state.printPaper));
     b.textContent = p.label;
@@ -3819,7 +4077,7 @@ async function exportSealPngs() {
     for (let i = 0; i < files.length; i += 1) {
       const title = pages.length > 1
         ? `ラベル画像 (${i + 1}/${pages.length}) を保存`
-        : 'ラベル画像を書き出す';
+        : 'ラベル画像を保存';
       const savedPath = await backend.exportCheatsheetPngs(
         [files[i]],
         sanitizeFilePart(profileName, 'profile'),
@@ -3827,12 +4085,12 @@ async function exportSealPngs() {
       );
       if (savedPath) {
         saved += 1;
-        log(`ラベル画像を書き出しました (${savedPath})`, 'info');
+        log(`ラベル画像を保存しました (${savedPath})`, 'info');
       }
     }
-    if (saved > 0) toast(`ラベル画像を書き出しました (${saved}枚)`);
+    if (saved > 0) toast(`ラベル画像を保存しました (${saved}枚)`, { done: true });
   } catch (e) {
-    toast(`画像の書き出しに失敗しました: ${e}`);
+    toast(`画像を保存できませんでした: ${e}`);
   } finally {
     if (exportBtn) {
       exportBtn.disabled = layoutSealPages(sealEntries(), state.sealPaper, { shape: state.sealShape }).length === 0;
@@ -3861,7 +4119,8 @@ async function exportCheatsheetPngs(mode = 'paper') {
     const isDeviceOnly = mode === 'device';
     const orientation = resolveOrientation(entries.map(e => e.layout));
     const paperPx = paperPixels(printPaper, orientation);
-    const filenames = buildExportFilenames(profileLabel(profile()), entries, {
+    const profileName = profileLabel(profile());
+    const filenames = buildExportFilenames(profileName, entries, {
       suffix: isDeviceOnly ? '_device' : '',
     });
     const files = [];
@@ -3902,16 +4161,16 @@ async function exportCheatsheetPngs(mode = 'paper') {
       const savedPath = await backend.exportCheatsheetPngs(
         [files[i]],
         sanitizeFilePart(profileName, 'profile'),
-        `${deviceName}のチートシート画像を書き出す`,
+        `${deviceName}のチートシート画像を保存`,
       );
       if (savedPath) {
         saved += 1;
-        log(`チートシート画像を書き出しました (${savedPath})`, 'info');
+        log(`チートシート画像を保存しました (${savedPath})`, 'info');
       }
     }
-    if (saved > 0) toast(`チートシート画像を書き出しました (${saved}枚)`);
+    if (saved > 0) toast(`チートシート画像を保存しました (${saved}枚)`, { done: true });
   } catch (e) {
-    toast(`画像の書き出しに失敗しました: ${e}`);
+    toast(`画像を保存できませんでした: ${e}`);
   } finally {
     if (exportBtn) exportBtn.disabled = cheatsheetEntries().length === 0;
   }
@@ -3920,7 +4179,7 @@ async function exportCheatsheetPngs(mode = 'paper') {
 function permissionCard() {
   const card = document.createElement('div');
   card.className = 'perm';
-  card.innerHTML = '<p>キーを送るには、macOSの「アクセシビリティ」でPattyを許可する必要があります。</p><button class="btn-tonal">システム設定を開く</button>';
+  card.innerHTML = '<p>キーの送信やメニューの実行には、macOSの「アクセシビリティ」の許可が必要です</p><button class="btn-tonal">システム設定を開く</button>';
   card.querySelector('button').addEventListener('click', () => requestPermission());
   return card;
 }
@@ -3963,7 +4222,7 @@ function waitForTrust() {
       showPermissionModal(false);
       tutorial?.permissionChanged();
       renderInspectorWhenIdle();
-      log('アクセシビリティが許可されました。キーを送れます。', 'info');
+      log('「アクセシビリティ」が許可されました', 'info');
     }
   }, 1500);
 }
@@ -4034,19 +4293,15 @@ function firstControlLabel(layout) {
 
 function renderBanner() {
   const b = $('#banner');
-  b.classList.toggle('is-swap', state.swapMode);
-  if (state.swapMode) {
-    b.hidden = false;
-    b.querySelector('.msg').textContent = '入れ替え中';
-    b.querySelector('.act').hidden = true;
-    b.querySelector('.cancel').textContent = '完了';
-    return;
-  }
-  b.querySelector('.cancel').textContent = 'やめる';
+  // Swap mode has a band of its own, over the same room above the figure.
+  $('.stage').classList.toggle('is-swapping', state.swapMode);
+  for (const id of ['#swap-title', '#swap-done']) $(id).hidden = !state.swapMode;
+  if (state.swapMode) { b.hidden = true; return; }
+  b.querySelector('.cancel').textContent = 'キャンセル';
   if (state.learning) {
     const layout = state.layouts[state.learning];
     b.hidden = false;
-    b.querySelector('.msg').textContent = `登録したい${layout.name}の${firstControlLabel(layout)}を押してください。`;
+    b.querySelector('.msg').textContent = `追加する${layout.name}の${firstControlLabel(layout)}を押してください`;
     b.querySelector('.act').hidden = true;
     return;
   }
@@ -4060,12 +4315,12 @@ function renderBanner() {
     b.querySelector('.act').hidden = Boolean(state.relearn);
     return;
   }
-  b.querySelector('.act').textContent = '登録する';
+  b.querySelector('.act').textContent = '追加';
   if (state.unmatched) {
     const u = state.unmatched;
     b.hidden = false;
     b.querySelector('.msg').textContent =
-      `${u.layout.name}から、どの図にもないノート${u.note} (チャンネル${u.channel}) が届きました。もう1台つないでいる場合は登録してください。`;
+      `${u.layout.name}から、未登録のノート${u.note} (チャンネル${u.channel}) を受信しました。もう1台接続している場合は追加してください`;
     b.querySelector('.act').hidden = false;
     return;
   }
@@ -4073,7 +4328,13 @@ function renderBanner() {
   if (notice) {
     b.hidden = false;
     b.querySelector('.msg').textContent = notice.text;
-    b.querySelector('.act').textContent = '説明を見る';
+    b.querySelector('.act').textContent = '説明ページを開く';
+    if (notice.page) {
+      const mark = iconSvg('external-link', 14);
+      mark.classList.add('opens-out');
+      mark.setAttribute('aria-hidden', 'true');
+      b.querySelector('.act').append(mark);
+    }
     b.querySelector('.act').hidden = !notice.page;
     b.querySelector('.cancel').textContent = '閉じる';
     return;
@@ -4106,12 +4367,13 @@ function log(line, cls) {
 
 // ---------- events from the backend ----------
 
-/** Where the MASTER knob was when its settings were last opened (A-07); null until its unit tells. */
+/** Where the MASTER knob was when its settings were last opened; null until its unit tells. */
 let masterSeen = null;
 const MASTER_MOVED = 3; // less is not a turn: it shakes a little by itself
 
 /** Turned, it opens its settings like any other knob. Not when it only tells where it is, just connected. */
 function onMasterTurned(ev) {
+  const isAsking = () => !!document.querySelector('#menu:not([hidden]), .modal-backdrop:not([hidden])');
   const { value } = ev.message, before = masterSeen?.port === ev.portId ? masterSeen.value : null;
   if (before !== null && Math.abs(value - before) < MASTER_MOVED) return;
   masterSeen = { port: ev.portId, value };
@@ -4149,7 +4411,7 @@ async function onMidi(ev) {
     if (isModelPort(layout, ev.portName)) {
       // The first unit would answer for it.
       if (matchNote(instances(), state.layouts, state.index, ev.portName, m.channel, m.note, unit)?.instance) {
-        toast('登録済みのデバイスと同じノートです。もう1台のノートを変えてから押してください');
+        toast('追加済みのデバイスと同じノート番号です。ノート番号を変更して再接続してください');
         return;
       }
       // A unit shifted by a few notes sends this for Pad 1 too, so the same one again is taken.
@@ -4163,7 +4425,7 @@ async function onMidi(ev) {
       state.unmatched = null;
       try {
         if (!await commitConfig(b => b.setDevices([...instances(), inst]))) return;
-        log(`${inst.name}を登録しました (${firstControlLabel(layout)} = ノート${m.note})`, 'info');
+        log(`${inst.name}を追加しました (${firstControlLabel(layout)} = ノート${m.note})`, 'info');
       } catch (e) {
         toast(String(e));
       }
@@ -4202,8 +4464,31 @@ async function onMidi(ev) {
   if (on) log(`${ev.portName} ch${m.channel} ノート${m.note}`, 'raw');
 }
 
-/** Units and models asked about since the page opened: once each, whatever the answer. */
-const askedToAdd = new Set();
+/**
+ * Units and models (`askKey`) asked about since they were plugged in: once each, whatever the
+ * answer. Kept outside the page, which is gone while the main window is closed.
+ */
+const askedToAdd = {
+  all: () => prefs.get('askedToAdd', {}),
+  add: key => prefs.set('askedToAdd', {
+    ...stillAsked(prefs.get('askedToAdd', {}), state.layouts, state.ports),
+    [key]: pluggedSince(key, state.layouts, state.ports),
+  }),
+  clear: () => prefs.set('askedToAdd', {}),
+};
+
+/** What was plugged in at least once with a device, or asked about (`metKey`). Kept after quitting. */
+const metDevices = {
+  all: () => prefs.get('metDevices', []),
+  add: (...keys) => {
+    const all = metDevices.all(), added = keys.filter(k => !all.includes(k));
+    if (added.length) prefs.set('metDevices', [...all, ...added]);
+  },
+  addConnected: () => metDevices.add(...connectedKeys(instances(), state.layouts, state.ports)),
+};
+
+/** True from the question until its answer is kept: the window tells that it closed before that. */
+let askingToAdd = false;
 
 /** Adds a device and shows it. `unit`: the one it is tied to from the start. */
 async function addDevice(layout, unit = null) {
@@ -4217,22 +4502,34 @@ async function addDevice(layout, unit = null) {
 }
 
 /**
- * F-01: a signal from a unit or a model that has no device. Asks once whether to add it; a "no"
- * is remembered, so it is not asked about again ("+" still adds it).
+ * F-01: a signal from a unit or a model that has no device. Asks whether to add it, once
+ * for as long as it stays plugged in: after a "no" it is asked about again the next time.
+ * While the user turned that off (`confirmAdd`), here or in the settings, only about one that was
+ * never plugged in before, once.
  */
 async function askToAdd({ newUnit, newKind, unit }) {
   const layout = newUnit ?? newKind;
-  const key = newUnit ? `unit:${unit}` : `layout:${layout.id}`;
-  const declined = newUnit ? state.config?.declinedUnits : state.config?.declinedLayouts;
-  if (askedToAdd.has(key) || declined?.includes(newUnit ? unit : layout.id)) return;
-  // Not over another question: the next signal asks.
-  if (confirmResolve || document.querySelector('.modal-backdrop:not([hidden])')) return;
-  askedToAdd.add(key);
-  const title = `${layout.name}が${newUnit ? 'もう1台' : ''}つながりました`;
-  if (await askConfirm(title, '追加しますか？', '追加', { okIsMain: true, cancelLabel: 'しない', unprompted: true })) {
-    await addDevice(layout, layout.match.byUnit ? unit : null);
-  } else {
-    await commitConfig(b => b.declineDevice(newUnit ? unit : null, newUnit ? null : layout.id));
+  const key = askKey(layout.id, newUnit ? unit : null);
+  const always = prefs.get('confirmAdd', true);
+  if (!shouldAsk({ newUnit, newKind, unit }, { always, asked: askedToAdd.all(), met: metDevices.all() }, state.layouts, state.ports)) return;
+  // Not over another question: the next signal asks. Nor before the answer to this one is kept.
+  if (askingToAdd || confirmResolve || document.querySelector('.modal-backdrop:not([hidden])')) return;
+  askingToAdd = true;
+  try {
+    askedToAdd.add(key);
+    metDevices.add(metKey(layout, unit));
+    const nth = instances().filter(i => i.layout === layout.id).length + 1;
+    const title = `${newUnit ? `${nth}台目の` : ''}${layout.name}が接続されました`;
+    // Turned off already, there is nothing left to turn off here.
+    const isAdded = await askConfirm(title, 'このデバイスをPattyに追加しますか？', '追加', { skippable: always, okIsMain: true, unprompted: true });
+    if (always && $('#confirm-skip')?.checked) prefs.set('confirmAdd', false);
+    if (isAdded) {
+      await addDevice(layout, layout.match.byUnit ? unit : null);
+    } else {
+      askedToAdd.add(key); // plugged in again while the question was open: this was the answer to it
+    }
+  } finally {
+    askingToAdd = false;
   }
   askAboutPlugged();
 }
@@ -4241,28 +4538,44 @@ async function askToAdd({ newUnit, newKind, unit }) {
  * F-01: asks about what is plugged in and has no device, as soon as it is seen (no signal needed).
  * Only where ports tell their unit: elsewhere the question waits for a signal, as before.
  */
+/** The settings could not be read. It stays until it was seen. */
+async function tellProblem(problem) {
+  log(`設定ファイルを読み込めませんでした: ${problem}`, 'error');
+  await askConfirm('設定ファイルを読み込めませんでした',
+    '初期設定で起動しました。以前の設定は、設定変更後も「config.json.broken.bak」として残ります。書き出した設定があれば、設定の「読み込む…」から復元できます', '閉じる', { okOnly: true, unprompted: true });
+  if (wantsTutorial()) showTutorial(); // not under the message
+  askAboutPlugged();
+}
+
 function askAboutPlugged() {
-  if (!state.deviceUnits || !state.config) return;
-  for (const found of unknownPlugged(instances(), state.layouts, state.ports)) {
+  if (!state.config) return;
+  metDevices.addConnected();
+  if (!state.deviceUnits) return;
+  for (const found of unknownPlugged(instances(), state.layouts, state.ports, metDevices.all())) {
     askToAdd(found).catch(e => toast(String(e)));
   }
 }
 
 /** A device the user deletes is not asked about right away because it is still plugged in. */
 function forgetAsking(inst) {
-  if (inst.unit) askedToAdd.add(`unit:${inst.unit}`);
-  if (!instances().some(i => i.layout === inst.layout && i.id !== inst.id)) askedToAdd.add(`layout:${inst.layout}`);
+  const last = !instances().some(i => i.layout === inst.layout && i.id !== inst.id);
+  metDevices.addConnected();
+  if (inst.unit) {
+    askedToAdd.add(askKey(inst.layout, inst.unit));
+    metDevices.add(askKey(inst.layout, inst.unit));
+  }
+  if (last) askedToAdd.add(askKey(inst.layout, null));
 }
 
-function describeKey(bindingKey, profileId) {
+function describeKey(bindingKey) {
   // Only the first slash: a control can have one in its name (PLAY/STOP).
   const slash = bindingKey.indexOf('/');
-  const [instId, preset] = ownerOfKey(bindingKey);
+  const [instId] = ownerOfKey(bindingKey);
   const rest = bindingKey.slice(slash + 1);
   const inst = instances().find(i => i.id === instId);
   const [controlId, dir] = rest.split(':');
   const c = inst && state.layouts[inst.layout].controls.find(x => x.id === controlId);
-  return `${inst?.name ?? instId} ▸ ${c?.label ?? controlId}${dir === 'cw' ? ' 右' : dir === 'ccw' ? ' 左' : ''}${preset ? ` (${presetName(setsOf(profiles().find(p => p.id === profileId) ?? profile(), instId), preset)})` : ''}`;
+  return `${inst?.name ?? instId} ▸ ${c?.label ?? controlId}${dir === 'cw' ? ' 右' : dir === 'ccw' ? ' 左' : ''}`;
 }
 
 function bindingForProfile(profileId, key) {
@@ -4279,10 +4592,10 @@ function onFired(ev) {
   const did = action?.type === 'text' ? 'テキスト' : actionText(action);
   const name = title ? `${title} (${did})` : did;
   if (ev.error) {
-    log(`${describeKey(ev.bindingKey, ev.profile)}: 送れませんでした — ${ev.error}`, 'error');
+    log(`${describeKey(ev.bindingKey)}: 送信できませんでした — ${ev.error}`, 'error');
     if (!ev.quiet) toast(ev.error);
   } else {
-    log(`${describeKey(ev.bindingKey, ev.profile)} → ${what}${name}`);
+    log(`${describeKey(ev.bindingKey)} → ${what}${name}`);
   }
 }
 
@@ -4292,6 +4605,7 @@ function onFired(ev) {
 let flushFloat = async () => {};
 let stopFloat = async () => {};
 let resumeFloat = () => {};
+let redrawFloat = () => {};
 async function setupFloat() {
   const btn = $('#float-btn');
   if (!btn) return;
@@ -4311,26 +4625,24 @@ async function setupFloat() {
     picture: (cfg, device, profileId, icons) => {
       const layout = state.layouts[device.layout];
       if (!layout) return null;
-      const { sets, preset, at } = floatSheet(cfg, profileId, device.id);
       const entry = {
         device,
         layout,
-        knob: knobOnSheet(sets, preset, at),
-        sets: setsOnSheet(sets, preset),
+        masterSets: masterLines(cfg),
         assigned: key => {
           const binding = floatBinding(cfg, profileId, `${device.id}/${key}`);
-          return printDisplayEntry(binding, actionText, id => (id ? icons[id] ?? null : null), { textOnly: isKnobKey(key) });
+          return printDisplayEntry(binding, actionText, id => (id ? icons[id] ?? null : null), { textOnly: isKnobKey(key), showNoAction: true });
         },
       };
       const svg = buildCheatsheetDeviceSvg({ entry, bodyColor: SCREEN_BODY_COLOR, idPrefix: 'float-', largeIcons: true, largeText: true });
       const theme = resolveDeviceTheme(layout.id, device.color);
       const { widthPx, heightPx } = deviceExportPixels(layout, FLOAT_LONG_EDGE_PX, theme);
-      const drawnAs = inPreset(device.id, preset);
+      const drawnAs = inPreset(device.id, usedPreset(cfg.profiles.find(p => p.id === profileId), device.id));
       return {
         key: `${drawnAs}\0${new XMLSerializer().serializeToString(svg)}`,
         drawnAs,
-        hits: floatHits(svg, device.id, entry.assigned),
-        edge: floatEdge(layout, theme),
+        hits: floatHits(svg, device.id, entry.assigned, theme),
+        screen: floatScreen(svg, layout),
         render: () => renderPageSvgToPngBase64(svg, widthPx, heightPx, { transparent: true }),
       };
     },
@@ -4338,7 +4650,8 @@ async function setupFloat() {
   flushFloat = sync.flush;
   stopFloat = sync.stop;
   resumeFloat = sync.resume;
-  for (const name of ['setBinding', 'setBindings', 'setProfiles', 'setDevices']) {
+  redrawFloat = sync.changed;
+  for (const name of ['setBinding', 'setBindings', 'setProfiles', 'setDevices', 'setMasterSwitch']) {
     const save = backend[name];
     backend[name] = async (...args) => {
       const next = await save(...args);
@@ -4347,7 +4660,17 @@ async function setupFloat() {
     };
   }
   let view = initial;
+  // While this window is in front, the sheets show the profile that is open here.
+  let toldProfile = null;
+  const showOpenProfile = () => {
+    if (!document.hasFocus() || toldProfile === state.profile) return;
+    toldProfile = state.profile;
+    backend.showOpenProfile(state.profile).catch(e => log(`チートシートを表示できませんでした: ${e}`, 'error'));
+  };
+  window.addEventListener('blur', () => { toldProfile = null; });
+  window.addEventListener('focus', showOpenProfile);
   renderFloatSwitch = () => {
+    showOpenProfile();
     const id = shown()?.id;
     const devices = config?.devices ?? [];
     btn.hidden = !devices.some(d => d.id === id);
@@ -4370,24 +4693,26 @@ async function setupFloat() {
   show(told ?? initial);
 }
 
-async function listenForClose() {
-  async function saveBeforeClose() {
-    let saved = true;
-    try {
-      const failedBefore = failedCommits;
-      // These are saved when they are left.
-      if (document.activeElement?.matches('#wip-account-name, #long-press-sec')) document.activeElement.blur();
-      leaveTypedField();
-      flushAllTitleFields({ includeComposing: true });
-      await enqueueBindingSave.flushAll();
-      saved = await unsavedEdits.retry(enqueueBindingSave) && failedCommits === failedBefore;
-    } catch (e) {
-      // The app quits all the same, but an update waits.
-      console.error('could not save before quitting:', e);
-      saved = false;
-    }
-    return saved;
+/** Writes everything that was typed or could not be written before. Resolves to whether nothing is left unsaved. */
+async function saveEverything() {
+  let saved = true;
+  try {
+    const failedBefore = failedCommits;
+    // These are saved when they are left.
+    if (document.activeElement?.matches('#wip-account-name, #long-press-sec')) document.activeElement.blur();
+    leaveTypedField();
+    flushAllTitleFields({ includeComposing: true });
+    await enqueueBindingSave.flushAll();
+    saved = await unsavedEdits.retry(enqueueBindingSave) && failedCommits === failedBefore;
+  } catch (e) {
+    // The app quits all the same, but an update, an export and an import wait.
+    console.error('could not save everything:', e);
+    saved = false;
   }
+  return saved;
+}
+
+async function listenForClose() {
   let closing = false;
   /** An edit that never gets through must not keep the window open for good: closing again soon after drops it. */
   const CLOSE_AGAIN_MS = 30_000;
@@ -4399,9 +4724,9 @@ async function listenForClose() {
     // A half made action goes with the window, as switching buttons drops it.
     tauri.core.invoke('close_main_saving').catch(() => {});
     try {
-      if (!await saveBeforeClose() && performance.now() - refusedAt > CLOSE_AGAIN_MS) {
+      if (!await saveEverything() && performance.now() - refusedAt > CLOSE_AGAIN_MS) {
         refusedAt = performance.now();
-        throw new Error('変更を保存できませんでした。もう一度閉じると、保存せずに閉じます。');
+        throw new Error('設定の変更を保存できませんでした。Pattyのウィンドウを閉じると変更した内容が失われます');
       }
       document.body.inert = true;
       await flushFloat();
@@ -4416,7 +4741,7 @@ async function listenForClose() {
     }
   });
   await tauri.event.listen('app-before-quit', async ({ payload: { id } }) => {
-    const saved = await saveBeforeClose();
+    const saved = await saveEverything();
     // The cheat sheet pictures follow the last edit even when Patty quits right after it.
     await flushFloat().catch(e => console.warn('float flush before quit failed:', e));
     try {
@@ -4447,6 +4772,7 @@ async function main() {
   reportPageStep('config');
   state.config = view.config;
   state.configPath = view.path;
+  setHome(view.home);
   // Reopen on the profile that was being edited last time (falls back to common if it is gone).
   const lastProfile = prefs.get('profile', 'common');
   if (state.config.profiles?.some(p => p.id === lastProfile)) state.profile = lastProfile;
@@ -4455,11 +4781,6 @@ async function main() {
   if (lastDevice && state.config.devices?.some(d => d.id === lastDevice)) {
     state.shownId = lastDevice;
     state.userPicked = true;
-  }
-  if (view.problem) {
-    const msg = `設定ファイルを読めなかったので、空の設定で開きました: ${view.problem}`;
-    toast(msg);
-    log(msg, 'error');
   }
   state.trusted = await backend.accessibility(false);
   $('#perm-later')?.addEventListener('click', () => dismissPermissionModal());
@@ -4492,13 +4813,7 @@ async function main() {
     renderStage();
     renderBanner();
   });
-  $('#banner .cancel').addEventListener('click', () => {
-    if (!state.swapMode && !state.learning && !state.unmatched && !state.stray && !state.relearn && shownFirmwareNotice()) {
-      firmware.closed = firmware.name;
-      if (staysClosed(firmware.kind)) prefs.set('firmwareSkipped', firmware.name);
-      renderBanner();
-      return;
-    }
+  const leaveModes = () => {
     state.swapMode = false;
     state.learning = null;
     state.unmatched = null;
@@ -4506,10 +4821,26 @@ async function main() {
     state.relearn = null;
     renderStage();
     renderBanner();
+  };
+  // Only this: what the banner says stays, and is seen again.
+  $('#swap-done').addEventListener('click', () => {
+    state.swapMode = false;
+    renderStage();
+    renderBanner();
+  });
+  $('#banner .cancel').addEventListener('click', () => {
+    if (!state.learning && !state.unmatched && !state.stray && !state.relearn && shownFirmwareNotice()) {
+      firmware.closed = firmware.name;
+      if (staysClosed(firmware.kind)) prefs.set('firmwareSkipped', firmware.name);
+      renderBanner();
+      return;
+    }
+    leaveModes();
   });
   $('#swap-mode-btn')?.addEventListener('click', () => {
     stopRecording();
     state.swapMode = !state.swapMode;
+    if (state.swapMode) { state.learning = null; state.relearn = null; } // it waits for a pad, and the banner that says so is hidden
     renderStage();
     renderBanner();
   });
@@ -4533,12 +4864,12 @@ async function main() {
   };
   const submitRename = async () => {
     const now = renaming, name = $('#rename-input')?.value.trim();
-    if (!now || !name && !now.canBeEmpty) return;
+    if (!now || !name) return;
     try {
       const shown = await commitConfig(b => now.write(b, name));
       showRenameModal(null);
       if (!shown) return;
-      log(name ? `${now.what}を「${name}」に変更しました` : `${now.what}を元に戻しました`, 'info');
+      log(`${now.what}を「${name}」に変更しました`, 'info');
       refresh();
     } catch (e) {
       toast(String(e));
@@ -4553,57 +4884,6 @@ async function main() {
   onBackdropClick('confirm-modal', () => closeConfirmModal(false));
   $('#profile-source-cancel').addEventListener('click', () => closeProfileSourceModal());
   onBackdropClick('profile-source-modal', () => closeProfileSourceModal());
-
-  /** The profiles with this one changed, to be made inside the write. */
-  const withProfile = (id, change) => profiles().map(p => (p.id === id ? change(p) : p));
-  /** `made`: the side of a new one. `id`: the profile, which may be another one by the time it is saved. */
-  const changePresets = async (id, device, write, made = null) => {
-    stopRecording();
-    leaveTypedField();
-    try {
-      if (!await commitConfig(write)) return;
-      if (made && !hasKnob(device)) await pickSet(device, made, id);
-      if (made && hasKnob(device) && state.profile === id) state.side = made;
-      refresh();
-    } catch (e) {
-      toast(String(e));
-    }
-  };
-  switchPreset = (preset, on) => {
-    const { id } = profile(), device = state.shownId;
-    return changePresets(id, device, b => b.setProfiles(withProfile(id, p => usePreset(p, device, preset, on))));
-  };
-  openPresetMenu = (anchor, preset) => {
-    const { id } = profile(), device = state.shownId, sets = setsFor(shown()), turned = state.turned, name = presetName(sets, preset, turned), made = presetState(sets, preset);
-    const make = async from => {
-      // What it has would be gone; one that is empty has nothing to ask about.
-      if (hasActions(profile(), device, preset) && !await askConfirm('アクションセットを作り直す', `「${name}」のアクションは消えます。作り直しますか？`, '作り直す')) return;
-      await changePresets(id, device, async b => {
-        const next = await b.setProfiles(withProfile(id, p => makePreset(p, device, preset, from, turned)));
-        // Saved again later, they would bring the old ones back; so would what is half made.
-        const isOld = key => { const [owner, of] = ownerOfKey(key); return owner === device && of === preset; };
-        unsavedEdits.forget(key => key.startsWith(`${id}\0`) && isOld(key.slice(id.length + 1)));
-        if (state.profile === id) for (const key of [...state.drafts.keys()]) if (isOld(key)) state.drafts.delete(key);
-        return next;
-      }, sideOf(sets, preset, turned));
-    };
-    const sources = presetSources(profile(), device, preset, turned);
-    const rename = { label: '名前を変更…', action: () => showRenameModal({
-      what: 'アクションセット名', name: hasKnob(device) ? name : givenName(sets, preset), max: PRESET_NAME_MAX, canBeEmpty: true,
-      write: (b, next) => b.setProfiles(withProfile(id, p => renamePreset(p, device, preset, next, turned))),
-    }) };
-    openMenu(anchor, [
-      ...(made === 'none' ? [] : [rename]),
-      ...(made === 'off' ? [{ divider: true }] : []),
-      ...(made === 'on' ? [] : [
-        { label: '空で作る', action: () => make() },
-        { divider: true },
-        sources.length
-          ? { label: '複製して作る', children: sources.flatMap((from, i) => [...(i ? [{ divider: true }] : []), { label: presetName(setsFor(shown()), from, turned), action: () => make(from) }]) }
-          : { label: '複製して作る', disabled: true },
-      ]),
-    ], { small: true });
-  };
 
   openDeviceMenuFor = (anchor, inst) => {
     const canDelete = instances().length > 1;
@@ -4635,6 +4915,7 @@ async function main() {
       { divider: true },
       {
         label: `「${inst.name}」を削除`,
+        danger: true,
         disabled: !canDelete,
         action: async () => {
           stopRecording();
@@ -4668,7 +4949,7 @@ async function main() {
     const add = layout => addDevice(layout).catch(err => toast(String(err)));
     const { fm1, 'smc-pad-pocket': smc } = state.layouts;
     // Where ports tell no unit (Windows), a second pad is told apart by its notes: learned from its Pad 1.
-    const learn = () => { state.learning = smc.id; state.learnRefused = null; renderStage(); renderBanner(); };
+    const learn = () => { state.swapMode = false; state.learning = smc.id; state.learnRefused = null; renderStage(); renderBanner(); };
     openMenu(e.currentTarget, [
       { label: fm1.name, disabled: has(fm1.id), action: () => add(fm1) },
       { label: smc.name, action: () => (state.deviceUnits || !has(smc.id) ? add(smc) : learn()) },
@@ -4676,7 +4957,7 @@ async function main() {
   });
   $('#profile-btn').addEventListener('click', e => { stopRecording(); openProfileMenu(e.currentTarget); });
   // Not the countdowns: "試す" asks the user to bring another app to the front, which blurs this window.
-  window.addEventListener('blur', () => { state.recording?.abort(); state.recording = null; setTimeout(catchUp); });
+  window.addEventListener('blur', () => { state.recording?.abort(); state.recording = null; });
   document.addEventListener('click', e => { if (!e.target.closest('#menu, [aria-haspopup="menu"]')) closeMenu(); });
   const setLogboxVisible = visible => {
     const lb = $('#logbox');
@@ -4699,6 +4980,8 @@ async function main() {
     if (cbLog && lb) cbLog.checked = !lb.hidden;
     const cbClear = $('#settings-confirm-clear');
     if (cbClear) cbClear.checked = !!prefs.get('confirmClear', true);
+    const cbAdd = $('#settings-confirm-add');
+    if (cbAdd) cbAdd.checked = !!prefs.get('confirmAdd', true);
     try {
       const s = await backend.getAppSettings?.();
       if (s) {
@@ -4723,7 +5006,7 @@ async function main() {
       $('#settings-led').hidden = !mode;
       for (const radio of document.querySelectorAll('[name="led-mode"]')) radio.checked = radio.value === mode;
     } catch (e) {
-      log(`LEDライトを読めませんでした: ${e}`, 'error');
+      log(`LEDライトの状態を取得できませんでした: ${e}`, 'error');
     }
   };
   tauri?.event.listen('led-status', syncLeds);
@@ -4733,7 +5016,7 @@ async function main() {
     try {
       $('#settings-firmware').textContent = (tauri && await tauri.core.invoke('fm1_firmware')) || '—';
     } catch (e) {
-      log(`ファームウェアのバージョンを読めませんでした: ${e}`, 'error');
+      log(`ファームウェアのバージョンを取得できませんでした: ${e}`, 'error');
     }
   };
   tauri?.event.listen('lcd-status', syncFirmware);
@@ -4850,8 +5133,13 @@ async function main() {
   });
   $('#settings-show-log')?.addEventListener('change', e => setLogboxVisible(e.target.checked));
   $('#settings-confirm-clear')?.addEventListener('change', e => prefs.set('confirmClear', e.target.checked));
+  $('#settings-confirm-add')?.addEventListener('change', e => {
+    prefs.set('confirmAdd', e.target.checked);
+    if (e.target.checked) askedToAdd.clear(); // what is plugged in now is asked about once the settings close
+  });
   $('#settings-export')?.addEventListener('click', async () => {
     try {
+      if (!await saveEverything()) throw new Error('保存できていない変更があるため、書き出せませんでした');
       const path = await backend.exportConfig?.();
       if (path) log(`設定を書き出しました (${path})`, 'info');
     } catch (e) {
@@ -4860,14 +5148,21 @@ async function main() {
   });
   $('#settings-import')?.addEventListener('click', async () => {
     try {
-      await enqueueBindingSave.flushAll();
       if (!await backend.pickImportConfig?.()) return;
+      const { problem } = await backend.getConfig();
+      const message = problem
+        ? 'すべての設定を置き換え、Pattyを再起動します。起動時に読み込めなかった設定ファイルは「config.json.broken.bak」として残ります'
+        : 'すべての設定を置き換え、Pattyを再起動します。現在の設定はbackupsフォルダに残ります';
+      // Patty restarts: a WIP picture that was not written to a file ends with it.
+      const loses = await backend.wipPictureKept();
       if (!await askConfirm(
         '設定を読み込みますか？',
-        'すべての設定を置き換え、Pattyを再起動します。現在の設定はbackupsフォルダに残ります。',
+        loses ? `${message.replace(/。?$/, '。')}WIP画像の、書き出していない画像は失われます` : message,
         '読み込む',
         { okIsMain: true },
       )) return;
+      // They belong in the backup.
+      if (!await saveEverything()) throw new Error('保存できていない変更があります');
       await stopFloat();
       const next = await backend.importConfig().catch(e => {
         resumeFloat();
@@ -4902,12 +5197,12 @@ async function main() {
     if (!statusEl) return;
     btn.disabled = true;
     statusEl.className = 'settings-update-status';
-    statusEl.textContent = '最新のバージョンを確認しています…';
+    statusEl.textContent = '最新バージョンを確認中…';
     statusEl.hidden = false;
     try {
       const info = await backend.checkUpdate();
       showUpdateInfo(info);
-      if (!info.hasUpdate) statusEl.textContent = `アプリは現在最新版です (v${info.current})。`;
+      if (!info.hasUpdate) statusEl.textContent = `Pattyは現在最新バージョンです (v${info.current})`;
     } catch (err) {
       statusEl.className = 'settings-update-status error';
       statusEl.textContent = String(err);
@@ -4933,7 +5228,7 @@ async function main() {
       if (sModal && !sModal.hidden) { showSettingsModal(false); return; }
       const modal = $('#perm-modal');
       if (modal && !modal.hidden) { dismissPermissionModal(); return; }
-      if (state.swapMode) {
+      if (state.swapMode && !typesText(e.target)) {
         state.swapMode = false;
         renderStage();
         renderBanner();
@@ -4989,22 +5284,20 @@ async function main() {
   await tauri?.event.listen('ports', e => { if (drawn) onPorts(e.payload); else newerPorts = e.payload; });
   state.ports = await backend.ports();
   refresh();
-  if (wantsTutorial()) showTutorial();
+  if (view.problem) tellProblem(view.problem);
+  else if (wantsTutorial()) showTutorial();
   reportPageStep('drawn');
   if (!tauri) {
-    log('アプリの外で開いているため、MIDIは受け取れません (設定は保存されません)。', 'info');
+    log('Pattyの外で開いているため、MIDIは受け取れません (設定は保存されません)', 'info');
     return;
   }
   drawn = true;
   if (newerPorts) onPorts(newerPorts);
   askAboutPlugged();
   await tauri.event.listen('midi', e => onMidi(e.payload));
-  await tauri.event.listen('fired', e => onFired(e.payload));
-  await tauri.event.listen('preset-side', e => onSide(e.payload));
-  await tauri.event.listen('sets-in-use', e => onSets(e.payload));
   await tauri.event.listen('master-turned', e => followMaster(e.payload));
   followMaster(await tauri.core.invoke('master_turn'));
-  onSide(await tauri.core.invoke('preset_side'));
+  await tauri.event.listen('fired', e => onFired(e.payload));
   // F-01: the backend tied a device to the unit its first signal came from.
   await tauri.event.listen('devices-changed', e => {
     state.config = { ...state.config, ...e.payload };
@@ -5055,7 +5348,11 @@ async function main() {
     if (!id || id === state.profile || !profiles().some(p => p.id === id)) return;
     // Something was left open or half made when the window was closed: it belongs to the profile on screen.
     const inst = shown(), here = inst && `${ownerOf(inst)}/`;
-    if ([...state.drafts.keys()].some(key => here && key.startsWith(here)) || document.querySelector('.modal-backdrop:not([hidden])')) return;
+    const isKept = ([key, draft]) => {
+      const [k, slot] = key.split('|');
+      return sameAction(draft, bindingOf(k)?.[`${slot}Draft`]);
+    };
+    if ([...state.drafts].some(d => here && d[0].startsWith(here) && !isKept(d)) || document.querySelector('.modal-backdrop:not([hidden])')) return;
     switchProfile(id);
   };
   await tauri.event.listen('open-profile', () => { openProfileFromTray(); });
@@ -5087,11 +5384,18 @@ async function main() {
 let newest = null;
 let updates = null;
 
+/** Asks before a restart when a WIP picture that was not written to a file is still there: it ends with the app. */
+async function mayLosePicture() {
+  if (!await backend.wipPictureKept()) return true;
+  return askConfirm('書き出していない画像', 'WIP画像に、書き出していない画像があります。Pattyを再起動すると画像は失われます', '再起動');
+}
+
 function theUpdateWindow() {
   updates ??= updateWindow($('#update-modal'), {
     start: (attempt, version) => backend.startUpdate(attempt, version),
     cancel: attempt => { backend.cancelUpdate(attempt).catch(e => console.warn('could not cancel the download:', e)); },
     install: attempt => backend.installUpdate(attempt),
+    mayRestart: mayLosePicture,
     openPage: async () => {
       try { await backend.openReleaseUrl(newest.url); } catch (err) { toast(String(err)); }
     },
@@ -5119,12 +5423,12 @@ function showUpdateInfo(info) {
   const found = Boolean(info.hasUpdate && info.latest);
   const btn = $('#settings-btn');
   btn?.classList.toggle('has-update', found);
-  btn?.setAttribute('aria-label', found ? '設定 (新しいバージョンがあります)' : '設定');
+  btn?.setAttribute('aria-label', found ? '設定 (最新バージョンがあります)' : '設定');
   const statusEl = $('#settings-update-status');
   if (!found || !statusEl) return;
   newest = info;
   const msg = document.createElement('span');
-  msg.textContent = `新しいバージョン ${info.latest}`;
+  msg.textContent = `最新バージョン ${info.latest}`;
   const openBtn = document.createElement('button');
   openBtn.type = 'button';
   openBtn.className = 'btn-tonal small-btn';

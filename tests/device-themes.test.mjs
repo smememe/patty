@@ -214,4 +214,18 @@ describe('device themes (task 56)', () => {
       else globalThis.document = prevDoc;
     }
   });
+
+  test('the colour of a taken button can be read and stands apart from the other buttons', () => {
+    const luminance = hex => {
+      const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+        .map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+    for (const theme of Object.values(DEVICE_THEMES).flat()) {
+      assert.ok(contrast(theme.takenInk, theme.taken) >= 4.5, `${theme.id}: text`);
+      assert.ok(contrast(theme.off, theme.taken) >= 2, `${theme.id}: the side that is not taken`);
+      assert.ok(contrast(theme.key, theme.taken) >= 1.3, `${theme.id}: the other buttons`);
+    }
+  });
 });

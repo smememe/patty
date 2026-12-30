@@ -1,5 +1,5 @@
 //! Each picture and its hit map are replaced together.
-use crate::float::{Device, Edge, Hit};
+use crate::float::{Area, Device, Hit};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -7,14 +7,16 @@ use std::{
     path::{Path, PathBuf},
 };
 type Key = (String, String);
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Image {
     #[serde(skip)]
     pub generation: u64,
     #[serde(skip)]
     pub png: Vec<u8>,
     pub hits: Vec<Hit>,
-    pub edge: Option<Edge>,
+    /// `None` for a device without a screen, and in a picture of an earlier version.
+    #[serde(default)]
+    pub screen: Option<Area>,
     /// The device in the preset whose actions are in it: `@left:fm1`. `None` in a picture of an earlier version.
     #[serde(default)]
     pub drawn_as: Option<String>,
@@ -82,13 +84,11 @@ pub fn save(dir: &Path, key: &Key, image: &Image) {
         report(&file, e);
     }
 }
-/// `profiles`: the ids, and `smc-1/@top:common` for the other presets of a device.
+/// `profiles`: the ids.
 pub fn sync(dir: &Path, images: &mut HashMap<Key, Image>, devices: &[Device], profiles: &[String]) {
     write(&dir.join("devices.json"), (devices, profiles));
     images.retain(|key, _| {
-        if devices.iter().any(|d| d.id == key.0)
-            && (profiles.contains(&key.1) || profiles.contains(&format!("{}/{}", key.0, key.1)))
-        {
+        if devices.iter().any(|d| d.id == key.0) && profiles.contains(&key.1) {
             return true;
         }
         let file = path(dir, key);
@@ -169,7 +169,7 @@ fn nothing_is_left_after_a_clear() {
         generation: 1,
         png,
         hits: vec![],
-        edge: None,
+        screen: None,
         drawn_as: None,
     };
     save(&dir, &key, &image);
@@ -206,29 +206,31 @@ fn round_trip() {
             w: 1.,
             h: 1.,
             r: 0.,
+            half: Some(crate::float::Half::Bottom),
+            light: true,
+            over_knob: false,
         }],
-        edge: None,
+        screen: Some(Area {
+            x: 0.25,
+            y: 0.25,
+            w: 0.5,
+            h: 0.5,
+        }),
         drawn_as: None,
     };
     save(&dir, &key, &img);
     let (_, mut images) = load(&dir);
     assert_eq!(images[&key].hits, img.hits);
+    assert_eq!(images[&key].screen, img.screen);
     let file = path(&dir, &key).with_extension("json");
     assert_eq!(fs::read(png(&file, false)).unwrap(), img.png);
     assert!(fs::metadata(&file).unwrap().len() < img.png.len() as u64);
     // Interrupted before publishing the new JSON.
     fs::write(png(&file, true), b"incomplete").unwrap();
     assert_eq!(load(&dir).1[&key].png, img.png);
-    img.edge = Some(Edge {
-        color: 42,
-        x: 0.,
-        y: 0.,
-        w: 1.,
-        h: 1.,
-        r: 0.,
-    });
+    img.drawn_as = Some("@left:a/b".into());
     save(&dir, &key, &img);
-    assert_eq!(load(&dir).1[&key].edge, img.edge);
+    assert_eq!(load(&dir).1[&key].drawn_as, img.drawn_as);
     assert!(!png(&file, false).exists());
     img.png.clear();
     save(&dir, &key, &img);

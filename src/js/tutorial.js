@@ -49,13 +49,13 @@ export function tutorialSteps({ needsPermission }) {
   return [
     { id: 'connect', lines: [
       { who: 'バンズくん', art: ART.cable, bubble: [272, 137], text: 'デバイスを持っている人は\nケーブルで早速つないで!' },
-      { who: 'ピクルス', art: ART.pickleFront, bubble: [256, 128], text: '持ってない人も\nどんなアプリか試せる…' },
+      { who: 'ピクルス', art: ART.pickleFront, bubble: [256, 128], text: '持ってない人も\nPattyの機能を試せる…' },
     ] },
     ...(needsPermission ? [{ id: 'permission', permission: true, lines: [
       { who: 'バンズくん', art: ART.hand, bubble: [260, 131], text: 'アクションを送るには\nMacの許可が必要なんだ' },
       { who: 'ピクルス', art: ART.question, bubble: [292, 166], icon: 'Patty', text: '『アクセシビリティ』で\nPattyをオンにしてくれる?' },
     ] }] : []),
-    { id: 'profile', spots: ['profile'], lines: [{ who: 'ピクルス', art: ART.pickleAway, bubble: [228, 114], text: 'アプリごとに\n設定を決められる…' }] },
+    { id: 'profile', spots: ['profile'], lines: [{ who: 'ピクルス', art: ART.pickleAway, bubble: [228, 114], text: 'アプリケーションごとに\n設定を決められる…' }] },
     { id: 'color', spots: ['colors', 'music'], lines: [{ who: 'バンズくん', art: ART.music, bubble: [272, 137], text: 'デバイスカラーの変更も、\n好きな音楽も!!' }] },
   ];
 }

@@ -193,7 +193,9 @@ if (!args.has('--mac-only')) {
   fs.copyFileSync(setup, path.join(out, winName));
   add(winName, ['windows-x86_64']);
   addFixedName(winName, 'Patty-Windows-setup.exe');
-  addDownload(path.join(release, 'bundle/portable', `Patty_${version}_x64-portable.zip`), path.join(release, 'patty.exe'));
+  const zipName = `Patty_${version}_x64-portable.zip`;
+  addDownload(path.join(release, 'bundle/portable', zipName), path.join(release, 'patty.exe'));
+  addFixedName(zipName, 'Patty-Windows-portable.zip');
 }
 
 fs.writeFileSync(path.join(out, 'latest.json'), `${JSON.stringify({ format: 'padkey-latest', version, ...(criticalBelow !== null && { criticalBelow }), url: pageUrl, platforms }, null, 2)}\n`);

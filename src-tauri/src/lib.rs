@@ -1,21 +1,23 @@
 mod actions;
+mod clipboard;
 mod config;
 mod displays;
 mod engine;
 mod float;
 mod float_cache;
+mod home_path;
 mod icons;
 mod transfer;
 use transfer::Preferences;
 mod keymap;
 mod layouts;
 mod lcd;
+mod master;
 mod memo;
 mod menus;
 mod midi;
 mod modtap;
 mod music;
-mod preset;
 mod quit;
 mod runtime;
 mod sender;
@@ -60,9 +62,9 @@ async fn show_wip_window(app: &tauri::AppHandle) -> tauri::Result<()> {
         return window.set_focus();
     }
 
-    // The square preview is 720 CSS pixels with 16 around it, and 8 at the very bottom: the header is 37 high and the two rows are 68.
+    // The square preview is 720 CSS pixels with 16 beside and below it and 4 above, and 12 at the very bottom: the header is 37 high, the band under it 41 and the row at the bottom 40.
     // The page asks for its size again with `size_wip`.
-    let (mut width, mut height) = (752.0_f64, 865.0_f64);
+    let (mut width, mut height) = (752.0_f64, 870.0_f64);
     if let Some(monitor) = app.primary_monitor()? {
         let area = monitor
             .work_area()
@@ -173,7 +175,9 @@ fn set_seen_size(
 #[tauri::command]
 fn size_wip(window: tauri::WebviewWindow, width: f64, height: f64) -> Result<(), String> {
     if !(200.0..=4000.0).contains(&width) || !(200.0..=4000.0).contains(&height) {
-        return Err(format!("窓の大きさが正しくありません: {width}×{height}"));
+        return Err(format!(
+            "ウィンドウの大きさが正しくありません: {width}×{height}"
+        ));
     }
     let resize = || -> tauri::Result<()> {
         // Windows keeps an unseen edge around a window without a title bar: what is seen starts further in.
@@ -202,7 +206,7 @@ fn size_wip(window: tauri::WebviewWindow, width: f64, height: f64) -> Result<(),
         )?;
         window.set_position(tauri::PhysicalPosition::new(to.0 - edge.0, to.1 - edge.1))
     };
-    resize().map_err(|e| format!("窓の大きさを変えられませんでした: {e}"))
+    resize().map_err(|e| format!("ウィンドウの大きさを変更できませんでした: {e}"))
 }
 
 #[tauri::command]
@@ -220,7 +224,7 @@ fn open_wip() -> Result<(), String> {
 #[tauri::command]
 fn close_wip(source: tauri::WebviewWindow) -> Result<(), String> {
     if wip::is_saving() {
-        return Err("保存が終わってから閉じてください".into());
+        return Err("画像を書き出し中です。完了後にウィンドウを閉じてください".into());
     }
     source
         .destroy()
@@ -231,12 +235,6 @@ fn close_wip(source: tauri::WebviewWindow) -> Result<(), String> {
 #[tauri::command]
 fn keep_wip_open() {
     WIP_CLOSE_ASKED.store(false, Ordering::Relaxed);
-}
-
-/// The picture may be lost: the page asked.
-#[tauri::command]
-fn quit_from_wip(app: tauri::AppHandle) {
-    quit::request(&app);
 }
 
 #[tauri::command]
@@ -329,6 +327,7 @@ async fn show_lcd_window(app: &tauri::AppHandle) -> tauri::Result<()> {
 
 /// The main window is covered, and the screen on it marked, while the window for the screen is open.
 fn emit_lcd_window(app: &tauri::AppHandle, open: bool) {
+    lcd::window_changed();
     if let Err(e) = app.emit_main("lcd-window", open) {
         eprintln!("Patty: could not send lcd-window: {e}");
     }
@@ -385,7 +384,7 @@ async fn lcd_preview_images(
         )
     })
     .await
-    .map_err(|e| format!("見本の画像を置けませんでした: {e}"))?
+    .map_err(|e| format!("プレビューの画像を表示できませんでした: {e}"))?
 }
 
 /// The picture for the window for the screen, as RGBA: drawn as it is for the device.
@@ -400,7 +399,7 @@ async fn lcd_preview(
         lcd::draw::preview::picture(&settings, now, profile.as_ref(), song.as_deref())
     })
     .await
-    .map_err(|e| format!("見本を描けませんでした: {e}"))?
+    .map_err(|e| format!("プレビューを表示できませんでした: {e}"))?
     .map(tauri::ipc::Response::new)
 }
 
@@ -430,12 +429,7 @@ async fn lcd_board() -> Result<lcd::Board, String> {
 fn allows_app_command(window: &str, webview: &str, command: &str) -> bool {
     let wip_only = matches!(
         command,
-        "close_wip"
-            | "keep_wip_open"
-            | "quit_from_wip"
-            | "wip_account_name"
-            | "name_wip_account"
-            | "size_wip"
+        "close_wip" | "keep_wip_open" | "wip_account_name" | "name_wip_account" | "size_wip"
     );
     let lcd_only = matches!(
         command,
@@ -486,6 +480,8 @@ struct ConfigView {
     path: String,
     /// Set when the file on disk could not be read (it is left untouched until the next change).
     problem: Option<String>,
+    /// The home folder, which `~` typed for a path stands for.
+    home: Option<String>,
 }
 
 struct LoadProblem(Option<String>);
@@ -496,32 +492,10 @@ fn get_config(shared: State<'_, Arc<Shared>>, problem: State<'_, LoadProblem>) -
     ConfigView {
         config: rt.config.clone(),
         path: rt.path().display().to_string(),
-        problem: problem.0.clone(),
+        // Once something was saved the file is good again; the page may be loaded anew.
+        problem: problem.0.clone().filter(|_| rt.load_failed()),
+        home: home_directory(),
     }
-}
-
-/// The side the MASTER knob is on, null while that is not known (the window also receives `preset-side` when it changes).
-#[tauri::command]
-fn preset_side(shared: State<'_, Arc<Shared>>) -> Option<config::Preset> {
-    shared.rt.lock().unwrap_or_else(|p| p.into_inner()).side()
-}
-
-/// How far the MASTER knob is turned, 0 to 127 (the window also receives `master-turned`).
-#[tauri::command]
-fn master_turn(shared: State<'_, Arc<Shared>>) -> Option<u8> {
-    let rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
-    rt.turn()
-}
-
-/// The buttons 1, 2 and 3 of a device without the knob (the window also receives `sets-in-use`).
-#[tauri::command]
-fn pick_action_set(
-    shared: State<'_, Arc<Shared>>,
-    profile: String,
-    device: String,
-    side: config::Preset,
-) -> Result<(), String> {
-    shared.pick_set(&profile, &device, side)
 }
 
 #[tauri::command]
@@ -747,19 +721,23 @@ fn is_this_platform(key: &str) -> bool {
         .is_some_and(|after| after.is_empty() || after.starts_with('-'))
 }
 
+const LATEST_UNKNOWN: &str = "最新バージョンの情報を取得できませんでした";
+
 /// Turns the manifest body into the update state for `current`.
 fn parse_latest_manifest(body: &str, current: &str) -> Result<UpdateInfo, String> {
-    let json: serde_json::Value = serde_json::from_str(body)
-        .map_err(|e| format!("最新版の情報の形式が正しくありません: {e}"))?;
+    let json: serde_json::Value = serde_json::from_str(body).map_err(|e| {
+        eprintln!("Patty: latest.json could not be read: {e}");
+        LATEST_UNKNOWN.to_string()
+    })?;
     if json.get("format").and_then(|v| v.as_str()) != Some(LATEST_MANIFEST_FORMAT) {
-        return Err("最新版の情報の形式が正しくありません (format)".into());
+        return Err(LATEST_UNKNOWN.into());
     }
     let version = json
         .get("version")
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|v| parse_semver(v).is_some())
-        .ok_or("最新のバージョン番号を読み取れませんでした")?;
+        .ok_or("最新バージョンの番号を取得できませんでした")?;
     let url = json
         .get("url")
         .and_then(|v| v.as_str())
@@ -820,7 +798,7 @@ fn fetch_latest_release() -> Result<UpdateInfo, String> {
         .map_err(|e| format!("アップデートを確認できませんでした: {e}"))?;
     if !output.status.success() {
         return Err(
-            "アップデートの情報に接続できませんでした (ネットワーク接続を確かめてください)".into(),
+            "最新バージョンの情報を取得できませんでした。ネットワーク接続を確認してください".into(),
         );
     }
     let text = String::from_utf8_lossy(&output.stdout);
@@ -1004,6 +982,21 @@ pub(crate) fn show_floats_in_tray(app: &tauri::AppHandle) {
         && let Err(e) = update(app, &state)
     {
         eprintln!("Patty: could not update the cheat sheets in the tray: {e}");
+    }
+}
+
+/// Sets what the MASTER knob is for (master.rs).
+fn set_by_master(what: master::MasterSwitch, turn: master::Turn) -> Result<(), String> {
+    use master::{MasterSwitch, Turn};
+    match (what, turn) {
+        (MasterSwitch::Light, Turn::Step(step)) => lcd::set_by_step(lcd::Stepped::Light, step),
+        (MasterSwitch::Main, Turn::Step(step)) => lcd::set_by_step(lcd::Stepped::Main, step),
+        (MasterSwitch::Strips, Turn::Step(step)) => lcd::set_by_step(lcd::Stepped::Strips, step),
+        (MasterSwitch::Size, Turn::Glide(turn)) => float::set_by_level(float::Levelled::Size, turn),
+        (MasterSwitch::Opacity, Turn::Glide(turn)) => {
+            float::set_by_level(float::Levelled::Opacity, turn)
+        }
+        _ => Ok(()),
     }
 }
 
@@ -1192,6 +1185,25 @@ fn set_long_press_ms(shared: State<'_, Arc<Shared>>, ms: u32) -> Result<Config, 
     shared.set_long_press_ms(ms)
 }
 
+/// How far the MASTER knob is turned, 0 to 127 (the window also receives `master-turned`).
+#[tauri::command]
+fn master_turn(shared: State<'_, Arc<Shared>>) -> Option<u8> {
+    shared.master_turn()
+}
+
+#[tauri::command]
+fn set_master_switch(
+    shared: State<'_, Arc<Shared>>,
+    what: master::MasterSwitch,
+) -> Result<Config, String> {
+    let config = shared.set_master_switch(what)?;
+    if what != master::MasterSwitch::Strips {
+        master::wait_until_set();
+        lcd::show_strips()?;
+    }
+    Ok(config)
+}
+
 /// Lets the user choose an application from the Applications / Program Files folder for an app-specific profile.
 #[tauri::command]
 async fn pick_app(app: tauri::AppHandle) -> Option<String> {
@@ -1206,7 +1218,7 @@ async fn pick_app(app: tauri::AppHandle) -> Option<String> {
     let mut dialog = app
         .dialog()
         .file()
-        .set_title("プロファイルを作るアプリを選ぶ");
+        .set_title("プロファイルを追加するアプリケーションを選択");
     if !dir.is_empty() {
         dialog = dialog.set_directory(dir);
     }
@@ -1229,7 +1241,7 @@ async fn pick_path(app: tauri::AppHandle, folder: bool) -> Option<String> {
         return app
             .dialog()
             .file()
-            .set_title("開くフォルダを選ぶ")
+            .set_title("開くフォルダを選択")
             .blocking_pick_folder()
             .and_then(|p| p.into_path().ok())
             .map(|p| p.display().to_string());
@@ -1239,7 +1251,10 @@ async fn pick_path(app: tauri::AppHandle, folder: bool) -> Option<String> {
     } else {
         ""
     };
-    let mut dialog = app.dialog().file().set_title("開くアプリかファイルを選ぶ");
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("開くアプリケーションかファイルを選択");
     if !dir.is_empty() {
         dialog = dialog.set_directory(dir);
     }
@@ -1285,14 +1300,26 @@ fn shared_icons_dir(shared: &Shared) -> std::path::PathBuf {
     icons::icons_dir_for_config(rt.path())
 }
 
+fn home_directory() -> Option<String> {
+    std::env::home_dir().and_then(|path| path.into_os_string().into_string().ok())
+}
+
 /// Parses and validates an imported settings JSON string (including bundled `iconImages`).
 fn parse_imported_config(text: &str, display_path: &str) -> Result<ExportedConfig, String> {
+    parse_imported_config_with_home(text, display_path, home_directory().as_deref())
+}
+
+fn parse_imported_config_with_home(
+    text: &str,
+    display_path: &str,
+    home: Option<&str>,
+) -> Result<ExportedConfig, String> {
     let raw: serde_json::Value = serde_json::from_str(text)
-        .map_err(|e| format!("設定ファイルの形が正しくありません ({display_path}): {e}"))?;
+        .map_err(|e| format!("設定ファイルの形式が正しくありません ({display_path}): {e}"))?;
     let fmt = raw.get("format").and_then(|v| v.as_str());
     if fmt == Some(config::PROFILE_FORMAT) {
         return Err(
-            "プロファイル単体のファイルは読み込めません。設定全体を書き出したファイルを選んでください"
+            "プロファイル単体のファイルは読み込めません。設定全体を書き出したファイルを選択してください"
                 .into(),
         );
     }
@@ -1301,18 +1328,24 @@ fn parse_imported_config(text: &str, display_path: &str) -> Result<ExportedConfi
     }
     if let Some(ver) = raw.get("version").and_then(|v| v.as_u64()) {
         if ver > config::VERSION as u64 {
-            return Err(format!("設定ファイルの形式が新しすぎます (version {ver})"));
+            return Err(
+                "現在使用中のバージョンでは読み込めない設定ファイルです。Pattyを更新してください"
+                    .into(),
+            );
         }
         if ver != config::VERSION as u64 {
             return Err(format!(
-                "この版の設定ファイルには対応していません (version: {ver})"
+                "このバージョンの設定ファイルには対応していません (version: {ver})"
             ));
         }
     }
-    let next: ExportedConfig = serde_json::from_str(text)
-        .map_err(|e| format!("設定ファイルの形が正しくありません ({display_path}): {e}"))?;
-    next.config.validate()?;
-    next.config.check_one_profile_per_app()?;
+    let mut next: ExportedConfig = serde_json::from_str(text)
+        .map_err(|e| format!("設定ファイルの形式が正しくありません ({display_path}): {e}"))?;
+    home_path::expand(&mut next.config, home)?;
+    next.config
+        .validate()
+        .and_then(|()| next.config.check_one_profile_per_app())
+        .map_err(config::wrong_in_file)?;
     if raw
         .get("preferences")
         .is_some_and(serde_json::Value::is_null)
@@ -1321,9 +1354,11 @@ fn parse_imported_config(text: &str, display_path: &str) -> Result<ExportedConfi
             .is_some_and(serde_json::Value::is_null)
         || (next.icon_images.is_some() && next.preferences.is_none())
     {
-        return Err("設定項目が不足しているか形式が違います".into());
+        return Err(config::wrong_in_file(
+            "必要な設定項目が不足しています".into(),
+        ));
     }
-    next.validate_extra()?;
+    next.validate_extra().map_err(config::wrong_in_file)?;
     Ok(next)
 }
 
@@ -1350,21 +1385,33 @@ fn import_config_from_path(
 ) -> Result<Preferences, String> {
     let text = std::fs::read_to_string(src).map_err(|e| format!("{}: {e}", src.display()))?;
     let next = parse_imported_config(&text, &src.display().to_string())?;
-    // What was just typed belongs in the backup.
-    if !memo::flush() {
-        return Err("メモを保存できませんでした".into());
-    }
     let (dir, config) = settings_now(shared)?;
     let keep_current = !shared.load_failed();
-    // A device that answers during this has its answer saved. After it Patty starts again.
-    lcd::hold_saves();
+    // What was just typed belongs in the backup. Nothing is written over the new files after that: a device that
+    // answers during this has its answer saved, for one. Patty starts again after it.
+    if !memo::hold_saves() {
+        return Err("メモを保存できませんでした".into());
+    }
+    if !float::hold_saves() {
+        memo::resume_saves();
+        return Err("チートシートの設定を保存できませんでした".into());
+    }
+    if let Err(e) = lcd::hold_saves() {
+        float::resume_saves();
+        memo::resume_saves();
+        return Err(e);
+    }
     let restored = ExportedConfig::capture_or_default(&dir, config, Some(preferences))
         .and_then(|current| {
             next.restore(&dir, &current, keep_current, |config| {
                 shared.replace_config(config).map(|_| ())
             })
         })
-        .inspect_err(|_| lcd::resume_saves())?;
+        .inspect_err(|_| {
+            lcd::resume_saves();
+            float::resume_saves();
+            memo::resume_saves();
+        })?;
     memo::forget_edits();
     float_cache::clear(&dir.join("float-cache"));
     Ok(restored)
@@ -1415,7 +1462,13 @@ fn run_export_config(
     if !memo::flush() {
         return Err("メモを保存できませんでした".into());
     }
+    if !float::flush() {
+        return Err("チートシートの設定を保存できませんでした".into());
+    }
+    lcd::flush()?;
     let (dir, mut export) = snapshot(shared, preferences)?;
+    home_path::leave_out_former(&mut export.config);
+    home_path::shorten(&mut export.config, home_directory().as_deref())?;
     let missing = export.bundle_icons(&dir)?;
     export.save(&dest)?;
     if missing > 0 {
@@ -1454,7 +1507,7 @@ async fn pick_import_config(
         let mut dialog = app
             .dialog()
             .file()
-            .set_title("読み込む設定ファイルを選ぶ")
+            .set_title("読み込む設定ファイルを選択")
             .add_filter("JSON", &["json"]);
         if dir.is_dir() {
             dialog = dialog.set_directory(dir);
@@ -1497,7 +1550,7 @@ async fn import_config(
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .take()
-        .ok_or("読み込むファイルが選ばれていません")?;
+        .ok_or("ファイルが選択されていません")?;
     let shared = shared.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         import_config_from_path(&shared, &src, preferences)
@@ -1556,7 +1609,7 @@ fn configure_shared_print_info(
         let result = (|| -> Result<(), String> {
             let cls = objc_getClass(c"NSPrintInfo".as_ptr());
             if cls.is_null() {
-                return Err("NSPrintInfoを取得できませんでした".into());
+                return Err("印刷設定を取得できませんでした".into());
             }
             let msg_obj: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
                 std::mem::transmute(objc_msgSend as *const ());
@@ -1567,7 +1620,7 @@ fn configure_shared_print_info(
 
             let info = msg_obj(cls, sel_registerName(c"sharedPrintInfo".as_ptr()));
             if info.is_null() {
-                return Err("sharedPrintInfoを取得できませんでした".into());
+                return Err("印刷設定を取得できませんでした".into());
             }
             // Always set both orientation and paperSize on every print so sharedPrintInfo
             // never retains stale values from a previous print job.
@@ -1662,7 +1715,7 @@ type PngChunk<'a> = (&'a [u8; 4], &'a [u8]);
 /// Validates PNG signature and chunk structure, returning `(chunk_type, raw_chunk_slice)` entries.
 fn parse_png_chunks(png: &[u8]) -> Result<Vec<PngChunk<'_>>, String> {
     if png.len() < 8 || png[..8] != PNG_SIGNATURE {
-        return Err("PNGデータのヘッダーが正しくありません".into());
+        return Err("画像を作成できませんでした".into());
     }
     let mut pos = 8usize;
     let mut chunks: Vec<(&[u8; 4], &[u8])> = Vec::new();
@@ -1671,9 +1724,9 @@ fn parse_png_chunks(png: &[u8]) -> Result<Vec<PngChunk<'_>>, String> {
         let end = pos
             .checked_add(12)
             .and_then(|v| v.checked_add(len))
-            .ok_or_else(|| "PNGチャンクの長さが不正です".to_string())?;
+            .ok_or_else(|| "画像を作成できませんでした".to_string())?;
         if end > png.len() {
-            return Err("PNGデータが途中で切れています".into());
+            return Err("画像を作成できませんでした".into());
         }
         let kind: &[u8; 4] = png[pos + 4..pos + 8].try_into().unwrap();
         chunks.push((kind, &png[pos..end]));
@@ -1683,7 +1736,7 @@ fn parse_png_chunks(png: &[u8]) -> Result<Vec<PngChunk<'_>>, String> {
         }
     }
     if chunks.first().map(|(k, _)| *k) != Some(b"IHDR") {
-        return Err("PNGにIHDRチャンクがありません".into());
+        return Err("画像を作成できませんでした".into());
     }
     Ok(chunks)
 }
@@ -1806,10 +1859,10 @@ fn run_export_cheatsheet_pngs(
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
     if files.is_empty() {
-        return Err("書き出す画像がありません".into());
+        return Err("保存する画像がありません".into());
     }
     if files.len() > 32 {
-        return Err("書き出せる画像の数が多すぎます".into());
+        return Err("保存する画像の数が多すぎます".into());
     }
 
     let mut prepared: Vec<(String, Vec<u8>)> = Vec::with_capacity(files.len());
@@ -1817,7 +1870,7 @@ fn run_export_cheatsheet_pngs(
     for f in files {
         let name = sanitize_png_filename(&f.filename)?;
         if !seen_names.insert(name.to_ascii_lowercase()) {
-            return Err(format!("書き出しファイル名が重複しています: {name}"));
+            return Err(format!("保存するファイル名が重複しています: {name}"));
         }
         let decoded = icons::base64_decode(&f.png_base64)?;
         let prepared_bytes = prepare_export_png(decoded, f.embed_phys)?;
@@ -1835,7 +1888,7 @@ fn run_export_cheatsheet_pngs(
     let Some(picked) = app
         .dialog()
         .file()
-        .set_title(dialog_title.unwrap_or("チートシート画像を書き出す"))
+        .set_title(dialog_title.unwrap_or("チートシート画像を保存"))
         .set_file_name(&default_name)
         .add_filter("PNG", &["png"])
         .blocking_save_file()
@@ -1894,7 +1947,7 @@ fn run_export_cheatsheet_pngs(
 
     for (name, bytes) in &prepared {
         let dst = folder.join(name);
-        std::fs::write(&dst, bytes).map_err(|e| format!("{}の保存に失敗しました: {e}", name))?;
+        std::fs::write(&dst, bytes).map_err(|e| format!("{}を保存できませんでした: {e}", name))?;
     }
     Ok(Some(folder.display().to_string()))
 }
@@ -1955,7 +2008,7 @@ async fn pick_icon_image_file(
         let picked = app
             .dialog()
             .file()
-            .set_title("ボタンの画像を選ぶ")
+            .set_title("ボタンの画像を選択")
             .add_filter("画像 (PNG / JPEG)", &["png", "jpg", "jpeg"])
             .blocking_pick_file()
             .and_then(|p| p.into_path().ok());
@@ -1982,7 +2035,7 @@ async fn pick_app_icon_image(
     use tauri_plugin_dialog::DialogExt;
     let dir = shared_icons_dir(&shared);
     tauri::async_runtime::spawn_blocking(move || {
-        let mut dialog = app.dialog().file().set_title("アプリを選ぶ");
+        let mut dialog = app.dialog().file().set_title("アプリケーションを選択");
         if cfg!(target_os = "macos") {
             dialog = dialog
                 .set_directory("/Applications")
@@ -1990,7 +2043,7 @@ async fn pick_app_icon_image(
         } else if cfg!(target_os = "windows") {
             dialog = dialog
                 .set_directory(r"C:\Program Files")
-                .add_filter("アプリ (.exe)", &["exe"]);
+                .add_filter("アプリケーション (.exe)", &["exe"]);
         }
         let picked = dialog.blocking_pick_file().and_then(|p| p.into_path().ok());
         let Some(src) = picked else {
@@ -1998,7 +2051,7 @@ async fn pick_app_icon_image(
         };
         let path_str = src
             .to_str()
-            .ok_or_else(|| "アプリのパスが正しくありません".to_string())?;
+            .ok_or_else(|| "アプリケーションのパスが正しくありません".to_string())?;
         let raw = menus::app_icon_png_256(path_str)?;
         let (id, png) = icons::normalize_app_icon_png(&raw)?;
         icons::save_icon_png(&dir, &id, &png)?;
@@ -2037,6 +2090,14 @@ fn set_float_device(device: String, on: bool, profile: Option<String>) -> Result
     float::set_device(&device, on, profile)
 }
 
+/// The main window is in front with this profile open.
+#[tauri::command]
+fn show_open_profile(shared: State<'_, Arc<Shared>>, profile: String) -> Result<(), String> {
+    shared.set_open_profile(profile.clone());
+    lcd::front_changed();
+    float::show_open_profile(profile)
+}
+
 #[tauri::command]
 fn set_float_devices(devices: Vec<float::Device>, profiles: Vec<String>) -> Result<(), String> {
     float::set_devices(devices, profiles)
@@ -2048,7 +2109,7 @@ async fn set_float_image(
     profile: String,
     png_base64: String,
     hits: Vec<float::Hit>,
-    edge: Option<float::Edge>,
+    screen: Option<float::Area>,
     drawn_as: Option<String>,
 ) -> Result<(), String> {
     float::set_image(
@@ -2056,7 +2117,7 @@ async fn set_float_image(
         profile,
         icons::base64_decode(&png_base64)?,
         hits,
-        edge,
+        screen,
         drawn_as,
     )
 }
@@ -2948,7 +3009,7 @@ fn show_main_window(app: &tauri::AppHandle) {
         diag_log("show_main_failed");
         use tauri_plugin_dialog::DialogExt;
         app.dialog()
-            .message("少し待ってから、もう一度開いてください。")
+            .message("少し待ってから、もう一度開いてください")
             .title("画面を開けませんでした")
             .show(|_| {});
         return;
@@ -2971,7 +3032,7 @@ fn remember_window_hidden(app: &tauri::AppHandle, hidden: bool) {
 }
 
 #[cfg(target_os = "windows")]
-const CLOSE_HINT_TEXT: &str = "Pattyはバックグラウンドで動作し続けています。完全に終了するには、システムトレイのPattyのアイコンを右クリックして「Pattyを終了」を選んでください。";
+const CLOSE_HINT_TEXT: &str = "Pattyはバックグラウンドで動作し続けています。完全に終了するには、システムトレイからPattyのアイコンを右クリックして「Pattyを終了」を選択してください";
 
 /// Windows: on the first window close, tells the user that Patty keeps running in the tray.
 #[cfg(target_os = "windows")]
@@ -3182,8 +3243,14 @@ fn mouse_position() -> Result<RecordedPoint, String> {
     let (x, y) = sender::mouse_position()?;
     // Between displays, or they could not be listed: nothing is recorded, and what was is kept.
     let (display, x, y) = displays::locate(&displays::all(), x, y)
-        .ok_or_else(|| "マウスの位置を読めませんでした".to_string())?;
+        .ok_or_else(|| "カーソル位置を取得できませんでした".to_string())?;
     Ok(RecordedPoint { x, y, display })
+}
+
+/// Brings the settings window to the front, once a click position was recorded in another app.
+#[tauri::command]
+fn show_main(app: tauri::AppHandle) {
+    show_main_window(&app);
 }
 
 /// Where the pointer is, from the top-left corner of its display (B-03).
@@ -3215,7 +3282,7 @@ fn try_seen(
         TryCheck::ProfileApp => {
             let Some(target) = &ctx.try_app else {
                 return Err(
-                    "アプリが不明なため実行できませんでした。プロファイルを選び直してください"
+                    "アプリケーションが不明なため実行できませんでした。もう一度プロファイルを選択してください"
                         .into(),
                 );
             };
@@ -3225,7 +3292,7 @@ fn try_seen(
             let mut patty_front = false;
             for (label, w) in app.webview_windows() {
                 if w.is_focused()
-                    .map_err(|e| format!("{label}のウィンドウの状態を読めませんでした: {e}"))?
+                    .map_err(|e| format!("{label}のウィンドウの状態を取得できませんでした: {e}"))?
                 {
                     patty_front = true;
                     break;
@@ -3243,7 +3310,7 @@ fn main_window_frame(app: &tauri::AppHandle) -> Result<Option<actions::Frame>, S
     let Some(w) = app.get_webview_window("main") else {
         return Ok(None);
     };
-    let read = |e: tauri::Error| format!("メインウィンドウの位置を読めませんでした: {e}");
+    let read = |e: tauri::Error| format!("メインウィンドウの位置を取得できませんでした: {e}");
     if !w.is_visible().map_err(read)? || w.is_minimized().map_err(read)? {
         return Ok(None);
     }
@@ -3268,7 +3335,7 @@ fn main_window_frame(app: &tauri::AppHandle) -> Result<Option<actions::Frame>, S
 async fn pause_music(service: config::MusicService) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || music::pause(service))
         .await
-        .map_err(|e| format!("曲を止められませんでした: {e}"))?
+        .map_err(|e| format!("曲を停止できませんでした: {e}"))?
 }
 
 /// Runs an action once (the "試す" button), after `delay_ms` so the user can switch apps.
@@ -3348,8 +3415,13 @@ pub fn run() {
                     ask_close_main(&w);
                 }
             }
-            WindowEvent::Focused(true) if window.label() == "main" => {
-                float::raise_with_main(window.clone())
+            WindowEvent::Focused(true) => {
+                if let Some(shared) = window.app_handle().try_state::<Arc<Shared>>() {
+                    shared.patty_came_to_front();
+                }
+                if window.label() == "main" {
+                    float::raise_with_main(window.clone());
+                }
             }
             WindowEvent::Destroyed if window.label() == WIP_WINDOW => {
                 emit_wip_state(window.app_handle(), false);
@@ -3422,6 +3494,11 @@ pub fn run() {
             }
             let initial_show_in_dock = rt.config.show_in_dock;
             let start_hidden = rt.config.window_hidden;
+            let sets_strips = rt
+                .config
+                .master_switch
+                .unwrap_or(master::MasterSwitch::FIRST)
+                == master::MasterSwitch::Strips;
             let shared = Shared::new(app.handle().clone(), rt);
             app.manage(shared.clone());
             app.manage(LoadProblem(problem));
@@ -3440,6 +3517,10 @@ pub fn run() {
 
             // Before the devices are looked for.
             lcd::init(app.handle(), &dir);
+            // Left out by a version whose window could do it, or before settings were read in.
+            if !sets_strips && let Err(e) = lcd::show_strips() {
+                eprintln!("Patty: {e}");
+            }
 
             #[cfg(target_os = "macos")]
             music::watch(lcd::music_changed);
@@ -3465,8 +3546,9 @@ pub fn run() {
                 ),
                 midi::MidiMessage::ControlChange {
                     channel: 1,
-                    controller: preset::CONTROLLER,
+                    controller: lcd::MASTER_CONTROLLER,
                     value,
+                    ..
                 } if lcd::is_screen_port(&port.name) && lcd::on_master(&port.id) => {
                     shared.on_master(*value);
                 }
@@ -3482,19 +3564,16 @@ pub fn run() {
             let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
                 close_wip,
                 keep_wip_open,
-                quit_from_wip,
                 show_about,
                 open_help,
                 wip_state,
+                wip::wip_picture_kept,
                 lcd_window_open,
                 open_lcd,
                 close_lcd,
                 lcd_view,
                 set_lcd_settings,
                 lcd_board,
-                preset_side,
-                master_turn,
-                pick_action_set,
                 fm1_firmware,
                 led_mode,
                 set_led_mode,
@@ -3522,6 +3601,8 @@ pub fn run() {
                 set_autostart,
                 set_show_in_dock,
                 set_long_press_ms,
+                master_turn,
+                set_master_switch,
                 check_update,
                 latest_check,
                 update_offered,
@@ -3538,6 +3619,7 @@ pub fn run() {
                 update::install_update,
                 accessibility,
                 mouse_position,
+                show_main,
                 try_action,
                 pick_path,
                 pick_app,
@@ -3552,6 +3634,7 @@ pub fn run() {
                 current_music,
                 float_state,
                 set_float_device,
+                show_open_profile,
                 set_float_devices,
                 set_float_image,
                 get_icon_images,
@@ -3614,6 +3697,7 @@ pub fn run() {
             music::stop_watch();
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             memo::flush();
+            float::flush();
             // The device would go on showing a time that stands still.
             lcd::go_dark();
             if let Some(shared) = app_handle.try_state::<Arc<Shared>>() {
@@ -3632,6 +3716,7 @@ mod tests {
     fn wip_can_only_invoke_its_own_app_commands() {
         assert!(allows_app_command("main", "main", "try_action"));
         assert!(!allows_app_command("main", "main", "close_wip"));
+        assert!(allows_app_command("main", "main", "wip_picture_kept"));
         assert!(allows_app_command("wip", "wip", "close_wip"));
         assert!(allows_app_command("wip", "wip", "wip_account_name"));
         assert!(allows_app_command("wip", "wip", "name_wip_account"));
@@ -3809,15 +3894,39 @@ mod tests {
         let mut val2 = serde_json::to_value(Config::default()).unwrap();
         val2["version"] = serde_json::Value::Number(99.into());
         let err2 = parse_imported_config(&val2.to_string(), "future.json").unwrap_err();
-        assert_eq!(err2, "設定ファイルの形式が新しすぎます (version 99)");
+        assert_eq!(
+            err2,
+            "現在使用中のバージョンでは読み込めない設定ファイルです。Pattyを更新してください"
+        );
 
         let bundle = serde_json::json!({"format": config::PROFILE_FORMAT});
         let err3 = parse_imported_config(&serde_json::to_string(&bundle).unwrap(), "profiles.json")
             .unwrap_err();
         assert_eq!(
             err3,
-            "プロファイル単体のファイルは読み込めません。設定全体を書き出したファイルを選んでください"
+            "プロファイル単体のファイルは読み込めません。設定全体を書き出したファイルを選択してください"
         );
+    }
+
+    #[test]
+    fn a_wrong_value_in_a_settings_file_is_blamed_on_the_file() {
+        let nothing = std::env::temp_dir().join(format!("patty-no-files-{}", std::process::id()));
+        let export = ExportedConfig::capture(&nothing, Config::default(), None).unwrap();
+        let mut val = serde_json::to_value(export).unwrap();
+        val["longPressMs"] = 9000.into();
+        let why = "長押しの判定時間は0.15〜2秒にしてください (9秒)";
+        let told = format!("設定ファイルの内容が正しくありません。{why}");
+        assert_eq!(
+            parse_imported_config(&val.to_string(), "edited.json").unwrap_err(),
+            told
+        );
+        let path = std::env::temp_dir().join(format!("patty-edited-{}.json", std::process::id()));
+        std::fs::write(&path, val.to_string()).unwrap();
+        assert_eq!(config::load(&path).unwrap_err(), told);
+        std::fs::remove_file(&path).ok();
+        // The same check on what the screen sends has no file to blame.
+        let config: Config = serde_json::from_value(val).unwrap();
+        assert_eq!(config.validate().unwrap_err(), why);
     }
 
     #[test]

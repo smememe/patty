@@ -34,6 +34,8 @@ const CMD_ROW: u8 = 0x16;
 const CMD_LIGHT: u8 = 0x17;
 /// 0, 1 and 2 are 100, 50 and 25%.
 const CMD_MASTER: u8 = 0x1A;
+/// What the MASTER knob sends (channel 1), and what is answered when its place is asked for.
+pub const MASTER_CONTROLLER: u8 = 102;
 const DIMMEST: u8 = 2;
 /// Sent as a brightness: the screen goes off at once, and comes on with any other. Firmware that
 /// cannot do that refuses it.
@@ -362,7 +364,7 @@ struct Lcd {
     changed: Condvar,
     store: Mutex<Store>,
     path: PathBuf,
-    board: Mutex<Option<(Arc<draw::Canvas>, bool)>>,
+    board: Mutex<Option<(Arc<draw::Canvas>, device::Marks)>>,
 }
 
 static LCD: OnceLock<Lcd> = OnceLock::new();
@@ -752,7 +754,6 @@ impl Lcd {
             eprintln!("Patty: {e}");
         }
         self.emit("main", "lcd-status", ());
-        nudge(); // the mark on the screen comes or goes with it
     }
 
     fn has_master(&self) -> bool {
@@ -849,6 +850,7 @@ impl Lcd {
 
     fn emit_status(&self) {
         nudge();
+        crate::float::screen_changed();
         self.emit("main", "lcd-status", self.shown());
     }
 
@@ -911,16 +913,17 @@ impl Lcd {
         shows_profile(&self.store().settings)
     }
 
-    /// The profile of the app in front, when the screen needs it. None for Patty itself.
+    /// The profile of the app in front, when the screen needs it. For Patty itself the one that is open on the page.
     fn front_profile(&self) -> Option<String> {
         if !self.follows_front() {
             return None;
         }
-        let front = crate::menus::frontmost_app()?;
+        let front = crate::menus::app_in_use()?;
+        let shared = self.app.try_state::<Arc<Shared>>()?;
         if front.eq_ignore_ascii_case(&self.app.package_info().name) {
-            return None;
+            return shared.open_profile();
         }
-        Some(self.app.try_state::<Arc<Shared>>()?.profile_for_app(&front))
+        Some(shared.profile_for_app(&front))
     }
     /// The app in front is heard only while the screen needs it.
     fn hear_front(&self) {
@@ -932,11 +935,42 @@ impl Lcd {
 /// What the screen shows. Never saved: the name of the app above and the clock in the middle (the
 /// same as `FIRST` in src/js/lcd-state.js), not a black screen.
 fn or_first(saved: &Value) -> Value {
-    if saved.is_null() {
-        json!({"top": "profile", "main": "clock"})
-    } else {
-        saved.clone()
+    if saved.is_object() {
+        return saved.clone();
     }
+    filled(&json!({"top": "profile", "main": "clock"}))
+}
+
+/// With everything that is missing, as `DEFAULTS` in src/js/lcd-state.js: another version may have
+/// left something out, and a file to export has to have it all.
+pub fn filled(saved: &Value) -> Value {
+    let Some(set) = saved.as_object() else {
+        return saved.clone();
+    };
+    let mut all = json!({
+        "face": 0, "top": null, "main": null, "foot": null,
+        "start": 0, "half": false, "english": false, "week": false, "full": false,
+        "light": 0, "lit": 0, "images": ["lcd-patty.png"], "image": 0,
+    });
+    for (key, value) in set {
+        all[key.as_str()] = value.clone();
+    }
+    all
+}
+
+/// Whether the window would save `next` with nothing changed since `saved`: it names every setting,
+/// also those a file from before they were there does not have.
+fn is_same(saved: &Value, next: &Value) -> bool {
+    let all = |settings: &Value| {
+        let mut all = filled(settings);
+        for key in ["topHidden", "footHidden"] {
+            if all.get(key).is_none() {
+                all[key] = json!(false);
+            }
+        }
+        all
+    };
+    next.is_object() && all(&or_first(saved)) == all(next)
 }
 
 fn shows_profile(saved: &Value) -> bool {
@@ -957,7 +991,12 @@ pub fn front_changed() {
     nudge();
 }
 
-/// The profiles were changed: one may have got its first preset, or lost its last.
+/// The window for the screen opened or closed: what it shows can need the song.
+pub fn window_changed() {
+    nudge();
+}
+
+/// The profiles were changed.
 pub fn profiles_changed() {
     if let Some(lcd) = LCD.get() {
         lcd.hear_front();
@@ -1050,6 +1089,21 @@ impl Store {
     fn load(path: &Path) -> Self {
         let (store, unread) = crate::memo::read_or_default::<Store>(path);
         Store { unread, ..store }
+    }
+
+    /// Writes what an earlier save could not.
+    fn flush(&mut self, path: &Path) -> Result<(), String> {
+        if !self.unsaved {
+            return Ok(());
+        }
+        self.change(path, |_| {})
+    }
+
+    /// The same, and nothing after it. Nothing is held when that failed.
+    fn hold(&mut self, path: &Path) -> Result<(), String> {
+        self.flush(path)?;
+        self.held = true;
+        Ok(())
     }
 
     fn let_go(&mut self, path: &Path) -> Result<(), String> {
@@ -1146,6 +1200,7 @@ pub fn port_closed(id: &str) {
 /// A SysEx message from the port given to `port_opened`.
 pub fn on_sysex(id: &str, bytes: &[u8]) {
     let Some(lcd) = LCD.get() else { return };
+    let mut named = false;
     lcd.update(|state| {
         if state.port.as_ref().is_none_or(|port| port.id != id) {
             return;
@@ -1158,11 +1213,15 @@ pub fn on_sysex(id: &str, bytes: &[u8]) {
             Some(name) if state.asked_firmware => {
                 state.asked_firmware = false;
                 state.firmware = Some(name);
+                named = true;
             }
             Some(_) if state.second_answer.is_some_and(|t| Instant::now() < t) => {}
             _ => state.hands_off = Some(Instant::now() + HANDS_OFF),
         }
     });
+    if named {
+        lcd.emit_status(); // nobody waits any more for an answer that comes late
+    }
 }
 
 /// The MASTER knob told where it is. False for another FM-1.
@@ -1240,6 +1299,14 @@ fn turn_dark() {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn light_up() {
     if let Some(lcd) = LCD.get() {
+        let asks_again = {
+            let state = lcd.lock();
+            state.dark && state.master == Some(true)
+        };
+        if asks_again {
+            // Where it is now sets nothing, as when it was just plugged in.
+            lcd.forget_knob();
+        }
         lcd.update(|state| {
             // A key let go of in the dark was not heard. Told twice when the displays come on too.
             if state.dark {
@@ -1270,10 +1337,29 @@ pub fn view() -> Option<View> {
     let shown = lcd.shown();
     let store = lcd.store();
     Some(View {
-        settings: store.settings.clone(),
+        // Anything else is not read here either, so the page starts with the first settings.
+        settings: if store.settings.is_object() {
+            store.settings.clone()
+        } else {
+            Value::Null
+        },
         profile: store.profile.clone(),
         shown,
     })
+}
+
+/// Whether there is an FM-1 whose screen can be set, or was the last time.
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+pub fn offered() -> bool {
+    LCD.get().is_some_and(Lcd::shown)
+}
+
+/// What the screen shows, for the cheat sheet.
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+pub fn picture() -> Option<Arc<draw::Canvas>> {
+    let lcd = LCD.get().filter(|lcd| lcd.shown())?;
+    let board = lcd.board.lock().unwrap_or_else(|p| p.into_inner());
+    board.as_ref().map(|(canvas, _)| canvas.clone())
 }
 
 pub(crate) fn check_size(value: &Value) -> Result<(), String> {
@@ -1300,11 +1386,14 @@ pub fn set_led_mode(mode: led::Mode) -> Result<(), String> {
     lcd.store_with(|store| store.led = mode)
 }
 
-/// Before `lcd.json` is replaced from outside: what is in memory is not written over it any more.
-pub fn hold_saves() {
-    if let Some(lcd) = LCD.get() {
-        lcd.store().held = true;
-    }
+/// Before `lcd.json` is read: writes what an earlier save could not.
+pub fn flush() -> Result<(), String> {
+    LCD.get().map_or(Ok(()), |lcd| lcd.store().flush(&lcd.path))
+}
+
+/// Before it is replaced from outside: the same, and what is in memory is not written over it any more.
+pub fn hold_saves() -> Result<(), String> {
+    LCD.get().map_or(Ok(()), |lcd| lcd.store().hold(&lcd.path))
 }
 
 /// It was not replaced after all: saves what changed meanwhile.
@@ -1320,9 +1409,122 @@ pub fn resume_saves() {
 pub fn set_settings(settings: Value) -> Result<(), String> {
     let lcd = LCD.get().ok_or("ディスプレイの準備ができていません")?;
     check_size(&settings)?;
-    let saved = lcd.store_with(|store| store.settings = settings);
+    let mut others = false;
+    let saved = lcd.store_with(|store| {
+        // The window saves when it closes too, with nothing changed: the knob still counts then.
+        if !is_same(&store.settings, &settings) {
+            crate::master::drop_steps();
+        }
+        others = strips(&store.settings) != strips(&settings);
+        store.settings = settings;
+    });
     lcd.hear_front();
     nudge();
+    if others {
+        // The page shows what the MASTER knob does with them.
+        lcd.emit("main", "lcd-status", ());
+    }
+    saved
+}
+
+/// Whether there is something in the upper and in the lower strip, hidden or not. The time is not
+/// in a strip while the clock is in the middle.
+fn strips(saved: &Value) -> (bool, bool) {
+    let mut set = or_first(saved);
+    set["topHidden"] = json!(false);
+    set["footHidden"] = json!(false);
+    let shown = draw::Settings::from_json(&set);
+    (shown.top.is_some(), shown.foot.is_some())
+}
+
+/// What the MASTER knob sets on the screen, in four steps from the left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Stepped {
+    /// Off, 25, 50, 100%.
+    Light,
+    /// One of `MIDDLE`.
+    Main,
+    /// No strip, the upper one (on both steps in the middle), both.
+    Strips,
+}
+
+/// What the MASTER knob puts in the middle, from the left. The same order as in src/js/master.js.
+const MIDDLE: [&str; 4] = ["clock", "calendar", "picture", "jacket"];
+
+/// The settings with `what` at `step`; the same names as in src/js/lcd-state.js.
+fn at_step(saved: &Value, what: Stepped, step: u8) -> Value {
+    let mut set = filled(&or_first(saved));
+    match what {
+        Stepped::Light if step == 0 => {
+            if let Some(light) = set["light"].as_u64().filter(|v| *v <= 2) {
+                set["lit"] = json!(light);
+            }
+            set["light"] = json!("off");
+        }
+        Stepped::Light => {
+            let light = 3 - step.min(3);
+            set["light"] = json!(light);
+            set["lit"] = json!(light);
+        }
+        // The time in a strip gives way to the clock when it is drawn. It is not taken away here,
+        // so it is there again with the next step.
+        Stepped::Main => set["main"] = json!(MIDDLE[usize::from(step.min(3))]),
+        Stepped::Strips => {
+            // With one strip in use there is only that: hidden on the left half, there on the right.
+            let (top, foot) = if strips(&set) == (true, true) {
+                (step == 0, step < 3)
+            } else {
+                (step < 2, step < 2)
+            };
+            set["topHidden"] = json!(top);
+            set["footHidden"] = json!(foot);
+        }
+    }
+    set
+}
+
+/// Sets it for the MASTER knob, and tells the window for the screen when it is open.
+pub fn set_by_step(what: Stepped, step: u8) -> Result<(), String> {
+    let lcd = LCD.get().ok_or("ディスプレイの準備ができていません")?;
+    let mut now = Value::Null;
+    let mut others = false;
+    let saved = lcd.store_with(|store| {
+        let next = at_step(&store.settings, what, step);
+        others = strips(&store.settings) != strips(&next);
+        store.settings = next;
+        now = store.settings.clone();
+    });
+    lcd.hear_front();
+    nudge();
+    if others {
+        lcd.emit("main", "lcd-status", ()); // no new picture tells it while the screen is off
+    }
+    lcd.emit(crate::LCD_WINDOW, "lcd-switched", &now);
+    saved
+}
+
+/// `saved` with the strips the MASTER knob left out there again, or `None` when it left out none.
+fn with_strips(saved: &Value) -> Option<Value> {
+    let hidden = ["topHidden", "footHidden"].map(|key| saved.get(key) == Some(&json!(true)));
+    if hidden == [false, false] {
+        return None;
+    }
+    let mut set = saved.clone();
+    set["topHidden"] = json!(false);
+    set["footHidden"] = json!(false);
+    Some(set)
+}
+
+/// Shows the strips as they were chosen. For when the MASTER knob does not set them any more:
+/// nothing else would bring back what it left out.
+pub fn show_strips() -> Result<(), String> {
+    let lcd = LCD.get().ok_or("ディスプレイの準備ができていません")?;
+    let Some(now) = with_strips(&lcd.store().settings) else {
+        return Ok(());
+    };
+    let saved = lcd.store_with(|store| store.settings = now.clone());
+    nudge();
+    lcd.emit(crate::LCD_WINDOW, "lcd-switched", &now);
     saved
 }
 
@@ -1513,6 +1715,113 @@ mod sleep {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_the_window_changes_nothing() {
+        let old = json!({"top": "profile", "main": "clock", "light": 1});
+        let mut saved = filled(&old);
+        (saved["topHidden"], saved["footHidden"]) = (json!(false), json!(false));
+        assert!(is_same(&old, &saved));
+        assert!(!is_same(&json!([]), &json!([])));
+        saved["topHidden"] = json!(true);
+        assert!(!is_same(&old, &saved));
+    }
+
+    #[test]
+    fn a_file_of_a_strange_shape_shows_what_a_new_one_does() {
+        for odd in [json!([]), json!("x"), json!(3), json!(true)] {
+            assert_eq!(strips(&odd), strips(&Value::Null));
+            assert_eq!(
+                at_step(&odd, Stepped::Light, 1),
+                at_step(&Value::Null, Stepped::Light, 1)
+            );
+        }
+    }
+
+    #[test]
+    fn the_first_turn_leaves_nothing_out() {
+        for what in [Stepped::Light, Stepped::Main, Stepped::Strips] {
+            let set = at_step(&Value::Null, what, 1);
+            assert_eq!(filled(&set), set);
+        }
+        // What an earlier version left out does not change what is shown.
+        assert_eq!(filled(&json!({"main": "clock"}))["top"], Value::Null);
+        assert_eq!(filled(&Value::Null), Value::Null);
+    }
+
+    #[test]
+    fn the_strips_come_back_as_they_were_chosen() {
+        let set = json!({"top": "date", "main": "jacket", "foot": "song", "light": 1});
+        assert_eq!(with_strips(&set), None);
+        assert_eq!(with_strips(&Value::Null), None);
+        for step in [0, 1] {
+            let back = with_strips(&at_step(&set, Stepped::Strips, step)).unwrap();
+            assert_eq!(back, at_step(&set, Stepped::Strips, 3));
+            assert_eq!(with_strips(&back), None);
+        }
+    }
+
+    #[test]
+    fn the_knob_sets_the_brightness_and_the_strips() {
+        let set =
+            json!({"top": "date", "main": "picture", "foot": "song", "light": 1, "full": false});
+        let light = |step| at_step(&set, Stepped::Light, step)["light"].clone();
+        assert_eq!(
+            [0, 1, 2, 3].map(light),
+            [json!("off"), json!(2), json!(1), json!(0)]
+        );
+        let off = at_step(&set, Stepped::Light, 0);
+        assert_eq!(off["lit"], json!(1));
+        // Off already: the brightness to come back to is not lost.
+        assert_eq!(at_step(&off, Stepped::Light, 0), off);
+
+        for (step, top, foot) in [
+            (0, true, true),
+            (1, false, true),
+            (2, false, true),
+            (3, false, false),
+        ] {
+            let after = at_step(&set, Stepped::Strips, step);
+            assert_eq!(
+                (&after["topHidden"], &after["footHidden"]),
+                (&json!(top), &json!(foot))
+            );
+            // What was chosen is kept for the way back.
+            for key in ["top", "foot", "full", "light"] {
+                assert_eq!(after[key], set[key]);
+            }
+        }
+        // With one of them alone: there, or not.
+        for one in [json!({"top": "date"}), json!({"foot": "song", "top": null})] {
+            let hidden = [0, 1, 2, 3].map(|step| {
+                let after = at_step(&one, Stepped::Strips, step);
+                assert_eq!(after["topHidden"], after["footHidden"]);
+                after["topHidden"] == json!(true)
+            });
+            assert_eq!(hidden, [true, true, false, false]);
+        }
+        // Hidden or not, they are in use; never set, only the upper one is.
+        assert_eq!(strips(&at_step(&set, Stepped::Strips, 0)), (true, true));
+        assert_eq!(strips(&json!({"foot": "song"})), (false, true));
+        assert_eq!(strips(&Value::Null), (true, false));
+        // What the middle shows. The time in a strip comes back after the clock.
+        let main = |step| at_step(&set, Stepped::Main, step);
+        assert_eq!([0, 1, 2, 3].map(|s| main(s)["main"].clone()), MIDDLE);
+        assert_eq!(strips(&main(0)), (false, true));
+        let after = at_step(&main(0), Stepped::Main, 3);
+        assert_eq!(
+            (&after["top"], strips(&after)),
+            (&json!("date"), (true, true))
+        );
+        // A screen that is off stays off.
+        assert_eq!(at_step(&off, Stepped::Strips, 3)["light"], json!("off"));
+        // Never set.
+        let first = at_step(&Value::Null, Stepped::Light, 0);
+        assert_eq!(
+            (&first["main"], &first["light"]),
+            (&json!("clock"), &json!("off"))
+        );
+    }
 
     #[test]
     fn imported_picture_is_a_centered_square_on_black() {
@@ -1848,6 +2157,24 @@ mod tests {
         std::fs::write(&path, imported).unwrap();
         store.let_go(&path).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), imported);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn what_could_not_be_saved_is_written_before_the_file_is_read_or_replaced() {
+        let dir = std::env::temp_dir().join(format!("patty-lcd-flush-{}", std::process::id()));
+        let path = dir.join("lcd.json");
+        let mut store = Store::default();
+        // No folder yet: it cannot be written.
+        assert!(store.change(&path, |s| s.leds = true).is_err());
+        assert!(store.flush(&path).is_err());
+        assert!(store.hold(&path).is_err());
+        assert!(!store.held);
+
+        std::fs::create_dir_all(&dir).unwrap();
+        store.hold(&path).unwrap();
+        assert!(store.held);
+        assert!(Store::load(&path).leds);
         std::fs::remove_dir_all(&dir).ok();
     }
 

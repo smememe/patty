@@ -1,9 +1,9 @@
+import { readFileSync } from 'node:fs';
 // node --test tests/float.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createFloatSync, floatBinding, floatEdge, floatHits, floatIconIds, floatSheet, floatSheets, floatShows } from '../src/js/float.js';
-import { knobOnSheet } from '../src/js/preset.js';
-import { DEVICE_THEMES } from '../src/js/device-themes.js';
+import { SCREEN_RIM } from '../src/js/render.js';
+import { createFloatSync, floatBinding, floatHits, floatIconIds, floatScreen, floatShows } from '../src/js/float.js';
 import { printDisplayEntry } from '../src/js/cheatsheet.js';
 import { actionText, availableActionTypes, availableStepTypes, blankAction, isComplete, isKnobKey, knobVolume } from '../src/js/actions-ui.js';
 
@@ -25,30 +25,11 @@ test('floatBinding reads only the chosen profile', () => {
   assert.deepEqual(floatIconIds(c), ['i1', 'i2']);
 });
 
-test('where the knob is on a side without a set, there is a sheet with the knob there and the set in use', () => {
+test('each device has one sheet for a profile, with the set it uses', async () => {
   const c = make();
-  c.profiles[0].actionSets = { fm1: { on: ['top', 'right'], off: ['left'], names: {}, home: 'left' } };
-  c.profiles[0].bindings['@top:fm1/a'] = { label: 'T' };
-  assert.deepEqual(floatSheets(c, 'fm1'), ['common', '@top:common', '@right:common', '@left:common', 'app:x']);
-  const { preset, at } = floatSheet(c, '@left:common', 'fm1');
-  assert.deepEqual([preset, at], ['top', 'left']);
-  assert.deepEqual(floatBinding(c, '@left:common', 'fm1/a'), { label: 'T' });
-  assert.deepEqual(knobOnSheet(floatSheet(c, '@left:common', 'fm1').sets, preset, at), { used: 'top', title: 'Top', at: 'left' });
-  // On again it is a sheet of its own, and nothing is missing.
-  c.profiles[0].actionSets.fm1.off = [];
-  assert.deepEqual(floatSheets(c, 'fm1'), ['common', '@top:common', '@right:common', 'app:x']);
-  // With one that can be used there is nothing to show.
-  c.profiles[0].actionSets.fm1 = { on: ['top'], off: ['left'], names: {}, home: 'left' };
-  assert.deepEqual(floatSheets(c, 'fm1'), ['common', '@top:common', 'app:x']);
-});
-
-test('each device has a sheet for each of its own action sets', async () => {
-  const c = make();
-  c.profiles[0].actionSets = { 'smc-1': { on: ['top'], off: ['right'], names: {} } };
+  c.profiles[0].actionSets = { 'smc-1': { on: ['top'], off: ['left'], names: {} } };
   c.profiles[0].bindings['@top:smc-1/a'] = { label: '2' };
-  assert.deepEqual(floatSheets(c, 'fm1'), ['common', 'app:x']);
-  assert.deepEqual(floatSheets(c, 'smc-1'), ['common', '@top:common', 'app:x']);
-  assert.deepEqual(floatBinding(c, '@top:common', 'smc-1/a'), { label: '2' });
+  assert.deepEqual(floatBinding(c, 'common', 'smc-1/a'), { label: '2' });
   const sent = [], told = [];
   const sync = createFloatSync({
     getConfig: () => c,
@@ -60,8 +41,8 @@ test('each device has a sheet for each of its own action sets', async () => {
   });
   sync.setOn(true);
   await tick(30);
-  assert.deepEqual(told[0], ['common', 'app:x', 'smc-1/@top:common']);
-  assert.deepEqual(sent.sort(), ['fm1 app:x', 'fm1 common', 'smc-1 @top:common', 'smc-1 app:x', 'smc-1 common']);
+  assert.deepEqual(told[0], ['common', 'app:x']);
+  assert.deepEqual(sent.sort(), ['fm1 app:x', 'fm1 common', 'smc-1 app:x', 'smc-1 common']);
 });
 
 test('pictures are made while off too, and only the changed ones again', async () => {
@@ -199,7 +180,7 @@ test('memo action is macOS only, complete at once, and not offered in macros', (
   assert.equal(availableStepTypes({}).some(t => t.id === 'memo'), false);
   assert.deepEqual(blankAction('memo'), { type: 'memo' });
   assert.equal(isComplete(blankAction('memo')), true);
-  assert.equal(actionText(blankAction('memo')), 'ウィンドウ');
+  assert.equal(actionText(blankAction('memo')), 'フロートメモ');
 });
 
 test('WIP picture action is offered behind the more button, complete at once, and not in macros', () => {
@@ -218,7 +199,7 @@ test('an untitled floating window shows its icon instead of its name, on paper a
   const plain = printDisplayEntry({ press: memo, longPress: memo }, text);
   assert.deepEqual([plain.tap, plain.icon, plain.long, plain.longIcon], [null, 'floating-window', null, 'floating-window']);
   const knob = printDisplayEntry({ press: memo }, text, null, { textOnly: isKnobKey('fm1/knob.1:cw') });
-  assert.deepEqual([knob.tap, knob.icon], ['ウィンドウ', null]);
+  assert.deepEqual([knob.tap, knob.icon], ['フロートメモ', null]);
   const titled = printDisplayEntry({ press: memo, label: '漢字' }, text);
   assert.deepEqual([titled.tap, titled.icon], ['漢字', null]);
   const key = printDisplayEntry({ press: { type: 'key', key: 'KeyP', mods: [] } }, text);
@@ -232,30 +213,89 @@ test('music is the last kind of action offered', () => {
 
 test('a knob only offers shortcuts, menus and the volume', () => {
   const all = { allowMusic: true, allowFloat: true, knob: true };
-  assert.deepEqual(availableActionTypes({ ...all, allowMenu: true }).map(t => t.id), ['key', 'menu', 'music']);
-  assert.deepEqual(availableActionTypes({ ...all, allowMenu: false }).map(t => t.name), ['ショートカット', '音量']);
+  assert.deepEqual(availableActionTypes({ ...all, allowMenu: true }).map(t => t.id), ['key', 'menu', 'mouse', 'music']);
+  assert.deepEqual(availableActionTypes({ ...all, allowMenu: false }).map(t => t.name), ['ショートカット', 'マウス', '音量']);
   assert.deepEqual([knobVolume('fm1/knob.KNOB1:cw').key, knobVolume('fm1/knob.KNOB1:ccw').key], ['volumeUp', 'volumeDown']);
 });
 
-test('floatHits finds the assigned controls, both titles of a knob, and the buttons of the action sets', () => {
+test('floatScreen is the inside of the rim of the screen, and only for a device with one', () => {
+  const svg = { getAttribute: () => '10 20 400 200' };
+  const rim = SCREEN_RIM / 2;
+  const layout = { shapes: [{ style: 'body', x: 0, y: 0, w: 400, h: 200 }, { style: 'dashed', x: 110 - rim, y: 70 - rim, w: 100 + 2 * rim, h: 100 + 2 * rim }] };
+  assert.deepEqual(floatScreen(svg, layout), { x: 0.25, y: 0.25, w: 0.25, h: 0.5 });
+  assert.equal(floatScreen(svg, { shapes: [layout.shapes[0]] }), null);
+});
+
+test('floatHits finds the assigned controls, and both titles of a knob', () => {
   const face = (tagName, attrs) => ({ tagName, getAttribute: n => attrs[n] });
-  const control = (id, f) => ({ getAttribute: () => id, querySelector: () => f });
+  const split = ['key.2'];
+  const control = (id, f) => ({ getAttribute: () => id, querySelector: s => (s === '.face-long' ? (split.includes(id) ? f : null) : f) });
   const svg = {
     getAttribute: () => '10 20 100 200',
-    querySelectorAll: selector => (selector === '[data-set]' ? [face('rect', { 'data-set': 'top', x: 20, y: 30, width: 20, height: 10 })] : [
+    querySelectorAll: () => [
       control('key.1', face('rect', { x: 20, y: 40, width: 30, height: 50, rx: 5 })),
       control('key.2', face('rect', { x: 60, y: 40, width: 30, height: 50, rx: 5 })),
       control('knob.A', face('circle', { cx: 60, cy: 100, r: 20 })),
-    ]),
+    ],
   };
   const titles = { 'key.1': { tap: null, icon: 'x' }, 'knob.A:ccw': { tap: 'A' } };
   const hits = floatHits(svg, 'fm1', k => titles[k] ?? null);
-  assert.deepEqual(hits.map(h => h.key), ['fm1/key.1', 'fm1/knob.A:ccw', 'fm1/set:top']);
-  assert.deepEqual(hits[2], { key: 'fm1/set:top', x: 0.1, y: 0.025, w: 0.2, h: 0.1, r: 0.05 });
+  assert.deepEqual(hits.map(h => h.key), ['fm1/key.1', 'fm1/knob.A:ccw', 'fm1/knob.A:ccw']);
+  // A name without an action cannot be pressed; the other half of the button still can.
+  const grey = { 'key.1': { tap: 'A', tapNoAction: true }, 'key.2': { tap: 'A', tapNoAction: true, long: 'B' }, 'knob.A:cw': { tap: 'A', tapNoAction: true } };
+  assert.deepEqual(floatHits(svg, 'fm1', k => grey[k] ?? null).map(h => h.key), ['fm1/key.2']);
+  // Drawn in two halves, each runs its own; on a dark control the shade is light.
+  const both = floatHits(svg, 'fm1', k => (k === 'key.2' ? { tap: 'A', long: 'B' } : null), { key: '#3A3533' });
+  const half = { key: 'fm1/key.2', x: 0.5, w: 0.3, h: 0.125, r: 0.05, light: true };
+  assert.deepEqual(both.slice(0, 2), [{ ...half, y: 0.1, half: 'top' }, { ...half, y: 0.225, half: 'bottom' }]);
+  const only = long => floatHits(svg, 'fm1', k => (k === 'key.2' ? { tap: 'A', long: 'B', longNoAction: !long, tapNoAction: long } : null)).map(h => h.half);
+  assert.deepEqual([only(true), only(false)], [['bottom'], ['top']]);
   assert.deepEqual(hits[0], { key: 'fm1/key.1', x: 0.1, y: 0.1, w: 0.3, h: 0.25, r: 0.05 });
   // Below the knob, centred on it.
   assert.ok(Math.abs(hits[1].x + hits[1].w / 2 - 0.5) < 1e-9);
   assert.ok(hits[1].y * 200 + 20 > 120);
+});
+
+test('the sides of a knob run its directions, with a gap to the next knob', () => {
+  const layout = JSON.parse(readFileSync(new URL('../src/layouts/fm1.json', import.meta.url)));
+  const at = (knobs, assigned, theme) => {
+    const svg = {
+      getAttribute: () => '0 0 1000 1000',
+      querySelectorAll: s => (s === '[data-set]' ? [] : knobs.map(k => ({
+        getAttribute: () => k.id,
+        querySelector: q => (q === '.face' ? { tagName: 'circle', getAttribute: a => ({ cx: k.x, cy: k.y, r: k.r })[a] } : null),
+      }))),
+    };
+    const hits = floatHits(svg, 'fm1', assigned, theme);
+    const find = (x, y) => hits.find(h => x / 1000 >= h.x && x / 1000 < h.x + h.w && y / 1000 >= h.y && y / 1000 < h.y + h.h)?.key.replace('fm1/knob.', '') ?? null;
+    return { hits, find };
+  };
+  const knobs = layout.controls.filter(c => c.kind === 'knob');
+  const { hits, find } = at(knobs, id => (id.startsWith('knob.MASTER') ? null : { tap: 'とても長い名前のアクション' }));
+  for (const { id, x, y, inactive } of knobs) {
+    const name = id.replace('knob.', '');
+    const [cw, ccw] = inactive ? [null, null] : [`${name}:cw`, `${name}:ccw`];
+    // As far out as the knob is wide, and no further.
+    assert.deepEqual([1, 39, 41].map(d => find(x + d, y)), [cw, cw, null], name);
+    assert.deepEqual([1, 39, 41].map(d => find(x - d, y)), [ccw, ccw, null], name);
+    // A title runs what it says on both sides.
+    assert.deepEqual([find(x - 20, y + 33), find(x + 20, y + 33)], [cw, cw], name);
+    assert.deepEqual([find(x - 20, y + 48), find(x + 20, y + 48)], [ccw, ccw], name);
+  }
+  const overlap = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 1e-9 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1e-9;
+  assert.ok(hits.every((a, i) => hits.slice(i + 1).every(b => !overlap(a, b))));
+  // Knobs close together reach less far, and a direction without an action does not react.
+  const close = at([{ id: 'knob.A', x: 100, y: 100, r: 20 }, { id: 'knob.B', x: 160, y: 100, r: 20 }], id => (id === 'knob.A:ccw' ? { tap: 'A', tapNoAction: true } : { tap: 'A' }), { body: '#222222' });
+  assert.deepEqual([90, 110, 130, 150, 170].map(x => close.find(x, 100)), [null, 'A:cw', null, 'B:ccw', 'B:cw']);
+  // MASTER runs nothing, whatever is left in the settings for it.
+  assert.deepEqual(at(knobs.filter(k => k.id === 'knob.MASTER'), () => ({ tap: 'A' })).hits, []);
+  // An icon before the name can be pressed as well.
+  const wide = more => at([{ id: 'knob.A', x: 100, y: 100, r: 20 }], () => ({ tap: 'コピー', ...more })).hits[0].w * 1000;
+  assert.equal(Math.round(wide({ icon: 'copy' }) - wide({})), 17);
+  // The title of a knob comes first, then its side.
+  assert.deepEqual(close.hits.slice(0, 2).map(h => Boolean(h.overKnob)), [false, true]);
+  // On a dark body, darkening would not show.
+  assert.ok(close.hits.every(h => h.light));
 });
 
 test('floatShows follows the chosen devices, or the first one when none is there', () => {
@@ -268,14 +308,6 @@ test('floatShows follows the chosen devices, or the first one when none is there
   assert.deepEqual(up({ on: true, devices: ['gone'] }), [true, false]);
   assert.equal(floatShows({ on: true, devices: ['gone'] }, devices, 'gone'), false);
   assert.equal(floatShows({ on: true, devices: [] }, [], 'fm1'), false);
-});
-
-test('floatEdge follows the body, and every colour of a device has an edge', () => {
-  const layout = { shapes: [{ type: 'rect', style: 'body', x: 20, y: 20, w: 96, h: 76, r: 10 }] };
-  const edge = floatEdge(layout, { bodyDepth: 20, pressableEdge: '#FF6A2B' });
-  assert.deepEqual(edge, { color: 0xFF6A2B, x: 0.02, y: 0.02, w: 0.96, h: 0.96, r: 0.1 });
-  assert.equal(floatEdge({ shapes: [] }, { pressableEdge: '#FF6A2B' }), null);
-  for (const t of Object.values(DEVICE_THEMES).flat()) assert.match(t.pressableEdge, /^#[0-9A-F]{6}$/);
 });
 
 test('what the backend refuses stays a draft instead of being sent', () => {

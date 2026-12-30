@@ -21,20 +21,24 @@ function splitLineColor(atHex) {
   return `rgba(${(n >> 16) & 0xff}, ${(n >> 8) & 0xff}, ${n & 0xff}, 0.35)`;
 }
 
+/** `taken` is the button being dragged, or the side of it: the colour of the keys, dark enough for white text (or `takenInk`) and to stand apart from `key` and `off`.
+ * `restOpacity` is for the text on the other side of it, where that would be as dark or as light as the text on the side taken. */
 function makeTheme(raw) {
   return {
     ...raw,
     bodySide: raw.bodySide ?? darkenHex(raw.body, 0.78),
     assignedSide: raw.assignedSide ?? darkenHex(raw.key, 0.46),
     offSide: raw.offSide ?? darkenHex(raw.off, 0.6),
+    takenSide: darkenHex(raw.taken, 0.6),
+    takenInk: raw.takenInk ?? '#FFFFFF',
+    restOpacity: raw.restOpacity ?? 1,
+    takenSplit: splitLineColor(raw.takenInk ?? '#FFFFFF'),
     splitLine: splitLineColor(raw.at),
     selectRing: raw.selectRing ?? raw.at,
     bodySelectRing: raw.bodySelectRing ?? raw.ink,
     bodyUnassignedSelectRing: raw.bodyUnassignedSelectRing ?? raw.bodySelectRing ?? raw.ink,
     hoverOpacity: raw.hoverOpacity ?? 0.45,
     swatch: raw.swatch ?? [raw.body, raw.key],
-    // Around the cheat sheet on screen while its buttons can be pressed.
-    pressableEdge: raw.pressableEdge ?? '#FF6A2B',
   };
 }
 
@@ -67,12 +71,12 @@ export const DEVICE_THEMES = {
     makeTheme({
       ...FM1_COMMON,
       id: 'orange-orange',
-      pressableEdge: '#FFD23F',
       label: 'オレンジ×オレンジ',
       body: '#FF6A2B',
       panel: '#E24A12',
       key: '#FF9965',
       assignedSide: darkenHex('#FF8A3D', 0.46),
+      taken: '#B83C0C',
       off: '#EE9A78',
       at: '#4A1B06',
       ink: '#FFFFFF',
@@ -82,12 +86,12 @@ export const DEVICE_THEMES = {
     makeTheme({
       ...FM1_COMMON,
       id: 'pink-purple',
-      pressableEdge: '#C45CFF',
       label: 'ピンク×紫',
       body: '#EA9EDC',
       panel: '#A470D5',
       key: '#CE9FED',
       assignedSide: darkenHex('#B463F2', 0.46),
+      taken: '#7A45AD',
       off: '#B795D3',
       at: '#32104B',
       ink: '#4A1F40',
@@ -97,11 +101,11 @@ export const DEVICE_THEMES = {
     makeTheme({
       ...FM1_COMMON,
       id: 'white-blue',
-      pressableEdge: '#2E9BFF',
       label: '白×青',
       body: '#F0E8DD',
       panel: '#4C7090',
       key: '#7C99BB',
+      taken: '#34526D',
       off: '#9AACBA',
       at: '#14293B',
       ink: '#3A2E24',
@@ -111,12 +115,12 @@ export const DEVICE_THEMES = {
     makeTheme({
       ...FM1_COMMON,
       id: 'white-mint',
-      pressableEdge: '#1FD6A0',
       label: '白×ミント',
       body: '#F0E8DD',
       panel: '#3FC79A',
       key: '#7CE3BF',
       assignedSide: '#3E6457',
+      taken: '#1E7D5E',
       off: '#8FD0B8',
       at: '#0F3D2E',
       ink: '#3A2E24',
@@ -126,12 +130,12 @@ export const DEVICE_THEMES = {
     makeTheme({
       ...FM1_COMMON,
       id: 'white-purple',
-      pressableEdge: '#B455FF',
       label: '白×紫',
       body: '#F0E8DD',
       panel: '#A470D5',
       key: '#CE9FED',
       assignedSide: darkenHex('#B463F2', 0.46),
+      taken: '#7A45AD',
       off: '#B795D3',
       at: '#32104B',
       ink: '#3A2E24',
@@ -146,6 +150,7 @@ export const DEVICE_THEMES = {
       panel: '#6A625E',
       key: '#564E4B',
       assignedSide: darkenHex('#4A4542', 0.46),
+      taken: '#2F2A28',
       off: '#857E78',
       at: '#FFFFFF',
       ink: '#3A2E24',
@@ -156,12 +161,12 @@ export const DEVICE_THEMES = {
     makeTheme({
       ...FM1_COMMON,
       id: 'black-mint',
-      pressableEdge: '#4DF0BE',
       label: '黒×ミント',
       body: '#6E6662',
       panel: '#3FC79A',
       key: '#7CE3BF',
       assignedSide: '#3E6457',
+      taken: '#1E7D5E',
       off: '#8FD0B8',
       at: '#0F3D2E',
       ink: '#FFFFFF',
@@ -174,6 +179,10 @@ export const DEVICE_THEMES = {
       body: '#6E6662',
       panel: '#544D4A',
       key: '#3A3533',
+      // Darker keys would look the same: the light colour of the other devices.
+      taken: '#F0E8DD',
+      takenInk: '#3A2E24',
+      restOpacity: 0.6,
       off: '#958D87',
       at: '#FFFFFF',
       ink: '#FFFFFF',
@@ -187,6 +196,7 @@ export const DEVICE_THEMES = {
       label: '白×白',
       body: '#FDFDFA',
       key: '#FFFFFE',
+      taken: '#776F69',
       off: '#E2E6EA',
       at: '#3A2E24',
       ink: '#3A2E24',
@@ -205,6 +215,8 @@ export const DEVICE_THEMES = {
       label: '黒×黒',
       body: '#4A4542',
       key: '#7A726D',
+      taken: '#2A2624',
+      restOpacity: 0.6,
       off: '#5F5854',
       at: '#FFFFFF',
       ink: '#FFFFFF',
@@ -220,6 +232,7 @@ export const DEVICE_THEMES = {
       label: '黒×白',
       body: '#4A4542',
       key: '#FFFFFF',
+      taken: '#776F69',
       off: '#E2E6EA',
       at: '#3A2E24',
       ink: '#FFFFFF',

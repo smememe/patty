@@ -1,9 +1,9 @@
 //! Inputs to the device renderer, owned by the tick thread.
 
-use super::draw::{self, Foot, Icon, Knob, Label, Main, Moment, Settings, Top};
+use super::draw::{self, Foot, Icon, Label, Main, Moment, Settings, Top};
 use super::{DIMMEST, LCD, Lcd, Picture, nudge};
 use crate::{config::COMMON_PROFILE, icons, music, runtime::Shared};
-use image::{ImageEncoder, RgbaImage};
+use image::RgbaImage;
 use serde_json::{Value, json};
 use std::sync::{
     Arc,
@@ -167,6 +167,20 @@ pub(super) struct Device {
     last: Option<(Settings, Option<Moment>, u8)>,
 }
 
+/// Whether the song has to be known: the device shows it, or the window for the screen does, which
+/// shows the strips as they were chosen also while the MASTER knob leaves them out.
+fn needs_song(saved: &Value, window_open: bool) -> bool {
+    let shows = |set: &Value| {
+        let set = Settings::from_json(set);
+        !set.off
+            && (set.main == Some(Main::Jacket)
+                || set.top == Some(Top::Song)
+                || set.foot == Some(Foot::Song))
+    };
+    let saved = super::or_first(saved);
+    shows(&saved) || (window_open && super::with_strips(&saved).is_some_and(|all| shows(&all)))
+}
+
 impl Device {
     fn profile(&mut self, lcd: &Lcd) -> (String, Option<String>, Option<Icon>) {
         if let Some(id) = lcd.front_profile() {
@@ -197,30 +211,7 @@ impl Device {
         ("標準".into(), Some(image_url(bytes)), Some(icon))
     }
 
-    /// Where the MASTER knob is, when the profile of the app in front has presets (A-07).
-    fn knob(&self, lcd: &Lcd) -> Option<Knob> {
-        if !lcd.has_master() {
-            return None;
-        }
-        let shared = lcd.app.try_state::<Arc<Shared>>()?;
-        let rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
-        let id = self.profile_id.as_deref().unwrap_or(COMMON_PROFILE);
-        // The one that was just deleted: the common one is shown, as in `profile`.
-        let profile = (rt.config.profile(id)).or_else(|| rt.config.profile(COMMON_PROFILE))?;
-        let used = profile.side_in_use(profile.knob_device()?, rt.side());
-        Some(Knob {
-            at: rt.side().unwrap_or(used),
-            used,
-        })
-    }
-
-    fn draw_frame(
-        &self,
-        settings: &Settings,
-        now: Moment,
-        profile: Label<'_>,
-        knob: Option<Knob>,
-    ) -> draw::Canvas {
+    fn draw_frame(&self, settings: &Settings, now: Moment, profile: Label<'_>) -> draw::Canvas {
         let screen = draw::screen(
             settings,
             now,
@@ -229,11 +220,12 @@ impl Device {
             self.cover.image.as_ref(),
             self.music.song["name"].as_str(),
         );
-        draw::draw(&screen.with_knob(settings, knob))
+        draw::draw(&screen)
     }
 
     pub(super) fn update(&mut self, lcd: &Lcd, active: bool) -> Duration {
-        let (settings, light, picture) = {
+        let window_open = lcd.app.get_webview_window(crate::LCD_WINDOW).is_some();
+        let (settings, light, picture, needs_song) = {
             let store = lcd.store();
             let saved = &store.settings;
             let settings = Settings::from_json(&super::or_first(saved));
@@ -248,21 +240,15 @@ impl Device {
                 None if index == 0 => Some("lcd-patty.png"),
                 None => None,
             };
-            (settings, light, picture.map(str::to_owned))
+            let needs_song = needs_song(saved, window_open);
+            (settings, light, picture.map(str::to_owned), needs_song)
         };
-        let delay = self.music.update(
-            active
-                && !settings.off
-                && (settings.main == Some(Main::Jacket)
-                    || settings.top == Some(Top::Song)
-                    || settings.foot == Some(Foot::Song)),
-        );
+        let delay = self.music.update(active && needs_song);
         if !active {
             return delay;
         }
         let (name, url, dots) = self.profile(lcd);
-        let knob = self.knob(lcd);
-        let live = json!({"knob": knob, "name":name, "image":url, "dots": dots.map(|i| if i == Icon::Laptop {"laptop"} else {"monitor"}), "song": self.music.song});
+        let live = json!({"name":name, "image":url, "dots": dots.map(|i| if i == Icon::Laptop {"laptop"} else {"monitor"}), "song": self.music.song});
         let live_changed = {
             let mut store = lcd.store();
             if store.profile == live {
@@ -272,7 +258,7 @@ impl Device {
                 true
             }
         };
-        if live_changed && lcd.app.get_webview_window(crate::LCD_WINDOW).is_some() {
+        if live_changed && window_open {
             lcd.emit(crate::LCD_WINDOW, "lcd-live", json!({"profile":live}));
         }
         self.icon.replace(url.as_deref());
@@ -297,14 +283,24 @@ impl Device {
             dots,
             ..Label::default()
         };
-        let canvas = self.draw_frame(&settings, now, profile, knob);
+        let canvas = self.draw_frame(&settings, now, profile);
         let pixels = Arc::new(canvas.rgb565());
         lcd.update(|state| {
             state.picture = Some(Picture { pixels, light });
             state.settled = false;
         });
         let blank = !settings.off && settings.main.is_none() && settings.foot.is_none();
-        *lcd.board.lock().unwrap_or_else(|p| p.into_inner()) = Some((Arc::new(canvas), blank));
+        if !put_on(
+            &mut lcd.board.lock().unwrap_or_else(|p| p.into_inner()),
+            canvas,
+            Marks {
+                blank,
+                off: settings.off,
+            },
+        ) {
+            return delay;
+        }
+        crate::float::screen_changed();
         if lcd.app.get_webview_window("main").is_some() {
             lcd.emit("main", "lcd-picture", ());
         }
@@ -312,40 +308,78 @@ impl Device {
     }
 }
 
+/// What the picture alone does not tell.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Marks {
+    /// Only the strip above is used.
+    blank: bool,
+    /// Set to off.
+    off: bool,
+}
+
+/// Replaces what is on `board`. False when that looks the same, as every minute without a clock: then the windows
+/// that show it have nothing to draw.
+fn put_on(
+    board: &mut Option<(Arc<draw::Canvas>, Marks)>,
+    canvas: draw::Canvas,
+    marks: Marks,
+) -> bool {
+    if (board.as_ref()).is_some_and(|(shown, was)| **shown == canvas && *was == marks) {
+        return false;
+    }
+    *board = Some((Arc::new(canvas), marks));
+    true
+}
+
 /// The picture as a data URL, whether only the strip above is used, whether its window is offered,
-/// what to tell about the firmware, with its name, and whether the MASTER knob can be used.
+/// what to tell about the firmware, with its name, whether the MASTER knob can be used, whether the
+/// screen is set to off, and whether the upper and the lower strip are in use.
 pub type Board = (
     Option<String>,
     bool,
     bool,
     Option<(super::FirmwareNotice, String)>,
     bool,
+    bool,
+    (bool, bool),
 );
 
 pub fn board() -> Result<Board, String> {
     let Some(lcd) = LCD.get() else {
-        return Ok((None, false, false, None, false));
+        let strips = super::strips(&Value::Null);
+        return Ok((None, false, false, None, false, false, strips));
     };
     let (shown, notice, master) = (lcd.shown(), lcd.firmware_notice(), lcd.has_master());
+    let strips = super::strips(&lcd.store().settings);
     let saved = lcd.board.lock().unwrap_or_else(|p| p.into_inner()).clone();
-    let Some((canvas, blank)) = saved else {
-        return Ok((None, false, shown, notice, master));
+    let Some((canvas, marks)) = saved else {
+        return Ok((None, false, shown, notice, master, false, strips));
     };
-    let mut bytes = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut bytes)
-        .write_image(
-            &canvas.rgba(),
-            draw::SIZE as u32,
-            draw::SIZE as u32,
-            image::ExtendedColorType::Rgba8,
-        )
-        .map_err(|e| e.to_string())?;
-    Ok((Some(image_url(&bytes)), blank, shown, notice, master))
+    let bytes = canvas.png()?;
+    let picture = Some(image_url(&bytes));
+    let blank = marks.blank;
+    Ok((picture, blank, shown, notice, master, marks.off, strips))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::ImageEncoder;
+
+    #[test]
+    fn a_song_in_a_hidden_strip_is_known_while_the_window_is_open() {
+        let hidden = json!({"main": "clock", "foot": "song", "footHidden": true});
+        assert!(!needs_song(&hidden, false));
+        assert!(needs_song(&hidden, true));
+        let shown = json!({"main": "clock", "foot": "song"});
+        assert!(needs_song(&shown, false) && needs_song(&shown, true));
+        for none in [
+            json!({"main": "clock", "topHidden": true, "footHidden": true}),
+            json!({"main": "clock", "foot": "song", "footHidden": true, "light": "off"}),
+        ] {
+            assert!(!needs_song(&none, true));
+        }
+    }
 
     #[test]
     fn device_and_preview_agree_without_a_window() {
@@ -362,7 +396,7 @@ mod tests {
             name: "Photoshop".into(),
             ..Label::default()
         };
-        let frame = d.draw_frame(&Settings::from_json(&settings), now, profile, None);
+        let frame = d.draw_frame(&Settings::from_json(&settings), now, profile);
         let preview = draw::preview::picture(
             &settings,
             [2026, 12, 21, 12, 30],
@@ -382,6 +416,49 @@ mod tests {
             })
             .collect();
         assert_eq!(frame.rgb565(), rgb565);
+    }
+
+    #[test]
+    fn only_a_picture_that_looks_different_is_put_on_the_board() {
+        let d = Device::default();
+        let mut board = None;
+        let mut minute = |settings: Value, minute| {
+            let now = Moment {
+                year: 2026,
+                month: 12,
+                day: 21,
+                hour: 12,
+                minute,
+            };
+            let settings = Settings::from_json(&settings);
+            put_on(
+                &mut board,
+                d.draw_frame(&settings, now, Label::default()),
+                Marks::default(),
+            )
+        };
+        let (still, clock) = (json!({"main": "picture"}), json!({"main": "clock"}));
+        assert!(minute(still.clone(), 30));
+        assert!(!minute(still.clone(), 31));
+        assert!(minute(clock.clone(), 31));
+        assert!(minute(clock, 32));
+        assert!(minute(still, 32));
+        // Whether it is blank is told too.
+        let canvas = || draw::Canvas::of_one_color([255; 3]);
+        let (blank, off) = (
+            Marks {
+                blank: true,
+                off: false,
+            },
+            Marks {
+                blank: false,
+                off: true,
+            },
+        );
+        assert!(put_on(&mut board, canvas(), Marks::default()));
+        assert!(put_on(&mut board, canvas(), blank));
+        assert!(!put_on(&mut board, canvas(), blank));
+        assert!(put_on(&mut board, canvas(), off));
     }
 
     #[test]
