@@ -1,14 +1,14 @@
 // The window that sets what the FM-1 screen shows, and its brightness.
 // The device and this preview share the Rust renderer.
-import { date, draw, SIZE } from './js/lcd-draw.js?v=46188eed';
-import { addPicture, asChosen, choose, covered, FIRST, focusAfterSync, isOff as off, PICTURES, readSettings, removePicture, screen, stripOptions } from './js/lcd-state.js?v=46188eed';
-import { loadLcdFonts, readImage } from './js/lcd-run.js?v=46188eed';
-import { ACCENT } from './js/accent.js?v=46188eed';
-import { isImeKey } from './js/keys.js?v=46188eed';
-import { blockBrowserKeys } from './js/browser-keys.js?v=46188eed';
-import { IMAGE_MAX_BYTES, IMAGE_TOO_LARGE, IMAGE_UNREADABLE } from './js/image-limits.js?v=46188eed';
-import { createUndo, losesPicture, typesText, undoKey } from './js/undo.js?v=46188eed';
-import { tr } from './js/i18n.js?v=46188eed';
+import { date, draw, SIZE } from './js/lcd-draw.js?v=16b6a90e';
+import { addPicture, asChosen, choose, covered, FIRST, focusAfterSync, isOff as off, PICTURES, readSettings, removePicture, screen, stripOptions } from './js/lcd-state.js?v=16b6a90e';
+import { loadLcdFonts, readImage } from './js/lcd-run.js?v=16b6a90e';
+import { ACCENT } from './js/accent.js?v=16b6a90e';
+import { isImeKey } from './js/keys.js?v=16b6a90e';
+import { blockBrowserKeys } from './js/browser-keys.js?v=16b6a90e';
+import { IMAGE_MAX_BYTES, IMAGE_TOO_LARGE, IMAGE_UNREADABLE } from './js/image-limits.js?v=16b6a90e';
+import { createUndo, losesPicture, typesText, undoKey } from './js/undo.js?v=16b6a90e';
+import { tr } from './js/i18n.js?v=16b6a90e';
 
 // [value, name, icon]
 const TILES = {

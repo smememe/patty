@@ -133,5 +133,8 @@ html { scroll-padding-top: 24px; }
 /* 説明書とバージョン情報はメニューが3つなので、スマホでも言語の切り替えを同じ段に置く */
 @media screen and (max-width: 767px) { .lang { position: static; margin-left: 12px; } }
 
+/* スマホで言語の切り替えもあるページは、入りきらないので Home を出さない (ロゴで戻れる) */
+@media (max-width: 480px) { header ul:has(+ .lang) li:first-child { display: none; } }
+
 .ic { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.2em; }
 .caution .ic { color: var(--point); }

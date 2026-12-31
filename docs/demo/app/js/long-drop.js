@@ -4,8 +4,8 @@
 // whichever they are, unless one of the buttons would end up with what A-02 forbids: a held key as its
 // long press, or a held key as its tap beside a long press.
 
-import { isBindingEmpty, LONG_FIELDS } from './actions-ui.js?v=46188eed';
-import { tr } from './i18n.js?v=46188eed';
+import { isBindingEmpty, LONG_FIELDS } from './actions-ui.js?v=16b6a90e';
+import { tr } from './i18n.js?v=16b6a90e';
 
 /** How long a button is held, without leaving it, before it splits and one side of it is taken instead of the whole; the same for the button it is kept over. */
 export const SIDE_HOLD_MS = 1000;

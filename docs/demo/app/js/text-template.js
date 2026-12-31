@@ -1,7 +1,7 @@
 // Dynamic local date/time placeholder expansion for Text actions.
 // Keep token set in sync with `src-tauri/src/actions.rs::expand_text_template`.
 
-import { lang, tr } from './i18n.js?v=46188eed';
+import { lang, tr } from './i18n.js?v=16b6a90e';
 
 const LONG_DATES = lang === 'ja' ? [
   { token: '{yyyy}年{MM}月{dd}日({weekday})', label: tr('日本語') },

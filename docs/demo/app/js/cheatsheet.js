@@ -1,11 +1,11 @@
 // Builds unified self-contained cheat sheet page SVGs shared by the preview modal,
 // OS printing, and 300dpi PNG export.
 
-import { untitledIcon } from './actions-ui.js?v=46188eed';
-import { deviceThemesForLayout, resolveDeviceTheme } from './device-themes.js?v=46188eed';
-import { ICONS } from './icon-data.js?v=46188eed';
-import { SCREEN_RIM, fit, renderLayout, textWidth, wrapTextLines } from './render.js?v=46188eed';
-import { tr } from './i18n.js?v=46188eed';
+import { untitledIcon } from './actions-ui.js?v=16b6a90e';
+import { deviceThemesForLayout, resolveDeviceTheme } from './device-themes.js?v=16b6a90e';
+import { ICONS } from './icon-data.js?v=16b6a90e';
+import { SCREEN_RIM, fit, renderLayout, textWidth, wrapTextLines } from './render.js?v=16b6a90e';
+import { tr } from './i18n.js?v=16b6a90e';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 

@@ -1,19 +1,19 @@
-import { checkedImageSize, IMAGE_UNREADABLE } from './js/image-limits.js?v=46188eed';
-import { pastedPicture, workSize } from './js/wip-limits.js?v=46188eed';
+import { checkedImageSize, IMAGE_UNREADABLE } from './js/image-limits.js?v=16b6a90e';
+import { pastedPicture, workSize } from './js/wip-limits.js?v=16b6a90e';
 import {
   INK_CELLS, WIP_FONTS, carrySpot, WIP_TEXT_SIZE, hitsInk, inkMap, clampSpot, drawWipParts, hitsSpot, isSnapped, keepStart, snapAngle, snapPlace, snapReach, spotBounds, turnSpot, usableParts, wipDay, wipFont, wipStampBox, wipTextBox, withToday,
-} from './js/wip-parts.js?v=46188eed';
-import { encodePsd } from './js/psd.js?v=46188eed';
-import { wipLayers } from './js/wip-layers.js?v=46188eed';
-import { LARGE_IN_LIST, SMALL_IN_LIST, WIP_STAMPS, WIP_TASTES, inLayers, retoned, stampFiles, stampSrc, stampTone, tonedTaste, usableTones } from './js/wip-tastes.js?v=46188eed';
-import { drawWithNoise } from './js/wip-noise.js?v=46188eed';
-import { createHistory } from './js/wip-history.js?v=46188eed';
-import { isCopyKey, isCutKey, typesText, undoKey } from './js/undo.js?v=46188eed';
-import { blockBrowserKeys } from './js/browser-keys.js?v=46188eed';
+} from './js/wip-parts.js?v=16b6a90e';
+import { encodePsd } from './js/psd.js?v=16b6a90e';
+import { wipLayers } from './js/wip-layers.js?v=16b6a90e';
+import { LARGE_IN_LIST, SMALL_IN_LIST, WIP_STAMPS, WIP_TASTES, inLayers, retoned, stampFiles, stampSrc, stampTone, tonedTaste, usableTones } from './js/wip-tastes.js?v=16b6a90e';
+import { drawWithNoise } from './js/wip-noise.js?v=16b6a90e';
+import { createHistory } from './js/wip-history.js?v=16b6a90e';
+import { isCopyKey, isCutKey, typesText, undoKey } from './js/undo.js?v=16b6a90e';
+import { blockBrowserKeys } from './js/browser-keys.js?v=16b6a90e';
 import {
   WIP_BORDER, WIP_SHAPES, clampWipView, drawWip, isSquareAngle, snapPictureAngle, wipPicturePixels, wipPictureSize, zoomWipView,
-} from './js/wip.js?v=46188eed';
-import { tr } from './js/i18n.js?v=46188eed';
+} from './js/wip.js?v=16b6a90e';
+import { tr } from './js/i18n.js?v=16b6a90e';
 
 const $ = id => document.getElementById(id);
 // デモ: 開いている間だけ覚える。閉じれば消える。
@@ -170,7 +170,7 @@ function showToast(message, onPicture) {
 function makeShrinker() {
   let worker;
   try {
-    worker = new Worker(new URL('./js/shrink-worker.js?v=46188eed', import.meta.url), { type: 'module' });
+    worker = new Worker(new URL('./js/shrink-worker.js?v=16b6a90e', import.meta.url), { type: 'module' });
   } catch (e) {
     console.error('縮小用の Worker を作れませんでした', e);
     return null;
@@ -1673,7 +1673,17 @@ async function save(type, [width, height], ext, { copy = false } = {}) {
       toastOnPicture(tr('クリップボードに保存しました'));
       return;
     }
-    const a = document.createElement('a');
+    // デモ: iPad の Safari は、重ねたページ (iframe) からのダウンロードを無視する。OS の共有画面で保存してもらう
+    if (/iPad|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) {
+      const files = [new File([blob], fileName, { type: blob.type })];
+      if (navigator.canShare?.({ files })) {
+        try { await navigator.share({ files }); return; } catch (e) {
+          if (e.name === 'AbortError') return; // 保存せずに閉じた
+          console.warn('共有画面を開けないので、ダウンロードにする', e);
+        }
+      }
+    }
+    const a = window.parent.document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = fileName;
     a.click();

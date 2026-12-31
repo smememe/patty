@@ -1,7 +1,7 @@
 // Device body & key colour themes for the on-screen board (task 56).
 // Cheat sheets can use them too; actual-size seals do not.
 
-import { tr } from './i18n.js?v=46188eed';
+import { tr } from './i18n.js?v=16b6a90e';
 
 export function darkenHex(hex, factor) {
   const m = /^#([0-9a-fA-F]{6})$/.exec(String(hex ?? '').trim());

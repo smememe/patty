@@ -1,6 +1,6 @@
 // The heavy work on pictures, away from the page so the page does not stop: shrinking, and finding the line around a figure.
-import { outlineLoops } from './outline.js?v=46188eed';
-import { shrinkPixels } from './resample.js?v=46188eed';
+import { outlineLoops } from './outline.js?v=16b6a90e';
+import { shrinkPixels } from './resample.js?v=16b6a90e';
 
 function shrink(bitmap, w, h) {
   const c = new OffscreenCanvas(bitmap.width, bitmap.height);
