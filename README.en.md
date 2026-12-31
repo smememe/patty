@@ -11,6 +11,9 @@ You can set shortcuts, menu commands and more on their buttons, pads, keys and k
 - Actions switch automatically to match the app you are using
 - The FM-1 display can show a clock, the album art of the song now playing, and more
 
+**Website**: https://smememe.github.io/patty/ <br>
+**Demo**: https://smememe.github.io/patty/demo/ (try it in your browser on a computer or iPad)
+
 <img src="docs/images/en/01_main.png" alt="Setting actions for the FM-1" width="800">
 
 **Contents**: [Supported devices](#supported-devices) · [System requirements](#system-requirements) · [Installation](#installation) · [How to use](#how-to-use) · [FM-1 display](#fm-1-display) · [FM-1 LED lights](#fm-1-led-lights) · [FM-1 MASTER knob](#fm-1-master-knob) · [Actions](#actions) · [Different actions for each app](#different-actions-for-each-app) · [Cheat sheet](#cheat-sheet) · [WIP Image](#wip-image-1) · [Adding and deleting devices](#adding-and-deleting-devices) · [Settings](#settings) · [Menu bar and system tray icon](#menu-bar-and-system-tray-icon) · [When Patty uses the internet](#when-patty-uses-the-internet) · [Troubleshooting](#troubleshooting) · [Uninstalling](#uninstalling) · [Problems and feedback](#problems-and-feedback) · [License](#license)

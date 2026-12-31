@@ -11,7 +11,8 @@
 - 使うアプリケーションごとに、アクションが自動で切り替わります
 - FM-1 のディスプレイに、時計や再生中の曲のジャケットなどを表示できます
 
-**ウェブサイト**: https://www.smeagol-kob.com/patty/
+**ウェブサイト**: https://www.smeagol-kob.com/patty/ <br>
+**デモ**: https://www.smeagol-kob.com/patty/demo/ (パソコンか iPad のブラウザで試せます)
 
 <img src="docs/images/01_main.png" alt="FM-1 のアクションを設定する画面" width="800">
 
