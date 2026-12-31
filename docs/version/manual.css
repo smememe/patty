@@ -1,0 +1,134 @@
+@charset "UTF-8";
+/* 説明書。色と書体は ../css/style.css (LP) の物を使う */
+body { background: var(--light); }
+html { scroll-padding-top: 24px; }
+
+.hero { --depth: 70px; position: relative; margin-bottom: var(--depth); padding: 76px 20px 0; background: var(--main); text-align: center; overflow-x: clip; }
+.hero h1 { position: relative; z-index: 2; }
+.hero p { position: relative; z-index: 2; margin: 6px 0 -14px; font-size: 1.25em; font-weight: 900; }
+.hero .curve { position: absolute; top: calc(100% - 1px); left: 0; width: 100%; height: var(--depth); overflow: visible; fill: var(--main); stroke: var(--point); stroke-width: 8px; }
+
+.page { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 56px; max-width: 1100px; margin: 0 auto; padding: 64px 20px 200px; }
+
+/* 目次 */
+.toc { position: sticky; top: 24px; align-self: start; max-height: calc(100vh - 48px); overflow-y: auto; padding: 18px 14px; border-radius: 20px; background: var(--base); font-size: 14px; }
+.toc p, .toc_sp nav p { margin: 14px 0 4px; padding: 0 12px; color: var(--point); font-size: 13px; font-weight: 700; line-height: 1.5; }
+/* まとまりの間の線 */
+.toc ul + p, .toc_sp nav ul + p { margin-top: 12px; padding-top: 12px; border-top: 2px solid var(--main); }
+.toc p:first-child, .toc_sp nav p:first-child { margin-top: 0; }
+.toc a, .toc_sp nav a { display: block; padding: 5px 12px; border-radius: 10px; color: var(--text); line-height: 1.45; text-decoration: none; }
+.toc a { padding-left: calc(12px + 1em); }   /* まとまりの名前より1文字下げる */
+.toc a:hover { background: #FFE8A6; color: var(--text); }
+.toc a.here { background: var(--main); font-weight: 700; }
+.toc_sp { display: none; }
+
+/* 本文 */
+.manual { font-size: 16px; line-height: 1.8; overflow-wrap: break-word; }
+.manual > :first-child { margin-top: 0; }
+.manual h2 { position: relative; margin: 88px 0 24px; padding-left: 26px; padding-bottom: 10px; border-bottom: 4px solid var(--main); font-size: 28px; font-weight: 900; line-height: 1.4; }
+.manual h2::before { content: ""; position: absolute; top: 3px; bottom: 13px; left: 0; width: 12px; border-radius: 3px; background: var(--point); }   /* 頭の縦の帯 */
+/* まとまりの変わり目 */
+.manual .part { margin: 96px 0 0; padding-top: 28px; border-top: 4px solid var(--point); color: var(--point); font-size: 16px; font-weight: 700; line-height: 1.5; }
+.manual .part + h2 { margin-top: 6px; }
+.manual h3 { margin: 48px 0 14px; padding-left: 14px; border-left: 6px solid var(--main); font-size: 20px; font-weight: 900; line-height: 1.4; }
+.manual h4 { margin: 40px 0 14px; padding: 6px 14px; border-radius: 8px; background: #FFF3CB; font-size: 17px; font-weight: 900; line-height: 1.5; }
+.manual p { margin: 0 0 16px; }
+.manual ul, .manual ol { margin: 0 0 20px; padding-left: 1.5em; }
+.manual ul { list-style: disc; }
+.manual ol { list-style: decimal; }
+.manual li { margin: 6px 0; }
+.manual :is(p, li, td) { text-wrap: pretty; }   /* 最後の行に1文字だけ残るのを減らす */
+.manual li::marker { color: var(--point); font-weight: 700; }
+.manual li > p { margin: 0; }
+.manual li ul, .manual li ol { margin: 4px 0 8px; }
+/* 補足の付くリスト: 話の切れ目 (親の項目の間) は広く、親と補足の間は狭く */
+.manual :is(ul, ol):has(> li > :is(ul, ol)):not(li *) > li + li { margin-top: 20px; }
+.manual li :is(ul, ol) { margin: 2px 0 0; }
+.manual li li { margin: 3px 0; }
+.manual td ul { margin: 0; padding-left: 1.2em; }
+.manual td li:first-child { margin-top: 0; }
+.manual td li:last-child { margin-bottom: 0; }
+.manual img { display: block; border-radius: 12px; }
+.manual p > a > img { margin: 8px 0 24px; }
+.manual code { padding: 2px 6px; border-radius: 6px; background: var(--base); color: inherit; font-size: .9em; }
+.manual .caution { list-style: none; margin: 14px 0 14px -1.5em; font-weight: 500; }
+.manual .caution ul { margin-bottom: 0; }
+
+/* 押すと開くまとまり */
+.fold { margin: 28px 0; border: 3px solid var(--main); border-radius: 16px; background: var(--light); }
+.fold summary { padding: 12px 18px; }
+/* 先頭の + と -。文字だと上下にずれるので、線で描く */
+.fold summary::before { content: ""; flex: none; width: 14px; height: 14px; background: linear-gradient(var(--point) 0 0) center / 14px 4px no-repeat, linear-gradient(var(--point) 0 0) center / 4px 14px no-repeat; }
+.fold[open] summary::before { background: linear-gradient(var(--point) 0 0) center / 14px 4px no-repeat; }
+.fold summary::after, .fold[open] summary::after { content: none; }
+.fold[open] summary { border-bottom: 3px solid var(--main); }
+.fold > div { padding: 18px 20px 4px; }
+
+.manual table { width: 100%; margin: 0 0 28px; border: 3px solid var(--main); border-collapse: separate; border-spacing: 0; border-radius: 16px; overflow: hidden; background: var(--light); font-size: 15px; line-height: 1.7; }
+.manual th { padding: 9px 16px; background: var(--main); font-weight: 700; text-align: left; }
+.manual td { padding: 12px 16px; border-top: 2px solid var(--base); vertical-align: top; }
+.manual tbody tr:first-child td { border-top: 0; }
+.manual .cols2 td:first-child { width: 32%; font-weight: 700; }
+.manual .cols3 td:first-child { font-weight: 700; white-space: nowrap; }
+/* 画面の画像。地がページの背景と近い色なので、縁を付ける。デバイスの形をした物には付けない */
+.manual img:not([src*="_float_"], [src*="_display_"], [src*="_buttons"], [src*="logo"]) { box-sizing: border-box; border: 3px solid var(--main); }
+/* 角の丸い画像は、縁の丸みを画像の角に合わせる (合わないと隙間が見える) */
+.manual img:is([src*="01_"], [src*="03_"], [src*="04_"], [src*="05_"], [src*="12_"], [src*="13_"]) { border-radius: 17px; }
+.manual img:is([src*="02_"], [src*="action_"]) { border-radius: 20px; }
+.manual img[src*="06_"] { border-radius: 27px; }
+.manual img[src*="_memo_"] { border-radius: 22px; }
+.manual .pics td, .manual .cols2.pics td:first-child { width: auto; }
+
+.btn { display: inline-block; margin: 4px 0; padding: 10px 24px; border-radius: 999px; background: var(--point); color: #fff; font-weight: 900; line-height: 1.5; text-decoration: none; white-space: nowrap; }
+.btn:hover { background: #D94A00; color: #fff; }
+.manual .pics { table-layout: fixed; }
+
+/* バージョン情報 */
+.versions { max-width: 800px; margin: 0 auto; padding: 64px 20px 200px; }
+.versions section + section { margin-top: 88px; }
+.versions h2::before { content: none; }
+.versions h2 { margin-top: 0; padding-left: 0; font-family: "Fredoka", sans-serif; font-size: 40px; font-weight: 600; line-height: 1.2; color: var(--point); }
+.versions h2 .tag { display: inline-block; padding: 6px 12px; border-radius: 8px; background: var(--main); font-size: 16px; line-height: 1.2; vertical-align: 8px; }
+.versions h2 .date { margin-left: 6px; color: var(--sub); font-size: 18px; }
+
+@media screen and (max-width: 899px) {
+  .hero { --depth: 44px; padding-top: 60px; }
+  .hero p { margin-bottom: -6px; font-size: 1.1em; }
+  .hero .curve { stroke-width: 6px; }
+  html { scroll-padding-top: 72px; }
+  .page { display: block; padding: 28px 16px 120px; }
+  .toc { display: none; }
+  .toc_sp { display: block; position: sticky; top: 8px; z-index: 5; margin: 72px 16px 0; border: 3px solid var(--main); border-radius: 16px; background: var(--base); }
+  .toc_sp summary { padding: 7px 16px; }
+  .toc_sp summary::before { content: none; }
+  .toc_sp nav { max-height: 60vh; overflow-y: auto; padding: 8px 6px 14px; }
+  .manual h2 { margin: 64px 0 18px; padding-left: 20px; font-size: 23px; }
+  .manual h2::before { width: 9px; }
+  .manual h3 { margin: 36px 0 12px; font-size: 18px; }
+  /* 表は、1行を1つのまとまりにして縦に積む */
+  .manual table, .manual tbody, .manual tr, .manual td { display: block; }
+  .manual thead { display: none; }
+  .manual tr { padding: 12px 14px; border-top: 2px solid var(--main); }
+  .manual tr:first-child { border-top: 0; }
+  .manual td, .manual .cols2 td:first-child { width: auto; padding: 0; border: 0; }
+  .manual .cols3 td:first-child { white-space: normal; }
+  .manual td + td { margin-top: 4px; }
+  .manual .cols3 td + td::before, .manual .pics td::before { content: attr(data-name); display: block; color: var(--sub); font-size: 13px; font-weight: 700; }
+  .manual .pics td + td { margin-top: 12px; }
+}
+@media screen and (max-width: 899px) {
+  .versions { padding: 36px 16px 120px; }
+  .versions section + section { margin-top: 64px; }
+  .versions h2 { margin-top: 0; padding-left: 0; font-size: 32px; }
+  .fold summary { padding: 11px 14px; font-size: 15px; }
+  .versions h2 .tag { font-size: 14px; vertical-align: 5px; }
+  .versions h2 .date { font-size: 16px; }
+}
+
+/* 丸ゴシックには太字が無く、Chrome では太くならない。ブラウザ任せをやめ、縁取りで太くする */
+.manual :is(h2, h3, h4, th, strong, b, summary, .part), .manual :is(.cols2, .cols3) td:first-child, .toc p, .toc_sp nav p, .toc a.here { font-synthesis: none; -webkit-text-stroke: 0.035em currentColor; }
+.manual .btn { font-synthesis: none; -webkit-text-stroke: 0.035em currentColor; }
+.versions h2 { -webkit-text-stroke: 0; }
+
+/* 説明書とバージョン情報はメニューが3つなので、スマホでも言語の切り替えを同じ段に置く */
+@media screen and (max-width: 767px) { .lang { position: static; margin-left: 12px; } }
