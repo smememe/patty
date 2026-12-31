@@ -1,0 +1,433 @@
+@charset "UTF-8";
+
+/* 色はここだけで変えられる */
+:root {
+  --main: #FFD465;    /* メイン */
+  --base: #FFF3CB;    /* 地 */
+  --light: #FFFCEE;   /* 1つおきの明るい地 (アプリの中の地と同じ) */
+  --point: #FF6010;   /* ポイントのオレンジ (ロゴと同じ) */
+  --text: #4A2508;    /* 文字 */
+  --sub: #8A6238;     /* 補足の文字 */
+}
+
+@font-face {
+  font-family: "DotGothic16";
+  src: url(../fonts/DotGothic16-LCD.woff2) format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Fredoka";
+  src: url(../fonts/Fredoka-ASCII.woff2) format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+
+html { scroll-behavior: smooth; scroll-padding-top: 0; }
+
+body {
+  margin: 0;
+  background: var(--base);
+  color: var(--text);
+  /* OS に標準で入っている物だけ。前から順に、あれば使われる */
+  font-family: "Hiragino Maru Gothic ProN",      /* Mac の丸ゴシック */
+    "Hiragino Sans",                             /* Mac */
+    "BIZ UDPGothic", "Yu Gothic", "Meiryo",      /* Windows */
+    sans-serif;
+  font-weight: 500;
+}
+
+p { line-height: 1.8em; }
+
+/* 言葉の途中で折り返さない */
+h3, .catch, .center p, p.center, .os, .card_item p { word-break: auto-phrase; text-wrap: balance; }
+.marker, .nobr, .tags li, .ui_chips li, .ui_tastes li, .button_link, .button_share { white-space: nowrap; }   /* Safari は幅の計算が少し足りず、札の中で折り返すことがある */
+img { max-width: 100%; height: auto; }
+a { color: #B83A00; transition: 0.3s; }
+a:hover { color: var(--point); }
+ul { list-style: none; margin: 0; padding: 0; }
+
+.container { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+.narrow { max-width: 760px; }
+.center { text-align: center; }
+.sp { display: none; }
+.small_note { font-size: 0.85em; color: var(--sub); }
+.marker { background: var(--main); padding: 3px; font-weight: 700; }
+
+/* 英字の見出し */
+.font_pop {
+  margin: 0;
+  color: var(--point);
+  font-family: "Fredoka", sans-serif;
+  font-size: 4em;
+  font-weight: 600;
+  line-height: 1.1;
+  text-align: center;
+}
+.catch { margin: 10px 0 40px; font-size: 1.5em; font-weight: 900; text-align: center; line-height: 1.5; }
+
+/* ---------- メニュー ---------- */
+header { position: absolute; top: 0; z-index: 10; width: 100%; }   /* スクロールすると一緒に流れて消える */
+header .container { display: flex; align-items: center; justify-content: space-between; height: 56px; }
+header .home { display: block; line-height: 0; }
+header ul { display: flex; gap: 32px; }
+header ul a { color: var(--point); font-family: "Fredoka", sans-serif; font-size: 1.25em; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+header ul a:hover { color: var(--text); }
+
+/* ---------- 1. 名前とダウンロード ---------- */
+#top {
+  --depth: 150px;            /* カーブの深さ */
+  display: flow-root;
+  position: relative;
+  z-index: 1;
+  margin-bottom: var(--depth);
+  padding: 110px 0 0;
+  background: var(--main);
+  overflow-x: clip;
+}
+#top .curve {
+  position: absolute;
+  top: calc(100% - 1px);
+  left: 0;
+  width: 100%;
+  height: var(--depth);
+  overflow: visible;
+  fill: var(--main);
+  stroke: var(--point);
+  stroke-width: 8px;         /* 線の太さ。端まで同じ */
+}
+#top .mark { display: block; margin: 0 auto 16px; }
+/* 対応の行。区切りの縦線は span の間に入る */
+#top .os { position: relative; z-index: 2; display: flex; flex-wrap: wrap; justify-content: center; margin: 0 auto 20px; line-height: 1.3; }
+#top .os span { padding: 0 14px; }
+#top .os span + span { border-left: 3px solid var(--base); }
+#top .container { position: relative; z-index: 2; }   /* 文字とボタンをカーブより手前に */
+/* カーブの線の真ん中に重ねる。--btn はボタンの高さ */
+#top .button_link {
+  --btn: 80px;
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: fit-content;
+  min-width: 300px;
+  height: var(--btn);
+  margin: 0 auto calc(-1 * var(--depth) - var(--btn) / 2);
+  padding: 0 40px;
+  font-size: 1.6em;
+  line-height: var(--btn);
+}
+#top h1 { margin: 12px 0 -36px;   /* 最後の数字: 小さくするとアイコンから下が上がる */ line-height: 0; }
+#top .lead_s { margin: 0 0 12px; font-weight: 700; }
+#top .lead_s, #top .os { color: #7D4516; }   /* コピーの下の2行の茶色 */
+#top .copy { margin: 0 0 8px; color: var(--point); font-size: 1.9em; font-weight: 700; line-height: 1.5; }
+.os { margin: 16px 0 0; font-size: 0.9em; }
+
+.button_link {
+  display: inline-block;
+  min-width: 220px;
+  padding: 14px 28px;
+  border-radius: 999px;
+  background: var(--point);
+  color: #fff;
+  font-size: 1.25em;
+  font-weight: 900;
+  text-align: center;
+  text-decoration: none;
+}
+.button_link:hover { background: #D94A00; color: #fff; }
+
+/* ---------- 2. 画面 ---------- */
+#Main { padding: 76px 0 60px; }
+.shot { display: block; margin: 0 auto; border: 3px solid var(--main); border-radius: 20px; }
+/* 画面の左下と右下の2人。left・right: 画面からはみ出す距離 (狭い窓では切れない所まで) / translateY: 下にはみ出す割合 */
+.shot_wrap { position: relative; z-index: 2; width: fit-content; margin: 0 auto; }
+.top_buns, .top_pickle { position: absolute; bottom: 0; pointer-events: none; }
+.top_buns { left: max(-132px, calc((100% - 100vw) / 2 + 12px)); width: clamp(92px, 17.4vw, 185px); transform: translateY(41.4%); }
+.top_pickle { right: max(-56px, calc((100% - 100vw) / 2 + 12px)); width: clamp(54px, 10vw, 106px); transform: translateY(68.3%); }
+
+/* ---------- 3〜6 共通 ---------- */
+#Action, #Display, #WIP, #Device, #FAQ { padding: 90px 0; }
+#Action, #WIP { background: var(--light); }
+#Action { padding: 64px 0 100px; }   /* 小さくすると Action が上がる */
+#Device { background: var(--base); }
+.device_note { margin: 24px 0 0; text-align: center; }
+
+/* 画像と文をひとつの箱に。gap が箱どうしの間 */
+/* 1段に3枚。余った段は中央に寄る */
+.cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 40px 36px; }
+.card_item { box-sizing: border-box; width: calc((100% - 72px) / 3); overflow: hidden; border: 3px solid var(--main); border-radius: 22px; background: #fff; }
+.card_item img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-bottom: 3px solid var(--main); }
+/* 画像の右下に重ねる丸いマーク */
+.pic_mark { position: relative; }
+.card_mark { position: absolute; right: 8px; bottom: -16px; display: grid; place-items: center; box-sizing: border-box; width: 58px; height: 58px; border: 3px solid #fff; border-radius: 28%; background: var(--main); color: var(--point); font-size: 24px; line-height: 1; }
+/* 画像の中のボタンと設定欄の境の線。高さは画像 (16:10) と同じ */
+.two_ui::before { content: ""; position: absolute; top: 0; left: 39.6%; width: 3px; height: 0; padding-bottom: 62.5%; background: var(--main); }
+/* マークを並べるとき */
+.card_marks { position: absolute; right: 8px; bottom: -16px; display: flex; gap: 4px; }
+.card_marks .card_mark { position: static; }
+.app_mark { width: 1em; fill: currentColor; }
+.web_mark { width: 1.25em; overflow: visible; fill: currentColor; }
+.web_mark .hole { fill: var(--main); }
+.web_mark .arrow { stroke: var(--main); stroke-width: 2; stroke-linejoin: round; paint-order: stroke; }
+.fm1_mark { width: 34px; fill: var(--main); }
+.fm1_mark .body { fill: var(--point); }
+.card_text { padding: 20px 20px 24px; }
+.card_item h3 { margin: 0 0 8px; font-size: 1.15em; font-weight: 900; }
+.card_item p { margin: 0; font-size: 0.95em; color: var(--sub); line-height: 1.6; }
+
+#Action .catch { margin-bottom: 52px; }
+.tags { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; max-width: 760px; margin: 64px auto 0; }
+.tags_title { margin: 64px 0 18px; font-size: 1.15em; font-weight: 700; line-height: 1.5; text-align: center; }
+.tags_title + .tags { margin-top: 0; }
+.tags li { padding: 8px 16px; border-radius: 999px; background: var(--main); font-weight: 700; font-size: 0.95em; }
+.knob_mark { display: inline-block; width: 1.3em; height: 1.3em; margin-block: -.2em; vertical-align: -.28em; stroke-linecap: round; }
+.knob_mark path { fill: none; stroke: currentColor; stroke-width: 2.4; opacity: .3; }
+.knob_mark .here { opacity: 1; }
+.knob_mark circle { fill: currentColor; }
+.knob_mark line { stroke: #fff; stroke-width: 1.8; }
+
+/* ---------- 4. ジャケット ---------- */
+#Display { background: var(--main); }
+#Display .lcd { max-width: 960px; margin: 0 auto; }
+#Display .lcd img { display: block; }
+#Display .tags_title { margin-top: 36px; }
+#Display .tags { margin: 0 auto 14px; }
+#Display .tags li { background: var(--light); }
+#Display .small_note { color: var(--text); }
+.lcd_note { display: flex; flex-wrap: wrap; justify-content: center; line-height: 1.3; }
+.lcd_note span { padding: 0 14px; }
+.lcd_note span + span { border-left: 3px solid var(--base); }
+
+/* ---------- 5・6 2つ並び ---------- */
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-bottom: 28px; }
+/* ウィンドウと、その横に落ちている、できた画像。幅は .wip_scene に対する割合 */
+#WIP { overflow: hidden; }  /* 傾けた画像の角で横に動かないように */
+.wip_scene { position: relative; display: flex; align-items: center; justify-content: space-between; max-width: 1050px; margin: 48px auto 56px; }
+.wip_window { display: block; width: 51.5%; height: auto; border: 3px solid var(--main); border-radius: 16px; }
+.wip_drops { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; width: 40.8%; transform: translateX(-16px); }
+/* 大きめの4つの文の下に付ける短い線 */
+.tags_title::after, #WIP p.center::after, .device_try::after { content: ""; display: block; width: 48px; height: 5px; margin: 10px auto 0; border-radius: 9px; background: var(--point); }
+/* 「画面に表示できる内容」と同じ大きさ */
+#WIP p.center, .device_try { font-size: 1.15em; font-weight: 700; }
+.device_try { margin: 56px 0 0; text-align: center; }
+#WIP .marker { margin: 0 4px; padding: 4px 10px; border-radius: 8px; background: #FFE8A6; }
+/* アプリの UI を写したチップ。--u はアプリの 1px にあたる長さ */
+.wip_specs { --u: 1.25px; --line: #B6753A; display: flex; flex-wrap: wrap; justify-content: center; gap: 30px 56px; margin-top: 36px; color: #3D3118; }
+.wip_specs .spec_wide { width: 100%; }
+.wip_specs h3 { margin: 0 0 6px; font-size: 1em; font-weight: 700; line-height: 1.5; text-align: center; color: var(--text); }
+.wip_specs ul { display: flex; margin: 0; padding: 0; list-style: none; }
+.ui_tastes { width: fit-content; height: calc(var(--u) * 32); margin-inline: auto !important; border: 1px solid var(--line); border-radius: 999px; background: #FFFCEE; overflow: hidden; }
+.ui_tastes li { display: flex; align-items: center; gap: calc(var(--u) * 5); padding: 0 calc(var(--u) * 9) 0 calc(var(--u) * 12); font-size: calc(var(--u) * 13); line-height: 1; }
+.ui_tastes li + li { border-left: 1px solid var(--line); }
+.ui_tastes svg { flex: none; width: calc(var(--u) * 14); height: calc(var(--u) * 14); }
+.ui_tastes b { font-weight: 400; }
+.ui_tastes .cute b { font: 600 calc(var(--u) * 15)/1 "Fredoka", sans-serif; }
+.ui_tastes .vivid b { font: 400 calc(var(--u) * 16)/1 "DotGothic16", sans-serif; }
+.tones { display: flex; gap: calc(var(--u) * 8); margin-left: calc(var(--u) * 4); }
+.tones i { width: calc(var(--u) * 14); height: calc(var(--u) * 14); border: 1px solid var(--line); border-radius: 50%; background: var(--tone); }
+.wip_specs .ui_chips { position: relative; width: fit-content; height: 40px; margin-inline: auto; border: 1px solid var(--line); border-radius: 999px; }
+.ui_chips li { display: flex; align-items: center; gap: 8px; padding: 0 16px; font-size: 15px; line-height: 1; }
+.ui_chips li + li { border-left: 1px solid var(--line); }
+.shape { flex: none; border: 2px solid #7A5212; border-radius: 2px; }
+.square { width: 18px; height: 18px; }  .tall { width: 10px; height: 18px; }  .wide { width: 18px; height: 10px; }
+/* DMG の背景と同じ形の矢印 */
+.wip_arrow { position: absolute; z-index: 2; left: 48.5%; top: 46%; width: 9.7%; height: auto; transform: translateY(-50%); fill: var(--main); stroke: var(--main); stroke-width: 24; stroke-linejoin: round; }
+.wip_arrow .edge { stroke: #fff; stroke-width: 48; }
+.wip_drops img { position: relative; display: block; width: 51.4%; height: auto; border: 6px solid #fff; border-radius: 6px; outline: 3px solid var(--main); }
+.wip_drops .drop_cute { width: 72.4%; margin: 0 10% 0 17.6%; transform: rotate(4deg); }
+.wip_drops .drop_simple { width: 45.6%; transform: translateY(-8px) rotate(-7deg); }
+.wip_drops .drop_vivid { transform: translateY(4px) rotate(6deg); }
+.devices .pic { display: grid; place-items: center; height: 340px; padding: 24px; border-radius: 20px; background: var(--light); }
+.devices .pic img { max-height: 292px; width: auto; }
+.devices h3 { margin: 20px 0 12px; padding-bottom: 8px; border-bottom: 3px solid var(--main); font-size: 1.45em; font-weight: 900; }
+.devices p { margin: 0 0 10px; }
+.caution { padding: 10px 14px; border: 2px solid var(--point); border-radius: 12px; font-weight: 700; }
+.caution i { color: var(--point); }
+
+/* ---------- 7. よくある質問 ---------- */
+#FAQ { background: var(--light); }
+#FAQ .font_pop { margin-bottom: 30px; }
+#FAQ .container { max-width: 840px; }
+details { border-bottom: 3px solid var(--main); }
+summary { display: flex; align-items: center; gap: 12px; padding: 33px 14px 3px; font-weight: 700; cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; margin-left: auto; padding-left: 4px; color: var(--point); font-family: "Fredoka", sans-serif; font-size: 1.6em; line-height: 1; }
+details[open] summary::after { content: "-"; }
+summary::before, .answer::before { flex: none; display: grid; place-items: center; width: 20px; height: 32px; font-family: "Fredoka", sans-serif; font-size: 22px; font-weight: 600; line-height: 1; }
+summary::before { content: ""; background: url("../img/faq_q.svg") center / 20px 20px no-repeat; }   /* Fredoka の Q はしっぽが短くて読みにくいので、描いた物 */
+.answer { position: relative; margin: 10px 0 20px; padding: 16px 20px 16px 46px; border-radius: 16px; background: var(--base); }
+.answer::before { content: "A"; position: absolute; left: 14px; top: 14px; color: var(--sub); }
+.answer p { margin: 0; text-wrap: pretty; }
+.answer p + p { margin-top: 6px; }
+/* 答えの中で、さらに開く項目 */
+.case { margin-top: 10px; border: 0; border-radius: 10px; background: var(--light); }
+.case summary { padding: 8px 14px; }
+.case summary::before { content: none; }
+.case summary::after { font-size: 1.3em; }
+.case:not([open]) summary::after { content: "+"; }
+.case > :not(summary) { margin: 0 14px 0 calc(14px + 1.5em); }
+.case > :last-child { padding-bottom: 12px; }
+.case > ul { list-style: disc; margin-top: 6px; margin-bottom: 6px; padding-left: 1.3em; }
+.case { overflow: hidden; }
+.case summary { background: #FFEFB0; }   /* 見出しを帯にして、答えと分ける */
+.case[open] summary { margin-bottom: 10px; }
+
+/* ---------- 8. ダウンロード ---------- */
+#Download { padding: 100px 0 0; }
+#Download .dl { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; margin-top: 30px; }
+#Download .version { margin: 18px 0 0; font-size: 1.15em; font-weight: 600; line-height: 1.3; }
+.version .tag { display: inline-block; margin-right: .3em; padding: .25em .7em; border-radius: 6px; background: var(--main); font-size: .8em; line-height: 1.2; vertical-align: .1em; }   /* 押せない札なので、ボタンと違う角丸 */
+.version .date { margin-left: .35em; font-size: .8em; }
+/* 左が Mac、右が Windows のまとまり。間に区切り線 */
+#Download .os { display: flex; justify-content: center; margin-top: 10px; }
+#Download .os p { margin: 0; padding: 0 16px; line-height: 1.3; }
+#Download .os p + p { border-left: 3px solid var(--main); text-align: left; }
+#Download .os span { display: block; }
+/* ボタンとまちがえて押されないように、小さく薄くする */
+#Download .zip { display: inline-block; padding: 7px 0 2px; color: var(--sub); font-size: .85em; }
+#Download .zip:hover { color: var(--point); }
+.button_share { display: inline-block; box-sizing: border-box; height: 42px; margin-top: 18px; padding: 0 22px; border: 3px solid var(--point); border-radius: 999px; background: var(--light); color: var(--point); font-weight: 700; line-height: 36px; text-decoration: none; }
+.button_share:hover { background: var(--main); color: var(--point); }
+/* 一番下の2人。大きさは width だけで変える */
+.chara { margin: -133px 0 -27px 48px;   /* 上: 小さくするとフッターが上がる / 下: フッターに重なる深さ / 左: 左端からの距離 */ line-height: 0; text-align: left; }
+.chara img { width: 293px; pointer-events: none; }   /* 絵の透明な所がボタンを押すじゃまをしない */
+
+footer ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 28px; margin-bottom: 20px; }
+footer .small_note { color: inherit; }
+footer p { margin: 0 0 8px; }
+
+/* ---------- タブレット: 2人がボタンに重ならないように下げる ---------- */
+@media screen and (max-width: 1099px) {
+  .chara { margin: 16px 0 -27px; }
+  .card_marks { right: 5px; bottom: -18px; }
+  .card_mark { right: 5px; bottom: -18px; width: 44px; height: 44px; font-size: 18px; }
+  .fm1_mark { width: 26px; }
+}
+
+/* ---------- スマホ ---------- */
+@media screen and (max-width: 767px) {
+  footer ul { max-width: 300px; margin-inline: auto; }   /* 4つのリンクを2つずつ並べる */
+  .sp { display: inline; }
+  .pc { display: none; }
+  .font_pop { font-size: 3em; }
+  .catch { font-size: 1.2em; margin-bottom: 28px; }
+  header .container { height: 50px; padding: 0 12px; }
+  header .home img { width: 76px; height: auto; }
+  header ul { gap: 14px; }
+  header ul a { font-size: 1.05em; }
+  #top { --depth: 90px; padding: 84px 0 0; }
+  #top .curve { stroke-width: 6px; }
+  #top .mark { width: 78px; margin: 0 auto 12px; }
+  /* スマホは2行。1行目が機種 */
+  #top .os { margin-bottom: 16px; row-gap: 6px; }
+  #top .os span { padding: 0 10px; }
+  #top .os span:first-child { width: 100%; }
+  #top .os span:nth-child(2) { border-left: 0; }
+  /* 1行目が FM-1 と Spotify、2行目がミュージック */
+  .lcd_note { row-gap: 6px; text-align: center; }
+  .lcd_note span { padding: 0 10px; }
+  .lcd_note span:last-child { width: 100%; border-left: 0; }
+  #top .button_link { --btn: 66px; min-width: 240px; font-size: 1.4em; }
+  #top h1 { margin-bottom: -14px; }
+  #top h1 img { width: 250px; }
+  #top .copy { font-size: 1.5em; }
+  .shot { border-radius: 10px; }
+  #Action, #Display, #WIP, #Device, #FAQ { padding: 60px 0; }
+  #Main { padding: 60px 0 40px; }
+  #Action { padding: 44px 0 60px; }
+  /* スマホは1列。左に画像、右に文 */
+  .cards { gap: 16px; }
+  .card_item { width: 100%; display: grid; grid-template-columns: 42% 1fr; align-items: center; border-radius: 16px; }
+  .card_item img { height: 100%; min-height: 104px; aspect-ratio: auto; border-bottom: 0; border-right: 3px solid var(--main); }
+  .card_item img[src*="card_knob"] { object-position: right; }
+  .card_item img[src*="card_long"] { object-position: left; }
+  .card_item img[src*="card_register"], .card_item img[src*="card_open"], .card_item img[src*="card_cheat"], .card_item img[src*="card_color"], .card_item img[src*="card_mouse"] { object-fit: contain; background: var(--base); }  /* 時計・設定欄を切らない */
+  .pic_mark { height: 100%; }
+  /* 画像は上に置き、マークはその下 */
+  .card_item .two_ui { border-right: 3px solid var(--main); background: var(--base); }
+  .card_item .two_ui img { height: auto; min-height: 0; border-right: 0; border-bottom: 3px solid var(--main); }
+  .card_item img[src*="card_profile"] { object-position: 14% 50%; }
+  .card_marks { right: 4px; bottom: 6px; gap: 2px; }
+  .card_mark { right: 4px; bottom: 6px; width: 36px; height: 36px; border-width: 2px; font-size: 15px; }
+  .fm1_mark { width: 21px; }
+  .card_text { padding: 12px 14px; }
+  .card_item h3 { margin-bottom: 4px; font-size: 1em; line-height: 1.4; }
+  .card_item p { font-size: 0.85em; }
+  #Action .catch { margin-bottom: 28px; }
+  .tags { margin-top: 36px; gap: 8px; }
+  .tags_title { margin: 40px 0 14px; font-size: 1em; }
+  #WIP p.center, .device_try { font-size: 1em; }
+  .device_try { margin-top: 40px; }
+  .tags_title::after, #WIP p.center::after, .device_try::after { width: 40px; height: 4px; margin-top: 8px; }
+  .button_link { min-width: 200px; }
+  #Download .os { display: block; }
+  #Download .os p + p { margin-top: 6px; border-left: 0; text-align: center; }
+  .chara { margin: 16px 0 -22px; }
+  .chara img { width: 234px; }
+  .tags li { padding: 6px 12px; font-size: 0.85em; }
+  .pair { gap: 12px; }
+  .wip_specs { --u: min(1.25px, calc((100vw - 42px) / 446)); gap: 24px; margin-top: 28px; }
+  /* Windows はスクロールバーの分だけ狭いので、画面でなく実際の幅から決める */
+  @supports (width: 1cqi) { .wip_specs { container-type: inline-size; --u: min(1.25px, calc((100cqi - 2px) / 454)); } }
+  .wip_specs .ui_chips { height: 32px; }
+  .ui_chips li { padding: 0 12px; font-size: 13px; }
+  br.pc { display: none; }
+  .device_note { margin-top: 18px; }
+  .wip_scene { flex-direction: column; gap: 0; margin: 28px auto 36px; }
+  .wip_window { width: 100%; border-width: 2px; border-radius: 12px; }
+  .wip_arrow { position: relative; left: 11.5%; top: auto; width: 72px; margin: 2px 0 -2px; transform: rotate(90deg); }
+  .wip_drops { justify-content: center; width: 100%; transform: none; }
+  .wip_drops img { border-width: 4px; border-radius: 4px; outline-width: 2px; }
+  .devices { grid-template-columns: 1fr; gap: 36px; }
+  .devices .pic { height: 260px; }
+  .devices .pic img { max-height: 212px; }
+}
+
+/* ---------- フッター: 下のバンズ。一番上のカーブの上下逆 (--depth がふくらみの高さ) ---------- */
+footer { --depth: 120px; position: relative; padding: 24px 0 40px; background: var(--main); color: var(--text); }
+footer .curve { position: absolute; bottom: calc(100% - 1px); left: 0; width: 100%; height: var(--depth); overflow: visible; fill: var(--main); stroke: var(--point); stroke-width: 8px; }
+footer .container { position: relative; z-index: 2; margin-top: -56px; }   /* リンクから下をカーブの中へ上げる */
+footer a { color: var(--text); font-weight: 700; text-decoration: underline; }
+footer a:hover { color: var(--point); }
+#Download { overflow-x: clip; }
+.chara { position: relative; z-index: 2; margin-bottom: 78px; pointer-events: none; }   /* カーブに足が重なる高さ */
+@media screen and (max-width: 1099px) { .chara { margin-bottom: 78px; } }
+@media screen and (max-width: 767px) {
+  footer { --depth: 64px; }
+  footer .container { margin-top: -14px; }
+  .chara { margin-bottom: 38px; }
+}
+
+/* ダウンロードのすぐ下の小さなリンク。top はボタンの下端からの距離 */
+#top .top_links { position: absolute; z-index: 2; top: calc(100% + 14px); left: 0; right: 0; margin: 0; font-size: 0.95em; line-height: 1.3; }
+.top_links a { margin: 0 12px; color: var(--point); font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }   /* ヘッダーのリンクと同じ色 */
+.top_links a:hover { color: var(--text); }
+#Main { padding-top: 108px; }
+@media screen and (max-width: 767px) {
+  #Main { padding-top: 86px; }
+  header ul { gap: 10px; }
+  header ul a { font-size: 15px; white-space: nowrap; }
+  header .nav_dl { display: none; }   /* すぐ下に大きなボタンがある。6つは幅に入らない */
+}
+@media screen and (max-width: 359px) {
+  header ul { gap: 8px; }
+  header ul a { font-size: 13px; }
+}
+
+/* ---------- 言語の切り替え。今の言語を塗る ---------- */
+header .container { position: relative; }
+header ul { margin-left: auto; }
+.lang { display: flex; flex: none; margin-left: 28px; border: 1.5px solid var(--point); border-radius: 99px; background: #fffcee; font-size: 12px; font-weight: 700; line-height: 1; }
+.lang a, .lang span { position: relative; padding: 4px 9px; color: var(--point); text-decoration: none; }
+.lang > :first-child { border-radius: 99px 0 0 99px; }
+.lang > :last-child { border-radius: 0 99px 99px 0; }
+.lang span { background: var(--point); color: #fff; }
+.lang a:hover { background: #ffe9a8; }
+.lang a::after { content: ""; position: absolute; inset: -11px 0; }   /* 押せる範囲だけ上下に広げる */
+@media screen and (max-width: 767px) {
+  .lang { position: absolute; top: 50px; right: 12px; margin: 0; font-size: 11px; }
+  .lang a, .lang span { padding: 4px 8px; }
+}
+
+.v16 { max-width: 760px; margin: 0 auto 36px; font-weight: 400; background: #fff; }
+.v16 p { margin: 0; }
+.v16 p + p { margin-top: 4px; }
