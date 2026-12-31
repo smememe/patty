@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Try setting up Patty, the macro pad app, in your browser.">
+<link rel="canonical" href="https://smememe.github.io/patty/demo/">
+<link rel="icon" href="../img/icon.webp" type="image/webp">
+<title>Demo | Patty</title>
+<link rel="stylesheet" href="../css/bootstrap.min.css?v=57e61ce6">
+<link rel="stylesheet" href="../css/kiso.css?v=57e61ce6">
+<link rel="stylesheet" href="../css/style.css?v=57e61ce6">
+<link rel="stylesheet" href="demo.css?v=57e61ce6">
+<script src="demo.js?v=57e61ce6"></script>
+</head>
+<body>
+<div class="demo_bar">
+  <a class="demo_logo" href="../"><img src="../img/logo.svg" width="82" height="34" alt="Patty"></a>
+  <span class="demo_name">Demo</span>
+  <nav><a href="../">Home</a><a href="https://github.com/smememe/patty/blob/main/README.en.md">Manual</a></nav>
+  <a class="demo_dl" href="../#Download">Download the app</a>
+</div>
+<main class="demo_room" id="room">
+  <div class="demo_window" id="window"><div class="demo_loading" id="loading" role="status"><img src="../img/icon.webp" width="110" height="110" alt=""><span>Loading</span></div></div>
+  <p class="demo_note">This demo runs entirely in your browser and does not send your data anywhere.<br>WIP Image also works entirely in your browser, from opening an image to exporting it. Your images are never uploaded.</p>
+  <section class="demo_list" id="list" aria-label="Actions">
+    <h2>Actions you can set in Patty</h2>
+    <ul class="tags">
+      <li><button type="button" data-pick="key"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 8h.01" /><path d="M12 12h.01" /><path d="M14 8h.01" /><path d="M16 12h.01" /><path d="M18 8h.01" /><path d="M6 8h.01" /><path d="M7 16h10" /><path d="M8 12h.01" /><rect width="20" height="16" x="2" y="4" rx="2" /></svg>Shortcut</button></li>
+      <li><button type="button" data-pick="menu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16" /><path d="M4 12h16" /><path d="M4 19h16" /></svg>Menu</button></li>
+      <li><button type="button" data-pick="mouse"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="7" /><path d="M12 6v4" /></svg>Mouse</button></li>
+      <li><button type="button" data-pick="text"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16" /><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2" /><path d="M9 20h6" /></svg>Text</button></li>
+      <li><button type="button" data-pick="open"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" /></svg>Open</button></li>
+      <li><button type="button" data-pick="sequence"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z" /></svg>Macro</button></li>
+      <li><button type="button" data-pick="memo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 9a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2z" /><path d="M15 3v5a1 1 0 0 0 1 1h5" /></svg>Memo</button></li>
+      <li><button type="button" data-pick="wip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /></svg>WIP Image</button></li>
+      <li><button type="button" data-pick="music"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>Music</button></li>
+    </ul>
+    <div class="cards">
+        <div class="card_item">
+          <div class="pic_mark two_ui">
+            <img src="../img/card_register_mid_0660.webp?v=2" srcset="../img/card_register_mid_0330.webp?v=2 330w, ../img/card_register_mid_0660.webp?v=2 660w, ../img/card_register_mid_0990.webp?v=2 990w" sizes="(max-width: 767px) 40vw, 323px" width="660" height="412" loading="lazy" alt="Setting a shortcut for the Save button">
+            <span class="card_mark"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 8h.01" /><path d="M12 12h.01" /><path d="M14 8h.01" /><path d="M16 12h.01" /><path d="M18 8h.01" /><path d="M6 8h.01" /><path d="M7 16h10" /><path d="M8 12h.01" /><rect width="20" height="16" x="2" y="4" rx="2" /></svg></span>
+          </div>
+          <div class="card_text">
+            <h3>Put your go-to actions on buttons</h3>
+            <p>Set shortcuts on your buttons and work faster!</p>
+          </div>
+        </div>
+        <div class="card_item">
+          <div class="pic_mark">
+            <img src="card_profile.webp" width="850" height="531" loading="lazy" alt="A menu for choosing a profile for each app">
+            <span class="card_mark"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M10 4v4" /><path d="M2 8h20" /><path d="M6 4v4" /></svg></span>
+          </div>
+          <div class="card_text">
+            <h3>Different actions for each app</h3>
+            <p>Patty switches automatically to match the app you are using.</p>
+          </div>
+        </div>
+        <div class="card_item">
+          <div class="pic_mark">
+            <img src="../img/card_mouse.webp?v=2" width="720" height="450" loading="lazy" alt="Settings for a left click and where to click">
+            <span class="card_mark"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="7" /><path d="M12 6v4" /></svg></span>
+          </div>
+          <div class="card_text">
+            <h3>Let Patty do the clicking</h3>
+            <p>Combine click actions to automate all kinds of tasks.</p>
+          </div>
+        </div>
+        <div class="card_item">
+          <div class="pic_mark two_ui">
+            <img src="../img/card_open_mid_0660.webp?v=2" srcset="../img/card_open_mid_0330.webp?v=2 330w, ../img/card_open_mid_0660.webp?v=2 660w, ../img/card_open_mid_0990.webp?v=2 990w" sizes="(max-width: 767px) 40vw, 323px" width="660" height="412" loading="lazy" alt="X and Discord buttons on the FM-1, and the settings for opening Discord. You can choose an app or file, a folder, or a URL">
+            <div class="card_marks">
+              <span class="card_mark"><svg class="app_mark" viewBox="0 0 24 24" aria-hidden="true"><rect width="10.5" height="10.5" rx="3"/><rect x="13.5" width="10.5" height="10.5" rx="3"/><rect y="13.5" width="10.5" height="10.5" rx="3"/><rect x="13.5" y="13.5" width="10.5" height="10.5" rx="3"/></svg></span>
+              <span class="card_mark"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" /></svg></span>
+              <span class="card_mark"><svg class="web_mark" viewBox="0 0 30 26" aria-hidden="true"><rect width="28" height="23" rx="4.5"/><g class="hole"><circle cx="4.6" cy="4" r="1.5"/><circle cx="9.2" cy="4" r="1.5"/><circle cx="13.8" cy="4" r="1.5"/><rect x="2.8" y="7.6" width="22.4" height="12.6" rx="2"/></g><path class="arrow" d="M12.5 9.5 L29 16.2 L22 18.6 L19.4 25.4 Z"/></svg></span>
+            </div>
+          </div>
+          <div class="card_text">
+            <h3>Open apps and websites</h3>
+            <p>Open apps, files, folders and websites straight from a button.</p>
+          </div>
+        </div>
+        <div class="card_item">
+          <div class="pic_mark">
+            <img src="../img/card_cheat.webp?v=2" srcset="../img/card_cheat_0290.webp?v=2 290w, ../img/card_cheat_0330.webp?v=2 330w, ../img/card_cheat_0660.webp?v=2 660w, ../img/card_cheat_0990.webp?v=2 990w" sizes="(max-width: 767px) 40vw, 323px" width="852" height="532" loading="lazy" alt="A black-and-white printed cheat sheet of the FM-1 buttons">
+            <span class="card_mark"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6" /><rect x="6" y="14" width="12" height="8" rx="1" /></svg></span>
+          </div>
+          <div class="card_text">
+            <h3>Print or show a cheat sheet</h3>
+            <p>Forgot what a button does? Print a cheat sheet or show it on screen.</p>
+          </div>
+        </div>
+        <div class="card_item">
+          <div class="pic_mark">
+            <img src="../img/card_color.webp?v=3" width="900" height="562" loading="lazy" alt="Drawings of the FM-1 in pink and purple, and in white and black">
+            <span class="card_mark"><svg class="fm1_mark" viewBox="0 0 34 26" aria-hidden="true"><rect class="body" width="34" height="26" rx="5.5"/><rect x="10" y="3.6" width="9.6" height="9.6" rx="2"/><rect x="4" y="16" width="26" height="6.4" rx="2.4"/></svg></span>
+          </div>
+          <div class="card_text">
+            <h3>Match the color of your device</h3>
+            <p>You can change the device colors in the app too.</p>
+          </div>
+        </div>
+      </div>
+  </section>
+  <button class="demo_close" id="close" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+</main>
+<p class="demo_small"><img src="../img/pickle.webp" width="90" alt="">Please open this demo in a browser on an iPad or a computer.<br><a href="../">Home</a></p>
+<div class="demo_sheets" id="sheets"></div>
+<div class="demo_memo" id="memo" hidden>
+  <div class="demo_grip" data-grip><button type="button" id="memo-close" aria-label="Close the memo"></button></div>
+  <textarea id="memo-text" maxlength="200" spellcheck="false" aria-label="Memo">To do today
+- Ink from page 4
+- Background assets / shopping mall</textarea>
+</div>
+<div class="demo_veil"></div>
+<div class="demo_wip" id="wip" hidden></div>
+<div class="demo_over is-off" id="display"></div>
+</body>
+</html>

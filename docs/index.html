@@ -24,9 +24,10 @@
   <title>Patty | The do-it-all macro pad app</title>
   <link rel="stylesheet" href="css/bootstrap.min.css">
   <link rel="stylesheet" href="css/kiso.css">
-  <link rel="stylesheet" href="css/style.css?v=8">
+  <link rel="stylesheet" href="css/style.css?v=9">
 
-  <script defer src="https://kit.fontawesome.com/2730ee6d07.js" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="demo/badge.css?v=57e61ce6">
+  <script defer src="demo/badge.js?v=57e61ce6"></script>
 </head>
 
 <body>
@@ -53,10 +54,16 @@
       <p class="copy">Add a Patty,<br class="sp"> make work fun!</p>
       <p class="lead_s">The do-it-all macro pad app</p>
       <p class="os"><span>FM-1 and SMC-PAD Pocket</span><span id="top_os">Mac and Windows</span><span>Freeware</span></p>
-      <a class="button_link" id="top_dl" href="#Download"><i class="fa-solid fa-download"></i> <span id="top_dl_text">Download</span></a>
+      <a class="button_link" id="top_dl" href="#Download"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></svg> <span id="top_dl_text">Download</span></a>
       <p class="top_links"><a href="https://github.com/smememe/patty/blob/main/README.en.md">Manual</a><a href="version/">Version history</a></p>
     </div>
     
+    <!-- Demo -->
+    <a class="demo_badge" href="demo/" aria-label="Try Patty in your browser">
+      <span class="demo_badge_top">Try in your browser</span>
+      <img src="demo/badge.webp" width="640" height="400" alt="">
+      <span class="demo_badge_name">Demo</span>
+    </a>
     <svg class="curve" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
       <path d="M-6 0 A56 100 0 0 0 106 0" vector-effect="non-scaling-stroke" />
     </svg>
@@ -82,7 +89,7 @@
         <div class="card_item">
           <div class="pic_mark two_ui">
             <img src="img/card_register_mid_0660.webp?v=2" srcset="img/card_register_mid_0330.webp?v=2 330w, img/card_register_mid_0660.webp?v=2 660w, img/card_register_mid_0990.webp?v=2 990w" sizes="(max-width: 767px) 40vw, 323px" width="660" height="412" loading="lazy" alt="Setting a shortcut for the Save button">
-            <span class="card_mark"><i class="fa-solid fa-keyboard"></i></span>
+            <span class="card_mark"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 8h.01" /><path d="M12 12h.01" /><path d="M14 8h.01" /><path d="M16 12h.01" /><path d="M18 8h.01" /><path d="M6 8h.01" /><path d="M7 16h10" /><path d="M8 12h.01" /><rect width="20" height="16" x="2" y="4" rx="2" /></svg></span>
           </div>
           <div class="card_text">
             <h3>Put your go-to actions on buttons</h3>
@@ -92,7 +99,7 @@
         <div class="card_item">
           <div class="pic_mark">
             <img src="img/card_profile_float.webp?v=3" width="850" height="531" loading="lazy" alt="A menu for choosing a profile for each app">
-            <span class="card_mark"><i class="fa-solid fa-window-restore"></i></span>
+            <span class="card_mark"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M10 4v4" /><path d="M2 8h20" /><path d="M6 4v4" /></svg></span>
           </div>
           <div class="card_text">
             <h3>Different actions for each app</h3>
@@ -102,7 +109,7 @@
         <div class="card_item">
           <div class="pic_mark">
             <img src="img/card_mouse.webp?v=2" width="720" height="450" loading="lazy" alt="Settings for a left click and where to click">
-            <span class="card_mark"><i class="fa-solid fa-computer-mouse"></i></span>
+            <span class="card_mark"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="7" /><path d="M12 6v4" /></svg></span>
           </div>
           <div class="card_text">
             <h3>Let Patty do the clicking</h3>
@@ -114,7 +121,7 @@
             <img src="img/card_open_mid_0660.webp?v=2" srcset="img/card_open_mid_0330.webp?v=2 330w, img/card_open_mid_0660.webp?v=2 660w, img/card_open_mid_0990.webp?v=2 990w" sizes="(max-width: 767px) 40vw, 323px" width="660" height="412" loading="lazy" alt="X and Discord buttons on the FM-1, and the settings for opening Discord. You can choose an app or file, a folder, or a URL">
             <div class="card_marks">
               <span class="card_mark"><svg class="app_mark" viewBox="0 0 24 24" aria-hidden="true"><rect width="10.5" height="10.5" rx="3"/><rect x="13.5" width="10.5" height="10.5" rx="3"/><rect y="13.5" width="10.5" height="10.5" rx="3"/><rect x="13.5" y="13.5" width="10.5" height="10.5" rx="3"/></svg></span>
-              <span class="card_mark"><i class="fa-solid fa-folder-open"></i></span>
+              <span class="card_mark"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" /></svg></span>
               <span class="card_mark"><svg class="web_mark" viewBox="0 0 30 26" aria-hidden="true"><rect width="28" height="23" rx="4.5"/><g class="hole"><circle cx="4.6" cy="4" r="1.5"/><circle cx="9.2" cy="4" r="1.5"/><circle cx="13.8" cy="4" r="1.5"/><rect x="2.8" y="7.6" width="22.4" height="12.6" rx="2"/></g><path class="arrow" d="M12.5 9.5 L29 16.2 L22 18.6 L19.4 25.4 Z"/></svg></span>
             </div>
           </div>
@@ -126,7 +133,7 @@
         <div class="card_item">
           <div class="pic_mark">
             <img src="img/card_cheat.webp?v=2" srcset="img/card_cheat_0290.webp?v=2 290w, img/card_cheat_0330.webp?v=2 330w, img/card_cheat_0660.webp?v=2 660w, img/card_cheat_0990.webp?v=2 990w" sizes="(max-width: 767px) 40vw, 323px" width="852" height="532" loading="lazy" alt="A black-and-white printed cheat sheet of the FM-1 buttons">
-            <span class="card_mark"><i class="fa-solid fa-print"></i></span>
+            <span class="card_mark"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6" /><rect x="6" y="14" width="12" height="8" rx="1" /></svg></span>
           </div>
           <div class="card_text">
             <h3>Print or show a cheat sheet</h3>
@@ -147,15 +154,15 @@
 
       <h3 class="tags_title">Actions you can set in Patty</h3>
       <ul class="tags">
-        <li><i class="fa-solid fa-keyboard"></i> Shortcut</li>
-        <li><i class="fa-solid fa-bars"></i> Menu</li>
-        <li><i class="fa-solid fa-computer-mouse"></i> Mouse</li>
-        <li><i class="fa-solid fa-font"></i> Text</li>
-        <li><i class="fa-solid fa-folder-open"></i> Open</li>
-        <li><i class="fa-solid fa-bolt"></i> Macro</li>
-        <li><i class="fa-solid fa-note-sticky"></i> Memo</li>
-        <li><i class="fa-solid fa-image"></i> WIP Image</li>
-        <li><i class="fa-solid fa-music"></i> Music</li>
+        <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 8h.01" /><path d="M12 12h.01" /><path d="M14 8h.01" /><path d="M16 12h.01" /><path d="M18 8h.01" /><path d="M6 8h.01" /><path d="M7 16h10" /><path d="M8 12h.01" /><rect width="20" height="16" x="2" y="4" rx="2" /></svg> Shortcut</li>
+        <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16" /><path d="M4 12h16" /><path d="M4 19h16" /></svg> Menu</li>
+        <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="7" /><path d="M12 6v4" /></svg> Mouse</li>
+        <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16" /><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2" /><path d="M9 20h6" /></svg> Text</li>
+        <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" /></svg> Open</li>
+        <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z" /></svg> Macro</li>
+        <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 9a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2z" /><path d="M15 3v5a1 1 0 0 0 1 1h5" /></svg> Memo</li>
+        <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /></svg> WIP Image</li>
+        <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg> Music</li>
       </ul>
     </div>
   </section>
@@ -168,10 +175,10 @@
       <div class="lcd"><img src="img/display_fm1_song.webp?v=3" width="1880" height="1218" loading="lazy" alt="Album art fills the FM-1 display, with the song title over the bottom"></div>
       <h3 class="tags_title">What the display can show</h3>
       <ul class="tags">
-        <li><i class="fa-solid fa-music"></i> Album art</li>
-        <li><i class="fa-solid fa-clock"></i> Clock</li>
-        <li><i class="fa-solid fa-calendar-days"></i> Calendar</li>
-        <li><i class="fa-solid fa-image"></i> Your own image</li>
+        <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg> Album art</li>
+        <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg> Clock</li>
+        <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" /><path d="M8 14h.01" /><path d="M12 14h.01" /><path d="M16 14h.01" /><path d="M8 18h.01" /><path d="M12 18h.01" /><path d="M16 18h.01" /></svg> Calendar</li>
+        <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /></svg> Your own image</li>
       </ul>
       <p class="small_note lcd_note"><span>FM-1 only</span><span>Spotify (Mac and Windows)</span><span>Apple Music (Mac)</span></p>
     </div>
@@ -228,7 +235,7 @@
       <h2 class="font_pop">Device</h2>
       <p class="catch">Works with two devices!</p>
       <div class="caution v16" id="v16">
-        <p><i class="fa-solid fa-triangle-exclamation"></i> <b>FM-1 owners: check your firmware version first</b></p>
+        <p><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg> <b>FM-1 owners: check your firmware version first</b></p>
         <p>If your FM-1 has ever had firmware V16, do not install the modified firmware made for Patty. The official site now offers V16, so this applies to you if you have updated from there.</p>
       </div>
       <div class="pair devices">
@@ -327,8 +334,8 @@
     <div class="container center">
       <h2 class="font_pop">Let’s Patty</h2>
       <div class="dl">
-        <a class="button_link" id="Mac" href="https://github.com/smememe/patty/releases/latest/download/Patty-Mac.dmg"><i class="fa-brands fa-apple"></i> Mac</a>
-        <a class="button_link" id="Windows" href="https://github.com/smememe/patty/releases/latest/download/Patty-Windows-setup.exe"><i class="fa-brands fa-windows"></i> Windows</a>
+        <a class="button_link" id="Mac" href="https://github.com/smememe/patty/releases/latest/download/Patty-Mac.dmg"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></svg> Mac</a>
+        <a class="button_link" id="Windows" href="https://github.com/smememe/patty/releases/latest/download/Patty-Windows-setup.exe"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></svg> Windows</a>
       </div>
       
       <p class="version font_pop"><span class="tag">Latest</span> Version 1.3.1 <span class="date">2026.12.31</span></p>
@@ -336,7 +343,7 @@
         <p><span id="Mac_os">macOS 13 or later, Apple silicon</span></p>
         <p><span id="Windows_os">Windows 10 or 11 (64-bit)</span><a class="zip" href="https://github.com/smememe/patty/releases/latest/download/Patty-Windows-portable.zip">Windows ZIP version</a></p>
       </div>
-      <a class="button_share" href="https://x.com/intent/post?text=Patty%2C%20the%20do-it-all%20macro%20pad%20app&amp;url=https%3A%2F%2Fsmememe.github.io%2Fpatty%2F" target="_blank" rel="noopener"><i class="fa-brands fa-x-twitter"></i> Share</a>
+      <a class="button_share" href="https://x.com/intent/post?text=Patty%2C%20the%20do-it-all%20macro%20pad%20app&amp;url=https%3A%2F%2Fsmememe.github.io%2Fpatty%2F" target="_blank" rel="noopener"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke-width="1.5" d="M4 3.5h3.8L20 20.5h-3.8z" /><path d="M19 3.5l-5.6 6.5" /><path d="M10.6 14 5 20.5" /></svg> Share</a>
       <p class="chara"><img src="img/thanks_pair.webp" width="586" height="410" loading="lazy" alt="Burger bun and pickle slice characters"></p>
     </div>
   </section>
@@ -352,6 +359,7 @@
         <li><a href="version/">Version history</a></li>
         <li><a href="https://smememe.github.io/patty/feedback.html?lang=en">Report a problem</a></li>
         <li><a href="https://github.com/smememe/patty">GitHub</a></li>
+        <li><a href="https://x.com/smememe0">X (@smememe0)</a></li>
       </ul>
       <p class="small_note">Patty is not affiliated with M-VAVE or SINCO INTELLIGENT TECHNOLOGY CO., LTD.<br class="pc"> Company and product names are trademarks or registered trademarks of their respective owners.</p>
       <p>© 2026 <a href="https://github.com/smememe">smememe</a></p>

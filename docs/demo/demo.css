@@ -1,0 +1,98 @@
+/* デモページ。色は LP と同じ変数 (--main #FFD465、--point #FF6010) */
+@font-face { font-family: "Fredoka"; src: url("../fonts/Fredoka-ASCII.woff2") format("woff2"); font-weight: 600; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { display: grid; grid-template: 56px minmax(0, 1fr) / minmax(0, 1fr); background: #F7C04A; }
+[hidden] { display: none !important; }
+
+/* 上の段 */
+.demo_bar { display: flex; align-items: center; gap: 14px; padding: 0 16px; background: #FFD465; }
+.demo_logo { line-height: 0; }
+.demo_name { margin-right: auto; color: #7D4516; font-size: 15px; font-weight: 700; }
+.demo_bar nav { display: flex; gap: 28px; margin-right: 14px; }
+.demo_bar nav a { color: #FF6010; font: 600 20px "Fredoka", sans-serif; text-decoration: underline; text-underline-offset: 4px; }
+.demo_dl { padding: 0 16px; border-radius: 8px; background: #FF6010; color: #fff; font-size: 14px; font-weight: 700; line-height: 36px; text-decoration: none; white-space: nowrap; }
+.demo_dl:hover { background: #D94A00; color: #fff; }
+
+/* Patty の画面。1280×800 のまま、比率を保って大きさだけ変える (--s は demo.js) */
+.demo_room { position: relative; /* z-index は付けない: 閉じるボタンを幕の上に出す */ min-height: 0; overflow: hidden; }
+.demo_window { position: absolute; left: 50%; top: calc(50% - 22px); width: 1288px; height: 808px; border: 4px solid #FFD465; border-radius: 22px; overflow: hidden; background: #FFF3CB; transform: translate(-50%, -50%) scale(var(--s, 1)); }
+.demo_loading { position: absolute; z-index: 1; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: #FFF3CB; color: #7D4516; font-size: 22px; font-weight: 700; }
+.demo_loading > * { opacity: 0; animation: demo_show .2s .3s forwards; }   /* すぐ開くときは出さない */
+.demo_loading img { animation: demo_show .2s .3s forwards, demo_hop .9s .3s ease-in-out infinite; }
+@keyframes demo_show { to { opacity: 1; } }
+@keyframes demo_hop { 50% { transform: translateY(-14px); } }
+@media (prefers-reduced-motion: reduce) { .demo_loading img { animation: demo_show .2s .3s forwards; } }
+.demo_window iframe { display: block; width: 1280px; height: 800px; border: 0; }
+
+.demo_note { position: absolute; left: 0; right: 0; top: calc(50% + 404px * var(--s, 1) - 16px); margin: 0; color: #7D4516; font-size: 12px; font-weight: 500; line-height: 20px; text-align: center; }
+.in_lp .demo_note { color: #FFFCEE; }
+
+/* iPad 縦: 上に寄せ、下にアクション一覧 */
+.demo_list { display: none; }
+@media (orientation: portrait) {
+  html:not(.in_lp) .demo_window { top: 20px; transform-origin: 50% 0; transform: translate(-50%, 0) scale(var(--s, 1)); }
+  html:not(.in_lp) .demo_note { top: calc(808px * var(--s, 1) + 27px); }
+  html:not(.in_lp) .demo_list { display: block; position: absolute; left: 16px; right: 16px; top: calc(808px * var(--s, 1) + 76px); bottom: 20px; overflow: auto; -webkit-overflow-scrolling: touch; padding: 20px 18px 24px; border: 3px solid #FFD465; border-radius: 16px; background: #FFFCEE; }
+}
+.demo_list h2 { margin: 0 0 18px; font-size: 18px; font-weight: 700; text-align: center; }
+.demo_list h2::after { content: ""; display: block; width: 48px; height: 5px; margin: 14px auto 0; border-radius: 9px; background: #FF6010; }
+.demo_list .tags { margin: 0 0 22px; }
+.demo_list .tags li { padding: 0; }
+.demo_list .tags button { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; border: 0; border-radius: 99px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.demo_list .tags button:hover { background: #F7C04A; }
+.ic { width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+
+/* WIP画像・ディスプレイ設定が開いている間: メインウィンドウを暗くし、閉じるまでほかを押せない */
+.demo_window::after { content: ""; position: absolute; inset: 0; background: rgba(61, 49, 24, .5); opacity: 0; pointer-events: none; }
+.has_dialog .demo_window::after { opacity: 1; }
+.demo_veil { display: none; position: fixed; inset: 56px 0 0; z-index: 20; }
+.in_lp .demo_veil { top: 0; }
+.has_dialog .demo_veil { display: block; }
+
+/* 重ねて出す物 */
+.demo_wip { position: fixed; z-index: 21; border-radius: 12px; background: #FFFCEE; box-shadow: 0 8px 28px rgba(61, 49, 24, .4); overflow: hidden; }
+.demo_wip.is-early { visibility: hidden; }
+.demo_wip iframe { display: block; width: 100%; height: 100%; border: 0; }
+.demo_over { position: fixed; inset: 0; z-index: 21; }
+.demo_over.is-off { visibility: hidden; pointer-events: none; }
+.demo_over iframe { display: block; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: light; }
+.demo_memo { position: fixed; z-index: 15; display: grid; grid-template-rows: 28px 1fr; width: 320px; height: 220px; border-radius: 12px; background: #FFFCEE; box-shadow: 0 8px 28px rgba(61, 49, 24, .32); overflow: hidden; }
+.demo_grip { cursor: grab; touch-action: none; }
+.demo_grip button { position: relative; width: 28px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
+.demo_grip button::before { content: ""; position: absolute; left: 9px; top: 9px; width: 11px; height: 11px; border-radius: 50%; background: #E44335; }
+.demo_memo textarea { width: 100%; height: 100%; padding: 2px 14px 14px; border: 0; outline: 0; resize: none; background: none; color: #3D3118; caret-color: #FF6B2B; font: 500 18px/1.5 "YuGothic", "Yu Gothic", "Hiragino Sans", sans-serif; }
+.demo_sheet { container-type: inline-size; position: fixed; z-index: 12; touch-action: none; cursor: grab; filter: drop-shadow(0 6px 14px rgba(61, 49, 24, .35)); }
+.demo_menu { position: fixed; z-index: 30; padding: 4px 0; border: 1px solid #FFD97A; border-radius: 8px; background: #FFFCEE; box-shadow: 0 4px 16px rgba(61, 49, 24, .18); }
+.demo_menu button { display: block; width: 100%; min-width: 96px; height: 28px; padding: 0 14px; border: 0; outline: 0; background: none; color: #3D3118; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.demo_menu hr { height: 1px; margin: 4px 0; border: 0; background: #FFD97A; }
+.demo_menu .more { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.demo_menu .more::after { content: ''; width: 5px; height: 5px; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+.demo_menu_sub button { padding-left: 26px; min-width: 84px; position: relative; }
+.demo_menu_sub [aria-checked="true"]::before { content: ''; position: absolute; left: 12px; top: 8px; width: 4px; height: 8px; border: solid #FF6010; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.demo_sheet .grip { position: absolute; right: 0; bottom: 0; width: 28px; height: 28px; cursor: nwse-resize; touch-action: none; opacity: 0; }
+.demo_sheet:hover .grip, .demo_sheet .grip:active { opacity: 1; }
+@media (hover: none) { .demo_sheet .grip { opacity: 1; } }
+.demo_sheet .grip svg { display: block; width: 100%; height: 100%; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; }
+.demo_menu button:hover { background: #FFEFB0; }
+.demo_sheet > img { display: block; width: 100%; height: 100%; pointer-events: none; }
+.demo_sheet .lcd { position: absolute; }
+.demo_sheet button { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; touch-action: none; }
+.demo_sheet button:hover { background: rgba(61, 49, 24, .16); }
+.demo_sheet button.light:hover { background: rgba(255, 255, 255, .22); }
+/* アプリの「実行」の表示と同じ見た目 */
+
+/* LP の上に浮かせたとき (?in=lp): 後ろの LP が透ける */
+.in_lp body { grid-template-rows: minmax(0, 1fr); background: transparent; }
+.in_lp { background: transparent; }
+.in_lp .demo_bar { display: none; }
+.demo_close { display: none; }
+.in_lp .demo_close { position: absolute; z-index: 25; right: 14px; top: 12px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: #FFFCEE; cursor: pointer; }
+.in_lp .demo_close:hover { background: #FFD465; }
+.demo_close svg { width: 24px; fill: none; stroke: #7D4516; stroke-width: 2.6; stroke-linecap: round; }
+
+/* iPhone の大きさでは動かさない */
+.demo_small { display: none; }
+.is_small .demo_room, .is_small .demo_sheets { display: none; }
+.is_small .demo_small { display: block; align-self: center; margin: 0; padding: 0 24px; font-weight: 700; text-align: center; }
+.is_small .demo_small img { display: block; margin: 0 auto 16px; }
+.is_small .demo_bar nav, .is_small .demo_dl { display: none; }

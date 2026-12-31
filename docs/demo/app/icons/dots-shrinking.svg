@@ -1,0 +1,6 @@
+<!-- Patty's own icon (not from Lucide), drawn to match the Lucide grid. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="6.96" cy="8.74" r="2.64" fill="currentColor" stroke="none" />
+  <circle cx="11.96" cy="14.64" r="1.9" fill="currentColor" stroke="none" />
+  <circle cx="18.32" cy="16.54" r="1.36" fill="currentColor" stroke="none" />
+</svg>
