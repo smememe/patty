@@ -12,7 +12,7 @@ You can set shortcuts, menu commands and more on their buttons, pads, keys and k
 - The FM-1 display can show a clock, the album art of the song now playing, and more
 
 **Website**: https://smememe.github.io/patty/ <br>
-**Demo**: https://smememe.github.io/patty/demo/ (try it in your browser on a computer or iPad)
+**Demo**: https://smememe.github.io/patty/demo/
 
 <img src="docs/images/en/01_main.png" alt="Setting actions for the FM-1" width="800">
 
