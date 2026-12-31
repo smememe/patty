@@ -1,18 +1,18 @@
-import { demoRuns } from '../demo-runs.js?v=57e61ce6';
+import { demoRuns } from '../demo-runs.js?v=46188eed';
 // Editors for one action: hotkey, menu item, mouse click, text, or a sequence of those with
 // waits. Pure DOM; the caller passes what it needs (saving, recording, the backend).
 
-import { ICONS } from './icon-data.js?v=57e61ce6';
-import { SOUND_GROUPS, soundById } from './sounds.js?v=57e61ce6';
-import { modifierChips, modifierChipLabel, shortcutText, recordShortcut, isImeKey } from './keys.js?v=57e61ce6';
-import { stepper } from './stepper.js?v=57e61ce6';
+import { ICONS } from './icon-data.js?v=46188eed';
+import { SOUND_GROUPS, soundById } from './sounds.js?v=46188eed';
+import { modifierChips, modifierChipLabel, shortcutText, recordShortcut, isImeKey } from './keys.js?v=46188eed';
+import { stepper } from './stepper.js?v=46188eed';
 import {
   TEXT_TOKEN_PRESETS,
   TEXT_TOKEN_PARTS,
   expandTextTemplate,
   hasDateTimeToken,
-} from './text-template.js?v=57e61ce6';
-import { tr } from './i18n.js?v=57e61ce6';
+} from './text-template.js?v=46188eed';
+import { tr } from './i18n.js?v=46188eed';
 
 export const COMMON_MENU_MESSAGE = tr('メニューは、アプリケーション別のプロファイルで設定してください');
 export const WINDOWS_MENU_MESSAGE = tr('Windowsではメニューのアクションは使用できません。ショートカットのアクションを使用してください');

@@ -2,7 +2,7 @@
 // Like the Stream Deck app, what a control does is written on the control itself, because the
 // FM-1 has too many keys for a list to be readable.
 
-import { ICONS } from './icon-data.js?v=57e61ce6';
+import { ICONS } from './icon-data.js?v=46188eed';
 
 const NS = 'http://www.w3.org/2000/svg';
 /** Lucide draws at 2; a little heavier reads better on the small controls. */

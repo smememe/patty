@@ -1,6 +1,6 @@
 // Writes a layered PSD file. Format: Adobe Photoshop File Formats Specification, 8-bit RGB, PackBits.
 
-import { srgbProfile } from './srgb-profile.js?v=57e61ce6';
+import { srgbProfile } from './srgb-profile.js?v=46188eed';
 
 /** Packs one row (PackBits) into `out` at `at`; returns where it ended. */
 export function packRow(row, out, at) {

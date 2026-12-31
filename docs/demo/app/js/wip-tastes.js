@@ -7,9 +7,9 @@
 // With fringes it is less than that: the picture has to go on below the frame, or the color there shows as a line.
 // A stamp is a picture with see-through surroundings. Its id is stored with the parts, so it is never used twice or changed.
 
-import { WIP_LAYOUTS } from './wip-layouts.js?v=57e61ce6';
-import { textsOnTop } from './wip-parts.js?v=57e61ce6';
-import { tr } from './i18n.js?v=57e61ce6';
+import { WIP_LAYOUTS } from './wip-layouts.js?v=46188eed';
+import { textsOnTop } from './wip-parts.js?v=46188eed';
+import { tr } from './i18n.js?v=46188eed';
 
 /** The drawn stamps of a taste: [file, label, size, white]; a white one is the same in lavender and black. Those that a text goes on start larger; the size is the long side. */
 const drawn = (taste, list) => list.map(([name, label, size, white]) => ({

@@ -1,7 +1,7 @@
 // Pure logic: which device instance and which control a MIDI message belongs to.
 // No DOM and no Tauri here, so it can be tested with plain Node.
 
-import { ownerOfKey } from './preset.js?v=57e61ce6';
+import { ownerOfKey } from './preset.js?v=46188eed';
 
 /** @typedef {{id:string, layout:string, name:string, shift:number, channel:number|null, unit?:string}} Instance */
 

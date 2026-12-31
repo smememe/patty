@@ -1,9 +1,9 @@
 // The first screen: waits for a device, and shows what is plugged in. Only until it was answered once.
 
-import { portMatches } from './devices.js?v=57e61ce6';
-import { deviceThemesForLayout, resolveDeviceTheme } from './device-themes.js?v=57e61ce6';
-import { renderLayout } from './render.js?v=57e61ce6';
-import { tr } from './i18n.js?v=57e61ce6';
+import { portMatches } from './devices.js?v=46188eed';
+import { deviceThemesForLayout, resolveDeviceTheme } from './device-themes.js?v=46188eed';
+import { renderLayout } from './render.js?v=46188eed';
+import { tr } from './i18n.js?v=46188eed';
 
 /** The devices that are plugged in, one of each model: a second unit of a model is asked about later (F-01). */
 export function foundDevices(instances, layouts, ports) {

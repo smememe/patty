@@ -1,5 +1,5 @@
 // The loose line around a figure in a picture with see-through surroundings. Runs in the worker, so it uses OffscreenCanvas.
-import { cutLine, dropSpecks } from './cutline.js?v=57e61ce6';
+import { cutLine, dropSpecks } from './cutline.js?v=46188eed';
 
 /** How far the line keeps from the figure, and how much it rounds the corners, in parts of the figure's long side. */
 export const LINE_GAP = 0.024;
