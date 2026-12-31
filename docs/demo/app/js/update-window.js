@@ -1,4 +1,4 @@
-import { tr } from './i18n.js?v=c09bd06f';
+import { tr } from './i18n.js?v=bdb72029';
 
 const MB = 1000 * 1000;
 

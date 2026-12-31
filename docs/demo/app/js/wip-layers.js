@@ -1,9 +1,9 @@
 // The finished WIP image taken apart into layers, for a file that can be changed later.
 
-import { WIP_BORDER, drawWip, drawWipFrame, drawWipPicture } from './wip.js?v=c09bd06f';
-import { layerBetween } from './wip-noise.js?v=c09bd06f';
-import { drawWipParts } from './wip-parts.js?v=c09bd06f';
-import { tr } from './i18n.js?v=c09bd06f';
+import { WIP_BORDER, drawWip, drawWipFrame, drawWipPicture } from './wip.js?v=bdb72029';
+import { layerBetween } from './wip-noise.js?v=bdb72029';
+import { drawWipParts } from './wip-parts.js?v=bdb72029';
+import { tr } from './i18n.js?v=bdb72029';
 
 /** The part of `ctx` that is not empty, or null. */
 function trimmed(ctx, name) {

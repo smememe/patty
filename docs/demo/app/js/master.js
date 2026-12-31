@@ -1,8 +1,8 @@
 // What the MASTER knob of the FM-1 sets: one thing of Patty itself, by how far it is turned.
 
-import { darkenHex } from './device-themes.js?v=c09bd06f';
-import { accented } from './accent.js?v=c09bd06f';
-import { tr } from './i18n.js?v=c09bd06f';
+import { darkenHex } from './device-themes.js?v=bdb72029';
+import { accented } from './accent.js?v=bdb72029';
+import { tr } from './i18n.js?v=bdb72029';
 
 /** Where the next of the four steps begins (0 to 127). The same as `STEPS` in src-tauri/src/master.rs. */
 export const MASTER_STEPS = [22, 64, 108];

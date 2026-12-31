@@ -1,4 +1,4 @@
-import { DEVICE_TEXT, ROUND_TEXT } from './lcd-state.js?v=c09bd06f';
+import { DEVICE_TEXT, ROUND_TEXT } from './lcd-state.js?v=bdb72029';
 
 /** An image element for a data URL, or null when it cannot be read. */
 export async function readImage(url) {

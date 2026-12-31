@@ -3,8 +3,8 @@
 // A part looks the same in every shape but has its own spot in each: { text, font, color, spots: { [shape]: { x, y, size, angle } } }.
 // A stamp has the id of its picture instead of the text: { stamp, spots }; its size is the long side.
 
-import { drawNoisy, noiseBox } from './wip-noise.js?v=c09bd06f';
-import { WIP_SHAPES } from './wip.js?v=c09bd06f';
+import { drawNoisy, noiseBox } from './wip-noise.js?v=bdb72029';
+import { WIP_SHAPES } from './wip.js?v=bdb72029';
 
 /** `scale` evens out how large the fonts look, so changing the font keeps the apparent size. */
 export const WIP_FONTS = [

@@ -1,7 +1,7 @@
 // Key names (KeyboardEvent.code) Patty can send, and how shortcuts are written on screen.
 // The set must match src-tauri/src/keymap.rs (tests/keys.test.mjs checks it).
 
-import { tr } from './i18n.js?v=c09bd06f';
+import { tr } from './i18n.js?v=bdb72029';
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(c => ['Key' + c, c]);
 const DIGITS = '0123456789'.split('').map(d => ['Digit' + d, d]);
@@ -137,7 +137,25 @@ export function recordShortcut(signal) {
     let lastModifier = null;
     let heldBefore = [];
     const done = v => { cleanup(); resolve(v); };
+    let soft = matchMedia('(pointer: coarse)').matches ? document.createElement('input') : null;
+    if (soft) {
+      const at = document.querySelector('.shortcut.recording')?.getBoundingClientRect();
+      Object.assign(soft, { type: 'email', autocomplete: 'off', autocapitalize: 'off', spellcheck: false });
+      soft.setAttribute('aria-hidden', 'true');
+      soft.style.cssText = `position:fixed;left:${at?.left ?? 0}px;top:${at?.top ?? 0}px;width:${at?.width ?? 40}px;height:${at?.height ?? 24}px;opacity:0;font-size:16px;pointer-events:none`;
+      soft.addEventListener('input', () => {
+        const c = soft.value.normalize('NFKC').slice(-1).toUpperCase();
+        soft.value = '';
+        if (/[A-Z]/.test(c)) done({ key: `Key${c}`, mods: [] });
+        else if (/[0-9]/.test(c)) done({ key: `Digit${c}`, mods: [] });
+      });
+      soft.addEventListener('focusin', e => e.stopPropagation()); // main.js は文字の欄に移ると記録をやめる
+      soft.addEventListener('blur', () => { if (soft) done(null); }); // 文字を受け取って片づけたときの blur は数えない
+      document.body.append(soft);
+      soft.focus({ preventScroll: true });
+    }
     const onDown = e => {
+      if (soft && !MODIFIER_CODES[e.code] && !isKnownKey(e.code)) return; // 画面のキーボードは input で受け取る
       e.preventDefault();
       e.stopPropagation();
       if (MODIFIER_CODES[e.code]) {
@@ -160,6 +178,7 @@ export function recordShortcut(signal) {
       if (lastModifier && MODIFIER_CODES[e.code] === lastModifier) done({ key: lastModifier, mods: heldBefore });
     };
     const cleanup = () => {
+      const s = soft; soft = null; s?.remove();
       window.removeEventListener('keydown', onDown, true);
       window.removeEventListener('keyup', onUp, true);
     };

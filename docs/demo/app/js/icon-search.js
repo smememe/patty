@@ -1,6 +1,6 @@
 // Finds built-in icons by Japanese words: the name, its reading, and other words people use for it.
 
-import { ICON_GROUPS } from './icon-data.js?v=c09bd06f';
+import { ICON_GROUPS } from './icon-data.js?v=bdb72029';
 
 /** icon name -> readings and other words. Katakana and hiragana count as the same, so one is enough. */
 const WORDS = {

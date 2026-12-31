@@ -1,6 +1,6 @@
 // What to tell about the firmware of the connected FM-1. The backend decides which (lcd.rs).
 
-import { tr } from './i18n.js?v=c09bd06f';
+import { tr } from './i18n.js?v=bdb72029';
 
 const NOTICES = {
   old: { text: tr('新しいファームウェアがあります'), page: true },

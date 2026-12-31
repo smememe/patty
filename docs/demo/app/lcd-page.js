@@ -1,14 +1,14 @@
 // The window that sets what the FM-1 screen shows, and its brightness.
 // The device and this preview share the Rust renderer.
-import { date, draw, SIZE } from './js/lcd-draw.js?v=c09bd06f';
-import { addPicture, asChosen, choose, covered, FIRST, focusAfterSync, isOff as off, PICTURES, readSettings, removePicture, screen, stripOptions } from './js/lcd-state.js?v=c09bd06f';
-import { loadLcdFonts, readImage } from './js/lcd-run.js?v=c09bd06f';
-import { ACCENT } from './js/accent.js?v=c09bd06f';
-import { isImeKey } from './js/keys.js?v=c09bd06f';
-import { blockBrowserKeys } from './js/browser-keys.js?v=c09bd06f';
-import { IMAGE_MAX_BYTES, IMAGE_TOO_LARGE, IMAGE_UNREADABLE } from './js/image-limits.js?v=c09bd06f';
-import { createUndo, losesPicture, typesText, undoKey } from './js/undo.js?v=c09bd06f';
-import { tr } from './js/i18n.js?v=c09bd06f';
+import { date, draw, SIZE } from './js/lcd-draw.js?v=bdb72029';
+import { addPicture, asChosen, choose, covered, FIRST, focusAfterSync, isOff as off, PICTURES, readSettings, removePicture, screen, stripOptions } from './js/lcd-state.js?v=bdb72029';
+import { loadLcdFonts, readImage } from './js/lcd-run.js?v=bdb72029';
+import { ACCENT } from './js/accent.js?v=bdb72029';
+import { isImeKey } from './js/keys.js?v=bdb72029';
+import { blockBrowserKeys } from './js/browser-keys.js?v=bdb72029';
+import { checkedImageSize, IMAGE_MAX_BYTES, IMAGE_TOO_LARGE, IMAGE_UNREADABLE } from './js/image-limits.js?v=bdb72029';
+import { createUndo, losesPicture, typesText, undoKey } from './js/undo.js?v=bdb72029';
+import { tr } from './js/i18n.js?v=bdb72029';
 
 // [value, name, icon]
 const TILES = {
@@ -429,20 +429,29 @@ function toast(message, { done = false } = {}) {
 }
 
 let pictureRequest = 0;
+/** デモ: 本体の import_picture (lcd.rs) と同じく、真ん中を正方形に切って液晶の大きさにし、透明な所は黒にする。ブラウザの中だけで持つ。 */
+async function squared(file) {
+  if (!await checkedImageSize(file)) throw new Error(IMAGE_UNREADABLE);
+  const url = URL.createObjectURL(file), image = new Image();
+  try {
+    image.src = url;
+    try { await image.decode(); } catch { throw new Error(IMAGE_UNREADABLE); }
+    const c = document.createElement('canvas'), g = c.getContext('2d');
+    const side = Math.min(image.naturalWidth, image.naturalHeight);
+    c.width = c.height = SIZE;
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, SIZE, SIZE);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side, 0, 0, SIZE, SIZE);
+    return c.toDataURL();
+  } finally { URL.revokeObjectURL(url); }
+}
 async function pick(file) {
   if (!file) return;
   const request = ++pictureRequest;
   if (file.size > IMAGE_MAX_BYTES) { toast(IMAGE_TOO_LARGE); return; }
   try {
-    const url = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(new Error(tr`画像を開けません: ${file.name}`));
-      reader.readAsDataURL(file);
-    });
-    if (request !== pictureRequest) return;
-    const encoded = url.slice(url.indexOf(',') + 1);
-    const pictureUrl = await tauri.core.invoke('lcd_import_picture', { encoded });
+    const pictureUrl = await squared(file);
     if (request !== pictureRequest) return;
     if (isOff()) state.light = state.lit;
     settle({ ...state, main: 'picture' });

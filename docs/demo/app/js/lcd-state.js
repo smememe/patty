@@ -1,7 +1,7 @@
 // What the screen of the FM-1 is set to, and what it shows at a moment.
 // No timers and no drawing here: everything is given `now`, in milliseconds.
-import { lang } from './i18n.js?v=c09bd06f';
-import { clock, date, inWords } from './lcd-draw.js?v=c09bd06f';
+import { lang } from './i18n.js?v=bdb72029';
+import { clock, date, inWords } from './lcd-draw.js?v=bdb72029';
 
 /** Every character drawn in M PLUS Rounded 1c; the font in src/fonts has only these. */
 export const ROUND_TEXT = '0123456789 ()年月火水木金土日時間分午前後終わりですSMTWFAPN:/';

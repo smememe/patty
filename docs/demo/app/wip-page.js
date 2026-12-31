@@ -1,19 +1,19 @@
-import { checkedImageSize, IMAGE_UNREADABLE } from './js/image-limits.js?v=c09bd06f';
-import { pastedPicture, workSize } from './js/wip-limits.js?v=c09bd06f';
+import { checkedImageSize, IMAGE_UNREADABLE } from './js/image-limits.js?v=bdb72029';
+import { pastedPicture, workSize } from './js/wip-limits.js?v=bdb72029';
 import {
   INK_CELLS, WIP_FONTS, carrySpot, WIP_TEXT_SIZE, hitsInk, inkMap, clampSpot, drawWipParts, hitsSpot, isSnapped, keepStart, snapAngle, snapPlace, snapReach, spotBounds, turnSpot, usableParts, wipDay, wipFont, wipStampBox, wipTextBox, withToday,
-} from './js/wip-parts.js?v=c09bd06f';
-import { encodePsd } from './js/psd.js?v=c09bd06f';
-import { wipLayers } from './js/wip-layers.js?v=c09bd06f';
-import { LARGE_IN_LIST, SMALL_IN_LIST, WIP_STAMPS, WIP_TASTES, inLayers, retoned, stampFiles, stampSrc, stampTone, tonedTaste, usableTones } from './js/wip-tastes.js?v=c09bd06f';
-import { drawWithNoise } from './js/wip-noise.js?v=c09bd06f';
-import { createHistory } from './js/wip-history.js?v=c09bd06f';
-import { isCopyKey, isCutKey, typesText, undoKey } from './js/undo.js?v=c09bd06f';
-import { blockBrowserKeys } from './js/browser-keys.js?v=c09bd06f';
+} from './js/wip-parts.js?v=bdb72029';
+import { encodePsd } from './js/psd.js?v=bdb72029';
+import { wipLayers } from './js/wip-layers.js?v=bdb72029';
+import { LARGE_IN_LIST, SMALL_IN_LIST, WIP_STAMPS, WIP_TASTES, inLayers, retoned, stampFiles, stampSrc, stampTone, tonedTaste, usableTones } from './js/wip-tastes.js?v=bdb72029';
+import { drawWithNoise } from './js/wip-noise.js?v=bdb72029';
+import { createHistory } from './js/wip-history.js?v=bdb72029';
+import { isCopyKey, isCutKey, typesText, undoKey } from './js/undo.js?v=bdb72029';
+import { blockBrowserKeys } from './js/browser-keys.js?v=bdb72029';
 import {
   WIP_BORDER, WIP_SHAPES, clampWipView, drawWip, isSquareAngle, snapPictureAngle, wipPicturePixels, wipPictureSize, zoomWipView,
-} from './js/wip.js?v=c09bd06f';
-import { tr } from './js/i18n.js?v=c09bd06f';
+} from './js/wip.js?v=bdb72029';
+import { tr } from './js/i18n.js?v=bdb72029';
 
 const $ = id => document.getElementById(id);
 // デモ: 開いている間だけ覚える。閉じれば消える。
@@ -170,7 +170,7 @@ function showToast(message, onPicture) {
 function makeShrinker() {
   let worker;
   try {
-    worker = new Worker(new URL('./js/shrink-worker.js?v=c09bd06f', import.meta.url), { type: 'module' });
+    worker = new Worker(new URL('./js/shrink-worker.js?v=bdb72029', import.meta.url), { type: 'module' });
   } catch (e) {
     console.error('縮小用の Worker を作れませんでした', e);
     return null;

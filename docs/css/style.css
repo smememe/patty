@@ -273,17 +273,16 @@ summary::before { content: ""; background: url("../img/faq_q.svg") center / 20px
 
 /* ---------- 8. ダウンロード ---------- */
 #Download { padding: 100px 0 0; }
-#Download .dl { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; margin-top: 30px; }
+#Download .dl { display: flex; justify-content: center; align-items: flex-end; gap: 16px; margin-top: 12px; }
 #Download .version { margin: 18px 0 0; font-size: 1.15em; font-weight: 600; line-height: 1.3; }
 .version .tag { display: inline-block; margin-right: .3em; padding: .25em .7em; border-radius: 6px; background: var(--main); font-size: .8em; line-height: 1.2; vertical-align: .1em; }   /* 押せない札なので、ボタンと違う角丸 */
 .version .date { margin-left: .35em; font-size: .8em; }
 /* 左が Mac、右が Windows のまとまり。間に区切り線 */
-#Download .os { display: flex; justify-content: center; margin-top: 10px; }
-#Download .os p { margin: 0; padding: 0 16px; line-height: 1.3; }
-#Download .os p + p { border-left: 3px solid var(--main); text-align: left; }
-#Download .os span { display: block; }
-/* ボタンとまちがえて押されないように、小さく薄くする */
-#Download .zip { display: inline-block; padding: 7px 0 2px; color: var(--sub); font-size: .85em; }
+#Download .os { position: relative; margin: 0 0 10px; line-height: 24px; }
+#Download .dl_item + .dl_item .os::before { content: ""; position: absolute; left: -9.5px; top: 2px; bottom: 2px; width: 3px; background: var(--main); }   /* 2つのボタンの間の真ん中 */
+#Download .os > span, #Download .os .line { display: block; }
+#Download .os .dot { display: none; }
+#Download .zip { display: block; width: fit-content; margin: 0 auto; color: var(--sub); font-size: .85em; }
 #Download .zip:hover { color: var(--point); }
 .button_share { display: inline-block; box-sizing: border-box; height: 42px; margin-top: 18px; padding: 0 22px; border: 3px solid var(--point); border-radius: 999px; background: var(--light); color: var(--point); font-weight: 700; line-height: 36px; text-decoration: none; }
 .button_share:hover { background: var(--main); color: var(--point); }
@@ -359,8 +358,8 @@ footer p { margin: 0 0 8px; }
   .device_try { margin-top: 40px; }
   .tags_title::after, #WIP p.center::after, .device_try::after { width: 40px; height: 4px; margin-top: 8px; }
   .button_link { min-width: 200px; }
-  #Download .os { display: block; }
-  #Download .os p + p { margin-top: 6px; border-left: 0; text-align: center; }
+  #Download .dl { flex-direction: column; align-items: center; gap: 22px; }
+  #Download .dl_item + .dl_item .os::before { display: none; }
   .chara { margin: 16px 0 -22px; }
   .chara img { width: 234px; }
   .tags li { padding: 6px 12px; font-size: 0.85em; }

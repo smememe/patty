@@ -2,6 +2,7 @@
 /* 説明書。色と書体は ../css/style.css (LP) の物を使う */
 body { background: var(--light); }
 html { scroll-padding-top: 24px; }
+:root { scroll-behavior: auto; }  /* 長いページなので、目次からは一瞬で移る (bootstrap が :root に smooth を付けている) */
 
 .hero { --depth: 70px; position: relative; margin-bottom: var(--depth); padding: 76px 20px 0; background: var(--main); text-align: center; overflow-x: clip; }
 .hero h1 { position: relative; z-index: 2; }

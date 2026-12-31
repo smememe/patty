@@ -1,7 +1,7 @@
 // How large a picked picture may be: the WIP image and the display image. The button icon is
 // checked in Rust (src-tauri/src/icons.rs, IMAGE_MAX_BYTES / IMAGE_MAX_SIDE) with the same numbers.
 
-import { tr } from './i18n.js?v=c09bd06f';
+import { tr } from './i18n.js?v=bdb72029';
 
 /** Larger files are not read at all. */
 export const IMAGE_MAX_BYTES = 20 * 1024 * 1024;

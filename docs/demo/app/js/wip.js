@@ -1,8 +1,8 @@
 // WIP image: one picture placed in a frame with a thick border.
 // All positions are in units of the short side of the finished image, so the screen and the files match.
 
-import { drawNoisy } from './wip-noise.js?v=c09bd06f';
-import { tr } from './i18n.js?v=c09bd06f';
+import { drawNoisy } from './wip-noise.js?v=bdb72029';
+import { tr } from './i18n.js?v=bdb72029';
 
 /** `label` is the tooltip of the button. `png` and `jpeg` are the width and height of the files; `view` is the largest short side on the screen. */
 export const WIP_SHAPES = [

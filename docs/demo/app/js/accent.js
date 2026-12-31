@@ -1,5 +1,5 @@
 // The icons of what the screen of the FM-1 shows, drawn with a part of them in orange.
-import { ICONS } from './icon-data.js?v=c09bd06f';
+import { ICONS } from './icon-data.js?v=bdb72029';
 
 /** Which parts of an icon are drawn in orange, counted from 0. */
 export const ACCENT = {

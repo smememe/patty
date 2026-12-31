@@ -1,5 +1,5 @@
-import { isImeKey } from './keys.js?v=c09bd06f';
-import { typesText } from './undo.js?v=c09bd06f';
+import { isImeKey } from './keys.js?v=bdb72029';
+import { typesText } from './undo.js?v=bdb72029';
 
 const CODE_OF = { '=': 'Equal', '+': 'Equal', '-': 'Minus', 0: 'Digit0' };
 

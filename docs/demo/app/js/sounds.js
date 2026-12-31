@@ -1,6 +1,6 @@
 // The sounds a button can play. They are played by the main page, over whatever music is on.
 
-import { tr } from './i18n.js?v=c09bd06f';
+import { tr } from './i18n.js?v=bdb72029';
 
 /** As the list shows them; the groups have no names, only a gap. `id` is also the file name and what the settings keep. */
 export const SOUND_GROUPS = [

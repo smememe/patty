@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ディスプレイ設定</title>
-<link rel="stylesheet" href="styles.css?v=c09bd06f">
+<link rel="stylesheet" href="styles.css?v=bdb72029">
 <style>
   body { display: grid; grid-template: none; place-items: center; min-height: 0; width: auto; }
   .lcd-modal { width: auto; max-width: none; max-height: none; }
@@ -93,7 +93,8 @@
   .lcd-clear:hover::before { border-color: var(--md-on-surface-variant); background: var(--fill-soft); }
   .lcd-clear svg { position: relative; width: 12px; height: 12px; }
 </style>
-<style>html, body { background: transparent !important; }</style>
+<style>html, body { background: transparent !important; }
+@media (max-width: 800px) { .lcd-modal { flex: none; transform: scale(.9); } } /* iPad mini の縦 */</style>
 </head>
 <body>
   <div class="modal lcd-modal">
@@ -117,11 +118,11 @@
         <div id="foot" class="lcd-strip lcd-option"></div>
       </div>
       <!-- Not narrowed to PNG and JPEG: WebKit would turn other pictures into a JPEG and pass them. The file itself is checked. -->
-      <input id="file" type="file" accept="image/*" hidden>
+      <input id="file" type="file" accept="image/png,image/jpeg" hidden>
     </div>
   </div>
   <div id="menu" class="menu lcd-menu" role="menu" tabindex="-1" hidden></div>
   <div id="toast" class="toast" role="status" hidden></div>
-  <script type="module" src="lcd-page.js?v=c09bd06f"></script>
+  <script type="module" src="lcd-page.js?v=bdb72029"></script>
 </body>
 </html>

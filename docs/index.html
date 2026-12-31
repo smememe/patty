@@ -24,10 +24,10 @@
   <title>Patty | The do-it-all macro pad app</title>
   <link rel="stylesheet" href="css/bootstrap.min.css">
   <link rel="stylesheet" href="css/kiso.css">
-  <link rel="stylesheet" href="css/style.css?v=9">
+  <link rel="stylesheet" href="css/style.css?v=10">
 
-  <link rel="stylesheet" href="demo/badge.css?v=c09bd06f">
-  <script defer src="demo/badge.js?v=c09bd06f"></script>
+  <link rel="stylesheet" href="demo/badge.css?v=bdb72029">
+  <script defer src="demo/badge.js?v=bdb72029"></script>
 </head>
 
 <body>
@@ -278,6 +278,7 @@
         <summary><span>Does a new FM-1 work with Patty right away?</span></summary>
         <div class="answer">
           <p>Not as it is.</p>
+          <p class="caution" style="margin: 10px 0"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg> If your FM-1 has ever had firmware V16, do not install the modified firmware. It has not been tested at all on those units.</p>
           <p>Install the <a href="https://github.com/smememe/fm1-macropad-patch/blob/main/README.md">modified firmware made for Patty</a> only if you want to use the FM-1 as a macro pad.</p>
           <p>After that, it no longer works as a synthesizer. To use it as a synthesizer again, reinstall the official firmware (V15).</p>
         </div>
@@ -333,15 +334,17 @@
   <section id="Download">
     <div class="container center">
       <h2 class="font_pop">Let’s Patty</h2>
-      <div class="dl">
-        <a class="button_link" id="Mac" href="https://github.com/smememe/patty/releases/latest/download/Patty-Mac.dmg"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></svg> Mac</a>
-        <a class="button_link" id="Windows" href="https://github.com/smememe/patty/releases/latest/download/Patty-Windows-setup.exe"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></svg> Windows</a>
-      </div>
       
       <p class="version font_pop"><span class="tag">Latest</span> Version 1.3.1 <span class="date">2026.12.31</span></p>
-      <div class="os">
-        <p><span id="Mac_os">macOS 13 or later, Apple silicon</span></p>
-        <p><span id="Windows_os">Windows 10 or 11 (64-bit)</span><a class="zip" href="https://github.com/smememe/patty/releases/latest/download/Patty-Windows-portable.zip">Windows ZIP version</a></p>
+      <div class="dl">
+        <div class="dl_item">
+          <p class="os"><span id="Mac_os">macOS 13 or later<span class="dot">, </span><span class="line">Apple silicon</span></span></p>
+          <a class="button_link" id="Mac" href="https://github.com/smememe/patty/releases/latest/download/Patty-Mac.dmg"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></svg> Mac</a>
+        </div>
+        <div class="dl_item">
+          <p class="os"><span id="Windows_os">Windows 10 or 11 (64-bit)</span><a class="zip" href="https://github.com/smememe/patty/releases/latest/download/Patty-Windows-portable.zip">Windows ZIP version</a></p>
+          <a class="button_link" id="Windows" href="https://github.com/smememe/patty/releases/latest/download/Patty-Windows-setup.exe"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></svg> Windows</a>
+        </div>
       </div>
       <a class="button_share" href="https://x.com/intent/post?text=Patty%2C%20the%20do-it-all%20macro%20pad%20app&amp;url=https%3A%2F%2Fsmememe.github.io%2Fpatty%2F" target="_blank" rel="noopener"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke-width="1.5" d="M4 3.5h3.8L20 20.5h-3.8z" /><path d="M19 3.5l-5.6 6.5" /><path d="M10.6 14 5 20.5" /></svg> Share</a>
       <p class="chara"><img src="img/thanks_pair.webp" width="586" height="410" loading="lazy" alt="Burger bun and pickle slice characters"></p>
