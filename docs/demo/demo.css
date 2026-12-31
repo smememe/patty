@@ -36,7 +36,24 @@ body { display: grid; grid-template: 56px minmax(0, 1fr) / minmax(0, 1fr); backg
 }
 .demo_list h2 { margin: 0 0 18px; font-size: 18px; font-weight: 700; text-align: center; }
 .demo_list h2::after { content: ""; display: block; width: 48px; height: 5px; margin: 14px auto 0; border-radius: 9px; background: #FF6010; }
-.demo_list .tags { margin: 0 0 22px; }
+.demo_list .tags { max-width: min(700px, 88%); gap: 10px; margin: 0 auto 20px; }
+/* カードは幅 1060px で組み、下の空きに入る大きさへ縮める (demo.js の fitList)。入りきらないときは1段だけ出す */
+/* zoom は iPad の Safari で文字だけ縮まないので、transform を使う */
+.demo_list .cards { position: absolute; left: 50%; width: 1060px; margin: 0 0 0 -530px; gap: 24px; transform: scale(var(--k, 1)); transform-origin: 50% 0; }
+.demo_list .card_item { width: calc((100% - 48px) / 3); }
+.demo_list .is_short .card_item p { display: none; }
+.demo_list .is_short .card_item h3 { margin: 0; }
+.demo_list .is_short .card_text { padding: 16px 20px; }
+.demo_list .is_one .card_item:nth-child(n + 4), .demo_list .is_none { display: none; }
+/* iPad mini の縦は LP のスマホ用の決まり (767px まで) に当たり、カードが横長になる。PC の形に戻す */
+@media (max-width: 767px) {
+  .demo_list .card_item { display: block; border-radius: 22px; }
+  .demo_list .card_item .pic_mark { height: auto; border-right: 0; }
+  .demo_list .card_item .pic_mark img { height: auto; min-height: 0; aspect-ratio: 16 / 10; object-fit: cover; object-position: 50% 50%; border-right: 0; border-bottom: 3px solid #FFD465; }
+  .demo_list .card_marks { right: 8px; bottom: -16px; gap: 4px; }
+  .demo_list .card_mark { right: 8px; bottom: -16px; width: 58px; height: 58px; border-width: 3px; font-size: 24px; }
+  .demo_list .card_item h3 { font-size: 18px; }
+}
 .demo_list .tags li { padding: 0; }
 .demo_list .tags button { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; border: 0; border-radius: 99px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .demo_list .tags button:hover { background: #F7C04A; }

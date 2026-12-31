@@ -1,8 +1,8 @@
 // Pictures for the floating device display (macOS): one PNG per device and profile.
 // Only the pictures that changed are rendered again, and nothing runs while the display is off.
 
-import { KNOB_ACTIONS, SCREEN_RIM, isMaster, textWidth } from './render.js?v=16b6a90e';
-import { inPreset, usedPreset } from './preset.js?v=16b6a90e';
+import { KNOB_ACTIONS, SCREEN_RIM, isMaster, textWidth } from './render.js?v=c09bd06f';
+import { inPreset, usedPreset } from './preset.js?v=c09bd06f';
 
 export const FLOAT_LONG_EDGE_PX = 1600;
 

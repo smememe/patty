@@ -1,9 +1,9 @@
 // Builds actual-size (1:1 mm) printable sticker/seal sheets for supported devices.
 // Pure layout math is separated from SVG DOM assembly for unit testing.
 
-import { EXPORT_DPI, sanitizeFilePart } from './cheatsheet.js?v=16b6a90e';
-import { renderLayout } from './render.js?v=16b6a90e';
-import { tr } from './i18n.js?v=16b6a90e';
+import { EXPORT_DPI, sanitizeFilePart } from './cheatsheet.js?v=c09bd06f';
+import { renderLayout } from './render.js?v=c09bd06f';
+import { tr } from './i18n.js?v=c09bd06f';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const FONT_STACK = 'system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif';

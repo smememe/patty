@@ -1,7 +1,7 @@
 // Key names (KeyboardEvent.code) Patty can send, and how shortcuts are written on screen.
 // The set must match src-tauri/src/keymap.rs (tests/keys.test.mjs checks it).
 
-import { tr } from './i18n.js?v=16b6a90e';
+import { tr } from './i18n.js?v=c09bd06f';
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(c => ['Key' + c, c]);
 const DIGITS = '0123456789'.split('').map(d => ['Digit' + d, d]);

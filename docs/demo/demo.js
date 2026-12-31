@@ -333,12 +333,33 @@
     const room = $('room'), tall = innerHeight > innerWidth;
     const s = tall ? (room.clientWidth - 32) / 1288 : Math.min((room.clientWidth - (inLp ? 136 : 32)) / 1288, (room.clientHeight - 76) / 808);
     room.style.setProperty('--s', s);
+    fitList();
+  }
+
+  /** 縦長の画面の一覧: 下の空きに、スクロールなしで収める。説明つき2段 → 名前だけ2段 → 名前だけ1段の順に試し、どれも小さすぎるならカードを出さない。 */
+  function fitList() {
+    const list = $('list'), cards = list.querySelector('.cards');
+    if (!list.offsetParent && getComputedStyle(list).display === 'none') return;
+    const css = getComputedStyle(list);
+    const wide = list.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight), edge = .92; // 左右に余白を残す
+    cards.className = 'cards';
+    const top = cards.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop - list.clientTop;
+    const high = list.clientHeight - top - parseFloat(css.paddingBottom);
+    for (const [look, least] of [['', .8], ['is_short', .62], ['is_short is_one', .45]]) {
+      cards.className = `cards ${look}`;
+      list.style.setProperty('--k', 1);
+      const k = Math.min(1.25, wide * edge / 1060, high / cards.offsetHeight);
+      list.style.setProperty('--k', Math.max(.3, k));
+      if (k >= least) return;
+    }
+    cards.className = 'cards is_none';
   }
 
   document.addEventListener('DOMContentLoaded', () => {
     if (small) return;
     fit();
     addEventListener('resize', () => { fit(); bringBack(); });
+    document.fonts.ready.then(fitList);
     frame($('display'), `app/lcd.html?lang=${lang}`);
     loadingHtml = $('loading').innerHTML;
     slow = setTimeout(() => { $('loading').lastElementChild.textContent = lang === 'en' ? 'Could not load the demo. Please try again.' : '読み込めませんでした。もう一度開いてください'; }, 30000);

@@ -1,45 +1,45 @@
 import {
   DEFAULT_INSTANCES, buildIndex, matchNote, portMatches, firstNote, learnInstance, newInstance, relearned, unknownPlugged, askKey, metKey, connectedKeys, shouldAsk, pluggedSince, stillAsked, isOtherControl, connectedInstances, everConnected, pickDefaultInstance, pickDefaultControl, controlsForList, hasVentBetween, controlNotes, shouldRemindPermission,
-} from './js/devices.js?v=16b6a90e';
+} from './js/devices.js?v=c09bd06f';
 import {
   MASTER, isMaster, SCREEN_RIM, renderLayout, turnMaster, isHexColor, resolveHighlightStyle,
   resolveHighlightRange, adjustHighlightRange, remapHighlightRangeForTrim, utf16ToCodePointOffset,
-} from './js/render.js?v=16b6a90e';
-import { deviceThemesForLayout, resolveDeviceTheme } from './js/device-themes.js?v=16b6a90e';
-import { ICON_GROUPS, ICONS } from './js/icon-data.js?v=16b6a90e';
-import { searchIcons } from './js/icon-search.js?v=16b6a90e';
-import { isMacosPlatform, setIsJisKeyboard, setIsMacos, isImeKey } from './js/keys.js?v=16b6a90e';
-import { createUnsavedEdits } from './js/unsaved-edits.js?v=16b6a90e';
-import { updateWindow } from './js/update-window.js?v=16b6a90e';
-import { actionBody, actionText, actionToSave, blankMusic, blankAction, bare, cancelCountdown, createBindingMutationGuard, createBindingSaveQueue, createMacrosOnTheWay, draftSaved, endFreshSteps, forElsewhere, forgetPutRight, ICON_CLOSE, iconButton, isBindingEmpty, isKnobKey, knobVolume, LONG_FIELDS, markPasted, openName, runningMacro, sameAction, sameGroup, savedForm, setHome, typeChips, unfinished, untitledIcon } from './js/actions-ui.js?v=16b6a90e';
+} from './js/render.js?v=c09bd06f';
+import { deviceThemesForLayout, resolveDeviceTheme } from './js/device-themes.js?v=c09bd06f';
+import { ICON_GROUPS, ICONS } from './js/icon-data.js?v=c09bd06f';
+import { searchIcons } from './js/icon-search.js?v=c09bd06f';
+import { isMacosPlatform, setIsJisKeyboard, setIsMacos, isImeKey } from './js/keys.js?v=c09bd06f';
+import { createUnsavedEdits } from './js/unsaved-edits.js?v=c09bd06f';
+import { updateWindow } from './js/update-window.js?v=c09bd06f';
+import { actionBody, actionText, actionToSave, blankMusic, blankAction, bare, cancelCountdown, createBindingMutationGuard, createBindingSaveQueue, createMacrosOnTheWay, draftSaved, endFreshSteps, forElsewhere, forgetPutRight, ICON_CLOSE, iconButton, isBindingEmpty, isKnobKey, knobVolume, LONG_FIELDS, markPasted, openName, runningMacro, sameAction, sameGroup, savedForm, setHome, typeChips, unfinished, untitledIcon } from './js/actions-ui.js?v=c09bd06f';
 import {
   PAPER_SIZES, DEFAULT_PAPER_SIZE, pickedDevices, SCREEN_BODY_COLOR, THEME_BODY_COLOR_PREFIX, resolveOrientation, paperDimensions, paperPixels, buildPageRule,
   deviceExportPixels, printDisplayEntry, buildExportFilenames, sanitizeFilePart,
   cheatsheetTheme, resolveCheatsheetBodyColor, buildCheatsheetPageSvg,
   buildCheatsheetDeviceSvg, buildCheatsheetPages, renderPageSvgToPngBase64, waitForEmbeddedImages,
-} from './js/cheatsheet.js?v=16b6a90e';
+} from './js/cheatsheet.js?v=c09bd06f';
 import {
   SEAL_PAPER_SIZES, DEFAULT_SEAL_PAPER, SEAL_SHAPES, DEFAULT_SEAL_SHAPE,
   supportsSeals, sealPaperDimensions, sealPaperPixels, buildSealPageRule,
   layoutSealPages, buildSealExportFilenames, buildSealPageSvg, buildSealPages,
-} from './js/seals.js?v=16b6a90e';
-import { watchModals } from './js/modal-focus.js?v=16b6a90e';
-import { openFirstDevice, withColors } from './js/first-device.js?v=16b6a90e';
-import { copyProfileBindings, copySources, findProfileForApp, menuPasteRefusal, usesMenu } from './js/profile-source.js?v=16b6a90e';
-import { readVolume, soundPlayer } from './js/sounds.js?v=16b6a90e';
-import { firmwareNotice, staysClosed } from './js/firmware-notice.js?v=16b6a90e';
-import { blockBrowserKeys } from './js/browser-keys.js?v=16b6a90e';
-import { changedSlots, createUndo, dropsAction, typesText, undoKey } from './js/undo.js?v=16b6a90e';
-import { FLOAT_LONG_EDGE_PX, createFloatSync, floatBinding, floatHits, floatScreen, floatShows } from './js/float.js?v=16b6a90e';
-import { stepper } from './js/stepper.js?v=16b6a90e';
-import { fitsLongPress, hasLongPress, hasSide, sideToTake, REFUSAL_HOLD_MS, SIDE_HOLD_MS, SIDE_SETTLE_MS, sideRefusal, swapSides, withLongPress } from './js/long-drop.js?v=16b6a90e';
-import { MASTER_FIRST, MASTER_NONE, masterEditor, masterSets } from './js/master.js?v=16b6a90e';
-import { inPreset, ownerOfKey, presetFields, usedPreset } from './js/preset.js?v=16b6a90e';
-import { lang, tr } from './js/i18n.js?v=16b6a90e';
-import { PROFILES, DEVICES, ICONS as SAMPLE_ICONS } from './demo-sample.js?v=16b6a90e';
-import { masterStep } from './js/master.js?v=16b6a90e';
-import { demoRuns } from './demo-runs.js?v=16b6a90e';
-import { inOrder } from './js/language.js?v=16b6a90e';
+} from './js/seals.js?v=c09bd06f';
+import { watchModals } from './js/modal-focus.js?v=c09bd06f';
+import { openFirstDevice, withColors } from './js/first-device.js?v=c09bd06f';
+import { copyProfileBindings, copySources, findProfileForApp, menuPasteRefusal, usesMenu } from './js/profile-source.js?v=c09bd06f';
+import { readVolume, soundPlayer } from './js/sounds.js?v=c09bd06f';
+import { firmwareNotice, staysClosed } from './js/firmware-notice.js?v=c09bd06f';
+import { blockBrowserKeys } from './js/browser-keys.js?v=c09bd06f';
+import { changedSlots, createUndo, dropsAction, typesText, undoKey } from './js/undo.js?v=c09bd06f';
+import { FLOAT_LONG_EDGE_PX, createFloatSync, floatBinding, floatHits, floatScreen, floatShows } from './js/float.js?v=c09bd06f';
+import { stepper } from './js/stepper.js?v=c09bd06f';
+import { fitsLongPress, hasLongPress, hasSide, sideToTake, REFUSAL_HOLD_MS, SIDE_HOLD_MS, SIDE_SETTLE_MS, sideRefusal, swapSides, withLongPress } from './js/long-drop.js?v=c09bd06f';
+import { MASTER_FIRST, MASTER_NONE, masterEditor, masterSets } from './js/master.js?v=c09bd06f';
+import { inPreset, ownerOfKey, presetFields, usedPreset } from './js/preset.js?v=c09bd06f';
+import { lang, tr } from './js/i18n.js?v=c09bd06f';
+import { PROFILES, DEVICES, ICONS as SAMPLE_ICONS } from './demo-sample.js?v=c09bd06f';
+import { masterStep } from './js/master.js?v=c09bd06f';
+import { demoRuns } from './demo-runs.js?v=c09bd06f';
+import { inOrder } from './js/language.js?v=c09bd06f';
 /** What runs the screen: told when a profile changes, which it otherwise sees at the next minute. */
 
 // デモ: 開いている間だけ覚える。閉じれば消える。

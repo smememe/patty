@@ -1,5 +1,5 @@
-import { forElsewhere, isBindingEmpty, LONG_FIELDS, normalizeAppId, unfinished } from './actions-ui.js?v=16b6a90e';
-import { tr } from './i18n.js?v=16b6a90e';
+import { forElsewhere, isBindingEmpty, LONG_FIELDS, normalizeAppId, unfinished } from './actions-ui.js?v=c09bd06f';
+import { tr } from './i18n.js?v=c09bd06f';
 
 const TAP_FIELDS = ['press', 'pressDraft', 'label', 'icon', 'iconImage', 'highlight', 'highlightStart', 'highlightEnd'];
 
