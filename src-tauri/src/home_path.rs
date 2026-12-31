@@ -1,5 +1,6 @@
 //! Portable home paths in the settings files, and what exported ones leave out.
 use crate::config::{Action, Config};
+use crate::i18n::t;
 use serde_json::Value;
 
 fn windows_path(path: &str) -> bool {
@@ -88,7 +89,7 @@ pub(crate) fn leave_out_former(config: &mut Config) {
 
 fn require_home(home: Option<&str>) -> Result<&str, String> {
     home.filter(|path| crate::config::is_absolute_target(path))
-        .ok_or_else(|| "ホームフォルダの場所が分かりません".into())
+        .ok_or_else(|| t("ホームフォルダの場所が分かりません").into())
 }
 
 /// Without what a path can have twice or for nothing: `/Users//a/./x` is `/Users/a/x`. `..` stays, as it can cross a link.

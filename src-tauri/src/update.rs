@@ -1,5 +1,6 @@
 //! Downloads a newer version, then replaces the app and starts it again. The page shows how far it is.
 
+use crate::i18n::t;
 use std::future::Future;
 use std::pin::pin;
 use std::sync::Mutex;
@@ -101,7 +102,7 @@ fn blocked() -> Option<Step> {
         .components()
         .any(|c| c.as_os_str() == "AppTranslocation");
     (read_only || moved).then_some(Step::Blocked {
-        reason: "Pattyをアプリケーションフォルダに移動してから、Pattyを再起動してください",
+        reason: t("Pattyをアプリケーションフォルダに移動してから、Pattyを再起動してください"),
         page: false,
     })
 }
@@ -111,7 +112,7 @@ fn blocked() -> Option<Step> {
 fn blocked() -> Option<Step> {
     let exe = std::env::current_exe().ok()?;
     (!exe.with_file_name("uninstall.exe").exists()).then_some(Step::Blocked {
-        reason: "ダウンロードページから最新バージョンをインストールしてください",
+        reason: t("ダウンロードページから最新バージョンをインストールしてください"),
         page: true,
     })
 }
@@ -161,7 +162,7 @@ pub fn start_update(app: AppHandle, attempt: u64, version: String) {
             Err(e) => {
                 eprintln!("Patty: could not download the update: {e}");
                 Step::Failed {
-                    error: DOWNLOAD_FAILED,
+                    error: t(DOWNLOAD_FAILED),
                 }
             }
         };
@@ -255,7 +256,7 @@ pub fn install_update(app: AppHandle, attempt: u64) {
     if is_ready {
         crate::quit::request_for_update(&app);
     } else {
-        let error = INSTALL_FAILED;
+        let error = t(INSTALL_FAILED);
         tell(&app, attempt, Step::Failed { error });
     }
 }
@@ -276,7 +277,7 @@ pub fn tell_outcome(app: &AppHandle, outcome: Outcome) {
         Outcome::Unsaved => kept(app, false),
         Outcome::Failed => {
             let attempt = app.state::<State>().lock().attempt;
-            let error = INSTALL_FAILED;
+            let error = t(INSTALL_FAILED);
             tell(app, attempt, Step::Failed { error });
         }
     }

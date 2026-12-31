@@ -2,6 +2,7 @@
 //! their virtual key codes on macOS (`kVK_*` in Carbon's Events.h) and Windows (`VK_*`).
 //! Ported from the FM-1 runner.
 
+use crate::tf;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -359,9 +360,12 @@ pub fn is_numpad_mac_code(code: u16) -> bool {
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub fn win_from_mac_code(code: u16) -> Result<WinKey, String> {
     let Some(name) = name_from_mac_code(code) else {
-        return Err(format!("このOSでは送信できないキーです: 0x{code:02X}"));
+        return Err(tf!(
+            "このOSでは送信できないキーです: {}",
+            format!("0x{code:02X}")
+        ));
     };
-    win_code(name).ok_or_else(|| format!("このOSでは送信できないキーです: {name}"))
+    win_code(name).ok_or_else(|| tf!("このOSでは送信できないキーです: {name}"; name = name))
 }
 
 /// Whether the keyboard is a Japanese (JIS) one, where some keys carry other characters than on a

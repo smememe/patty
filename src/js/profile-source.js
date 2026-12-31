@@ -1,4 +1,5 @@
 import { forElsewhere, isBindingEmpty, LONG_FIELDS, normalizeAppId, unfinished } from './actions-ui.js';
+import { tr } from './i18n.js';
 
 const TAP_FIELDS = ['press', 'pressDraft', 'label', 'icon', 'iconImage', 'highlight', 'highlightStart', 'highlightEnd'];
 
@@ -43,7 +44,7 @@ const isSameApp = (a, b) => appFamily(a) === appFamily(b);
 export function menuPasteRefusal(actions, from, target) {
   if (!actions.some(usesMenu)) return null;
   if (target.id !== 'common' && (!from || isSameApp(from.app, target.app ?? target.name))) return null;
-  return `は、${from?.name ?? 'メニューを選択したアプリケーション'}のプロファイルで設定してください`;
+  return tr`は、${from?.name ?? tr('メニューを選択したアプリケーション')}のプロファイルで設定してください`;
 }
 
 /** Copies only the source profile's own bindings, including those of devices not currently shown. Menu items only go to the same app, whatever its version. */

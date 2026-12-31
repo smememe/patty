@@ -1,6 +1,8 @@
 use super::{
     Config, ExportedConfig, config, float, icons, memo, referenced_icon_ids, write_atomic,
 };
+use crate::i18n::t;
+use crate::tf;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
@@ -59,26 +61,26 @@ impl Screen {
                 .get(key)
                 .is_some_and(|v| choices.as_array().unwrap().contains(v))
             {
-                return Err(format!("ディスプレイの {key} が正しくありません"));
+                return Err(tf!("ディスプレイの {key} が正しくありません"; key = key));
             }
         }
         for key in ["half", "english", "week", "full"] {
             if !s[key].is_boolean() {
-                return Err(format!("ディスプレイの {key} が正しくありません"));
+                return Err(tf!("ディスプレイの {key} が正しくありません"; key = key));
             }
         }
         let images = s["images"]
             .as_array()
-            .ok_or("ディスプレイの画像がありません")?;
+            .ok_or(t("ディスプレイの画像がありません"))?;
         if images.len() > 5
             || s["image"]
                 .as_u64()
                 .is_none_or(|i| i >= images.len().max(1) as u64)
         {
-            return Err("ディスプレイの画像の番号または枚数が正しくありません".into());
+            return Err(t("ディスプレイの画像の番号または枚数が正しくありません").into());
         }
         for url in images {
-            let err = "ディスプレイの画像が正しくありません";
+            let err = t("ディスプレイの画像が正しくありません");
             let url = url.as_str().ok_or(err)?;
             if url == "lcd-patty.png" {
                 continue;
@@ -110,13 +112,13 @@ fn check_window(window: &float::Settings) -> Result<(), String> {
         && window.opacities.values().all(|v| opacity.contains(v))
         && window.places.values().all(|p| p.width > 0.);
     ok.then_some(())
-        .ok_or_else(|| "チートシートのウィンドウの値が正しくありません".into())
+        .ok_or_else(|| t("チートシートのウィンドウの値が正しくありません").into())
 }
 
 fn check_memo(text: &str) -> Result<(), String> {
     (memo::clamp_text(text) == text)
         .then_some(())
-        .ok_or_else(|| "メモの値が正しくありません".into())
+        .ok_or_else(|| t("メモの値が正しくありません").into())
 }
 
 impl ExportedConfig {
@@ -153,9 +155,9 @@ impl ExportedConfig {
             let Err(e) = alone else { continue };
             eprintln!("Patty: {name} を退避して続けます: {e}");
             let path = dir.join(name);
-            fs::rename(&path, path.with_extension("json.broken.bak")).map_err(|e| {
-                format!("読み込めなかったファイルのバックアップを作成できませんでした: {e}")
-            })?;
+            fs::rename(&path, path.with_extension("json.broken.bak")).map_err(
+                |e| tf!("読み込めなかったファイルのバックアップを作成できませんでした: {e}"; e = e),
+            )?;
         }
         Self::capture(dir, config, preferences)
     }
@@ -166,13 +168,13 @@ impl ExportedConfig {
             .preferences
             .is_some_and(|p| !(0.0..=100.0).contains(&p.sound_volume))
         {
-            return Err("音量の値が正しくありません".into());
+            return Err(t("音量の値が正しくありません").into());
         }
         check_window(&self.window)?;
         check_memo(&self.memo)?;
         if let Some(images) = &self.icon_images {
             if images.len() > icons::ICON_IMPORT_MAX_COUNT {
-                return Err("アイコン画像の枚数が正しくありません".into());
+                return Err(t("アイコン画像の枚数が正しくありません").into());
             }
             for (id, data) in images {
                 icons::validate_imported_icon_png(id, data)?;
@@ -226,7 +228,7 @@ impl ExportedConfig {
         let preferences = self
             .preferences
             .or(current.preferences)
-            .ok_or("音量と確認の設定がありません")?;
+            .ok_or(t("音量と確認の設定がありません"))?;
         let icons_dir = dir.join("icons");
         // An image found neither in the file nor in this computer's icons is dropped from its control,
         // so a file written while an image was missing still reads; the rest of the control stays.
@@ -264,7 +266,7 @@ impl ExportedConfig {
                 let path = dir.join(name);
                 if path.is_file() {
                     fs::copy(&path, path.with_extension("json.before-import.bak"))
-                        .map_err(|e| format!("{name} のバックアップを作成できませんでした: {e}"))?;
+                        .map_err(|e| tf!("{name} のバックアップを作成できませんでした: {e}"; name = name, e = e))?;
                 }
             }
         }
@@ -299,7 +301,7 @@ impl ExportedConfig {
                     None => fs::remove_file(&path).map_err(|e| e.to_string()),
                 };
                 if let Err(e) = restored {
-                    error.push_str(&format!(" 復元失敗: {e}"))
+                    error.push_str(&tf!(" 復元失敗: {e}"; e = e))
                 }
             }
             return Err(error);
@@ -400,7 +402,7 @@ mod tests {
         }
         cfg.profiles[0].find_presets();
         let sets = cfg.profiles[0].action_sets.get_mut("fm1").unwrap();
-        sets.names.insert("left".into(), "カラー".into());
+        sets.names.insert("left".into(), t("カラー").into());
         let picked = [("smc-1".to_string(), config::Preset::Top)].into();
         cfg.sets_in_use
             .insert(config::COMMON_PROFILE.into(), picked);

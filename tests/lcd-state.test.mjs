@@ -171,3 +171,14 @@ test('keyboard focus stays on the same strip item unless it becomes disabled', (
   const unchecked = options.map(o => ({ ...o, checked: false }));
   assert.equal(focusAfterSync(unchecked, 2), 0);
 });
+
+test('a screen that was never set starts in the language of the app, and a set one keeps its own', async () => {
+  const { FIRST } = await import('../src/js/lcd-state.js');
+  assert.equal(FIRST.english, false);
+  const script = `globalThis.__PATTY_I18N__ = { lang: 'en', texts: {} };
+    const { FIRST, readSettings } = await import('./src/js/lcd-state.js');
+    console.log(JSON.stringify([readSettings(FIRST).english, readSettings({ top: 'date' }).english]));`;
+  const { execFileSync } = await import('node:child_process');
+  const out = execFileSync(process.execPath, ['--input-type=module', '-e', script], { cwd: new URL('..', import.meta.url), encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(out), [true, false]);
+});

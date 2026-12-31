@@ -1,4 +1,5 @@
 //! Keep the output device on one thread and release it after five quiet seconds.
+use crate::i18n::t;
 use rodio::{
     Decoder, OutputStreamBuilder, Sink, Source,
     cpal::traits::{DeviceTrait, HostTrait},
@@ -42,7 +43,7 @@ pub fn is_known(id: &str) -> bool {
 fn send(req: Request) -> Result<(), String> {
     AUDIO
         .get()
-        .ok_or("音の準備ができていません")?
+        .ok_or(t("音の準備ができていません"))?
         .send(req)
         .map_err(|e| e.to_string())
 }
@@ -51,7 +52,7 @@ fn request(id: &str, preview: bool) -> Result<(), String> {
         FILES
             .iter()
             .position(|s| s.0 == id)
-            .ok_or("この音はありません")?,
+            .ok_or(t("この音はありません"))?,
         preview,
     ))
 }
@@ -73,7 +74,7 @@ pub fn sound_volume() -> u8 {
 pub fn set_sound_volume(app: tauri::AppHandle, volume: u8) -> Result<(), String> {
     use tauri::Manager;
     if volume > 100 {
-        return Err("音量が範囲外です".into());
+        return Err(t("音量が範囲外です").into());
     }
     crate::write_atomic(
         &app.path()

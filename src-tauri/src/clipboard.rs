@@ -1,5 +1,9 @@
 //! Puts the finished WIP image on the clipboard. Nothing else in Patty writes there.
 
+#[cfg(not(target_os = "windows"))]
+use crate::i18n::t;
+#[cfg(any(target_os = "windows", test))]
+use crate::tf;
 use tauri::WebviewWindow;
 
 #[cfg(target_os = "macos")]
@@ -14,7 +18,7 @@ pub(crate) fn write_png(_window: &WebviewWindow, png: &[u8]) -> Result<(), Strin
     if board.setData_forType(Some(&data), unsafe { NSPasteboardTypePNG }) {
         Ok(())
     } else {
-        Err("クリップボードに書き込めませんでした".into())
+        Err(t("クリップボードに書き込めませんでした").into())
     }
 }
 
@@ -58,12 +62,12 @@ pub(crate) fn write_png(window: &WebviewWindow, png: &[u8]) -> Result<(), String
         Ok(())
     }
 
-    let failed = |e: windows::core::Error| format!("クリップボードに書き込めませんでした: {e}");
+    let failed = |e: windows::core::Error| tf!("クリップボードに書き込めませんでした: {e}"; e = e);
     // Made before the clipboard is opened, so other apps are kept out only briefly.
     let bitmap = dib(png)?;
     let owner = window
         .hwnd()
-        .map_err(|e| format!("ウィンドウを取得できませんでした: {e}"))?;
+        .map_err(|e| tf!("ウィンドウを取得できませんでした: {e}"; e = e))?;
     // Tauri has a `windows` crate of another version.
     let owner = HWND(owner.0);
     // Another app may be reading it just now.
@@ -89,7 +93,7 @@ pub(crate) fn write_png(window: &WebviewWindow, png: &[u8]) -> Result<(), String
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub(crate) fn write_png(_window: &WebviewWindow, _png: &[u8]) -> Result<(), String> {
-    Err("このOSではコピーできません".into())
+    Err(t("このOSではコピーできません").into())
 }
 
 /// The picture as a device-independent bitmap: a BITMAPINFOHEADER, then rows of BGR from the bottom up,
@@ -98,7 +102,7 @@ pub(crate) fn write_png(_window: &WebviewWindow, _png: &[u8]) -> Result<(), Stri
 fn dib(png: &[u8]) -> Result<Vec<u8>, String> {
     const HEADER: u32 = 40;
     let picture = image::load_from_memory_with_format(png, image::ImageFormat::Png)
-        .map_err(|e| format!("画像を開けません: {e}"))?
+        .map_err(|e| tf!("画像を開けません: {e}"; e = e))?
         .into_rgb8();
     let (width, height) = picture.dimensions();
     let row = (width as usize * 3).next_multiple_of(4);

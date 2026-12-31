@@ -49,6 +49,13 @@ export function textWidth(s, size) {
   return w * size;
 }
 
+/** The width of the box of a highlight: `textWidth`, with the room the wide Latin letters need. */
+function highlightWidth(s, size) {
+  let w = textWidth(s, size);
+  for (const ch of s) w += /[MWmw@%]/.test(ch) ? 0.35 * size : ch === '&' ? 0.15 * size : 0;
+  return w;
+}
+
 /** The start of `s` up to where what is drawn, spaces aside, becomes wider than `limit`; all of `s` when it never does. */
 function clipToWidth(s, size, limit) {
   let w = 0;
@@ -255,7 +262,6 @@ function appendHighlightedLine(g, cx, y, line, size, cls, hlSpan, hlStyle, maxWi
   const mid = chars.slice(sIdx, eIdx).join('');
   const post = chars.slice(eIdx).join('');
   const wPre = textWidth(pre, size);
-  const wMid = textWidth(mid, size);
   const wPost = textWidth(post, size);
   const padX = Math.max(1.2, size * 0.14);
   const padY = Math.max(0.7, size * 0.08);
@@ -263,6 +269,9 @@ function appendHighlightedLine(g, cx, y, line, size, cls, hlSpan, hlStyle, maxWi
   const rx = Math.min(3, rectH / 2);
   const gapLeft = pre ? padX : 0;
   const gapRight = post ? padX : 0;
+  // Never wider than the control: `fit` measured the text by `textWidth`.
+  const room = Number.isFinite(maxWidth) ? maxWidth - wPre - gapLeft - gapRight - wPost : Infinity;
+  const wMid = Math.max(textWidth(mid, size), Math.min(highlightWidth(mid, size), room));
   const totalW = wPre + gapLeft + wMid + gapRight + wPost;
   const x0 = cx - totalW / 2;
 

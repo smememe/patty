@@ -92,6 +92,19 @@ describe('render.js icon and label layout', () => {
     }
   });
 
+  test('the box of a highlight makes room for wide Latin letters and stays on the button', () => {
+    const key = fm1Layout.controls.find(c => c.id === 'key.54');
+    const boxOf = text => {
+      const svg = renderLayout(fm1Layout, k => (k === 'key.54' ? { tap: text, highlight: '#FFFFFF', highlightStart: 0, highlightEnd: text.length } : null), { wrapLongText: true });
+      return findControl(svg, 'key.54').children.filter(e => e.tag === 'rect' && hasClass(e, 'assign-hl-bg'));
+    };
+    const [wide] = boxOf('B&W'), [plain] = boxOf('Bit');
+    assert.ok(num(wide, 'width') > num(plain, 'width'));
+    for (const box of boxOf('WWWWMMMM')) {
+      assert.ok(num(box, 'x') >= key.x - 0.5 && num(box, 'x') + num(box, 'width') <= key.x + key.w + 0.5);
+    }
+  });
+
   test('icon and text form a vertically centred block with ~2px gap, even on a tall key', () => {
     const controls = [
       { id: 'pad.1', kind: 'pad', label: 'Pad 1', x: 64, y: 100, w: 97, h: 97, r: 4 },

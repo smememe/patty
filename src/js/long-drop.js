@@ -5,6 +5,7 @@
 // long press, or a held key as its tap beside a long press.
 
 import { isBindingEmpty, LONG_FIELDS } from './actions-ui.js';
+import { tr } from './i18n.js';
 
 /** How long a button is held, without leaving it, before it splits and one side of it is taken instead of the whole; the same for the button it is kept over. */
 export const SIDE_HOLD_MS = 1000;
@@ -69,12 +70,12 @@ export function sideRefusal(from, fromSide, to, toSide) {
   const a = withSide(from, fromSide, to, toSide);
   const b = withSide(to, toSide, from, fromSide);
   if (isAllowed(a) && isAllowed(b)) return null;
-  const unless = (b, then) => ({ button: b, text: `は、押している間入力し続ける設定がオンになっています。設定をオフにすると、${then}` });
+  const unless = (b, then) => ({ button: b, text: tr`は、押している間入力し続ける設定がオンになっています。設定をオフにすると、${then}` });
   /** `after`: what `own` became, with the side `side` that came from `other`. */
   const why = (after, own, side, other) => {
     if (isAllowed(after)) return null;
-    if (isHold(after.longPress)) return side === 'long' ? unless(other, 'ほかのボタンの長押しに設定できます') : unless(own, 'ほかのボタンの長押しに設定できます');
-    return side === 'long' ? unless(own, '長押しにアクションを設定できます') : unless(other, '長押しのあるボタンに設定できます');
+    if (isHold(after.longPress)) return side === 'long' ? unless(other, tr('ほかのボタンの長押しに設定できます')) : unless(own, tr('ほかのボタンの長押しに設定できます'));
+    return side === 'long' ? unless(own, tr('長押しにアクションを設定できます')) : unless(other, tr('長押しのあるボタンに設定できます'));
   };
   return why(b, to, toSide, from) ?? why(a, from, fromSide, to);
 }

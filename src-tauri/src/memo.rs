@@ -1,6 +1,8 @@
 //! Small text memo kept above every app (macOS & Windows). ⌘/Ctrl + / − change the size of the
 //! whole text, big enough to copy a kanji by hand.
 
+use crate::i18n::t;
+use crate::tf;
 use serde::{Deserialize, Serialize};
 
 // Shared by the macOS and Windows windows.
@@ -166,7 +168,7 @@ pub fn is_beside_patty() -> bool {
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn toggle() -> Result<(), String> {
-    Err("フロートメモは、今のところMacとWindowsだけで使えます".into())
+    Err(t("フロートメモは、今のところMacとWindowsだけで使用できます").into())
 }
 
 #[cfg(target_os = "macos")]
@@ -265,7 +267,7 @@ mod imp {
     fn set_on(on: bool) -> Result<(), String> {
         let c = CTX
             .get()
-            .ok_or_else(|| "フロートメモの準備ができていません".to_string())?;
+            .ok_or_else(|| t("フロートメモの準備ができていません").to_string())?;
         lock(c).on = on;
         save_later();
         update(on);
@@ -379,7 +381,7 @@ mod imp {
         let rect = NSRect::new(NSPoint::new(80.0, 420.0), NSSize::new(360.0, 260.0));
         let panel = MemoPanel::new(mtm, rect);
         let paper = rgb(0xFF, 0xFC, 0xEE);
-        panel.setTitle(&NSString::from_str("Pattyフロートメモ"));
+        panel.setTitle(&NSString::from_str(t("Pattyフロートメモ")));
         panel.setTitleVisibility(NSWindowTitleVisibility::Hidden);
         panel.setTitlebarAppearsTransparent(true);
         panel.setBackgroundColor(Some(&paper));
@@ -1014,7 +1016,7 @@ mod imp {
     fn set_on(on: bool) -> Result<(), String> {
         let c = CTX
             .get()
-            .ok_or_else(|| "フロートメモの準備ができていません".to_string())?;
+            .ok_or_else(|| t("フロートメモの準備ができていません").to_string())?;
         lock(c).on = on;
         save_later();
         update(on);
@@ -1589,7 +1591,7 @@ mod imp {
         let saved = load_window_rect(c);
         let rect = place_on_monitors(saved, 96, &works, primary);
         let class_w = wide(CLASS_NAME);
-        let title_w = wide("フロートメモ");
+        let title_w = wide(t("フロートメモ"));
         let hinst = unsafe { GetModuleHandleW(None) }
             .map(|m| HINSTANCE(m.0))
             .unwrap_or_default();
@@ -2066,11 +2068,11 @@ mod imp {
 /// Tells the name the file gets at the first save (`keep_unread`), when there is one for it.
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 fn unread_message(path: &std::path::Path) -> String {
-    let failed = "フロートメモの内容を読み込めませんでした";
+    let failed = t("フロートメモの内容を読み込めませんでした");
     match free_name(path) {
         Ok(bak) => {
             let name = bak.file_name().unwrap_or_default().to_string_lossy();
-            format!("{failed}。以前のデータは「{name}」として残ります")
+            tf!("{failed}。以前のデータは「{name}」として残ります"; failed = failed, name = name)
         }
         Err(_) => failed.into(),
     }
@@ -2088,9 +2090,9 @@ fn free_name(path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
             return Ok(bak);
         }
     }
-    Err(std::io::Error::other(
+    Err(std::io::Error::other(t(
         "バックアップしたファイルが多すぎます",
-    ))
+    )))
 }
 
 /// What the file holds, or None without one. Something else may have it open just now: it is tried again for a moment.
@@ -2114,9 +2116,9 @@ pub(crate) fn keep_unread(path: &std::path::Path, unread: &mut bool) -> Result<(
     if *unread {
         match set_aside(path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                return Err(format!(
-                    "読み込めなかったファイルのバックアップを作成できませんでした: {e}"
-                ));
+                return Err(
+                    tf!("読み込めなかったファイルのバックアップを作成できませんでした: {e}"; e = e),
+                );
             }
             _ => *unread = false,
         }
@@ -2183,7 +2185,7 @@ fn report_save(app: &tauri::AppHandle, saved: Result<(), String>) -> bool {
         Err(e) => {
             eprintln!("Patty: could not save the memo: {e}");
             if !TOLD.swap(true, Ordering::SeqCst) {
-                tell(app, &format!("メモを保存できませんでした。\n{e}"));
+                tell(app, &tf!("メモを保存できませんでした。\n{e}"; e = e));
             }
         }
     }

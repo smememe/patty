@@ -3,6 +3,7 @@
 import { WIP_BORDER, drawWip, drawWipFrame, drawWipPicture } from './wip.js';
 import { layerBetween } from './wip-noise.js';
 import { drawWipParts } from './wip-parts.js';
+import { tr } from './i18n.js';
 
 /** The part of `ctx` that is not empty, or null. */
 function trimmed(ctx, name) {
@@ -64,10 +65,10 @@ export function wipLayers(makeCanvas, width, height, picture, size, view, look, 
   };
   const part = what => ctx => drawWipPicture(ctx, width, height, picture, size, view, { ...look, ...what });
   const layers = [
-    draw('白地', ctx => { ctx.fillStyle = empty; ctx.fillRect(...hole); }),
-    behind ? draw('フチ', part({ only: 'behind' })) : null,
-    draw('画像', part({ only: 'picture' })),
-    b === 0 ? null : drawn('フレーム', frame?.noisy, (ctx, how) => {
+    draw(tr('白地'), ctx => { ctx.fillStyle = empty; ctx.fillRect(...hole); }),
+    behind ? draw(tr('フチ'), part({ only: 'behind' })) : null,
+    draw(tr('画像'), part({ only: 'picture' })),
+    b === 0 ? null : drawn(tr('フレーム'), frame?.noisy, (ctx, how) => {
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, width, height);

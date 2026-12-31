@@ -3,20 +3,21 @@
 
 import { EXPORT_DPI, sanitizeFilePart } from './cheatsheet.js';
 import { renderLayout } from './render.js';
+import { tr } from './i18n.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const FONT_STACK = 'system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif';
 
 export const SEAL_PAPER_SIZES = [
   { id: 'a4', label: 'A4', widthMm: 210, heightMm: 297 },
-  { id: 'postcard', label: 'はがき', widthMm: 100, heightMm: 148 },
+  { id: 'postcard', label: tr('はがき'), widthMm: 100, heightMm: 148 },
 ];
 
 export const DEFAULT_SEAL_PAPER = 'a4';
 
 export const SEAL_SHAPES = [
-  { id: 'round', label: 'ボタン形状' },
-  { id: 'rect', label: '四角' },
+  { id: 'round', label: tr('ボタン形状') },
+  { id: 'rect', label: tr('四角') },
 ];
 
 export const DEFAULT_SEAL_SHAPE = 'round';
@@ -437,7 +438,7 @@ export function buildSealPageSvg({
     class: 'seal-svg',
     viewBox: `0 0 ${page.widthMm} ${viewH}`,
     role: 'img',
-    'aria-label': `ラベル ${page.pageIndex + 1}`,
+    'aria-label': tr`ラベル ${page.pageIndex + 1}`,
   });
   if (printSizing) {
     root.style.width = `${page.widthMm}mm`;

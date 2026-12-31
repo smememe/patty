@@ -80,8 +80,8 @@ describe('cheatsheet printing', () => {
   before(() => { globalThis.document = fakeDocument; });
   after(() => { globalThis.document = prevDoc; });
 
-  test('paper sizes default to B5, resolve orientation, and compute 300dpi pixels', () => {
-    assert.equal(DEFAULT_PAPER_SIZE, 'b5');
+  test('paper sizes default to A4, resolve orientation, and compute 300dpi pixels', () => {
+    assert.equal(DEFAULT_PAPER_SIZE, 'a4');
     assert.deepEqual(PAPER_SIZES.map(p => p.id), ['a4', 'b5', 'a5', 'postcard']);
 
     assert.equal(resolveOrientation([fm1Layout]), 'landscape');

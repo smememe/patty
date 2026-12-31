@@ -1,6 +1,8 @@
 //! The settings file: registered devices and the bindings of each profile.
 //! Stored as JSON in the app's config folder; written atomically (temp file + rename).
 
+use crate::i18n::t;
+use crate::tf;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write;
@@ -201,13 +203,13 @@ pub fn is_absolute_target(target: &str) -> bool {
 /// Query (`?`), ampersand (`&`), and fragment (`#`) portions are never altered.
 pub fn validate_action_url(raw: &str) -> Result<(), String> {
     if raw.is_empty() {
-        return Err("URLを入力してください".into());
+        return Err(t("URLを入力してください").into());
     }
     if raw.chars().count() > URL_MAX {
-        return Err(format!("URLは{URL_MAX}文字までです"));
+        return Err(tf!("URLは{URL_MAX}文字までです"; URL_MAX = URL_MAX));
     }
     if raw.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err("URLに空白や制御文字は含められません".into());
+        return Err(t("URLに空白や制御文字は含められません").into());
     }
     let scheme_len = if raw
         .get(..8)
@@ -220,30 +222,30 @@ pub fn validate_action_url(raw: &str) -> Result<(), String> {
     {
         7
     } else {
-        return Err("URLはhttp://またはhttps://で始めてください".into());
+        return Err(t("URLはhttp://またはhttps://で始めてください").into());
     };
     let rest = &raw[scheme_len..];
     let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..authority_end];
     if authority.is_empty() {
-        return Err("URLのホスト名が空です".into());
+        return Err(t("URLのホスト名が空です").into());
     }
     if authority.contains('@') {
-        return Err("URLにユーザー名やパスワードは含められません".into());
+        return Err(t("URLにユーザー名やパスワードは含められません").into());
     }
     if let Some(after_open) = authority.strip_prefix('[') {
         let Some((ipv6, tail)) = after_open.split_once(']') else {
-            return Err("URLのホスト名が正しくありません".into());
+            return Err(t("URLのホスト名が正しくありません").into());
         };
         if ipv6.is_empty() || ipv6.contains(['[', ']']) {
-            return Err("URLのホスト名が正しくありません".into());
+            return Err(t("URLのホスト名が正しくありません").into());
         }
         if !tail.is_empty() {
             let Some(port) = tail.strip_prefix(':') else {
-                return Err("URLのポート番号が正しくありません".into());
+                return Err(t("URLのポート番号が正しくありません").into());
             };
             if port.is_empty() || port.parse::<u16>().is_err() {
-                return Err("URLのポート番号が正しくありません".into());
+                return Err(t("URLのポート番号が正しくありません").into());
             }
         }
     } else {
@@ -253,12 +255,12 @@ pub fn validate_action_url(raw: &str) -> Result<(), String> {
         };
         if host.is_empty() || host.contains(['[', ']', '\\', ':']) || host.chars().all(|c| c == '.')
         {
-            return Err("URLのホスト名が正しくありません".into());
+            return Err(t("URLのホスト名が正しくありません").into());
         }
         if let Some(p) = port
             && (p.is_empty() || p.parse::<u16>().is_err())
         {
-            return Err("URLのポート番号が正しくありません".into());
+            return Err(t("URLのポート番号が正しくありません").into());
         }
     }
     Ok(())
@@ -311,20 +313,20 @@ pub fn validate_music(
     artist: &str,
 ) -> Result<(), String> {
     if service == MusicService::AppleMusic && kind == MusicKind::Album {
-        return Err("Apple Musicのアルバムは指定できません".into());
+        return Err(t("Apple Musicのアルバムは指定できません").into());
     }
     let id_ok = match service {
         MusicService::AppleMusic => id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()),
         MusicService::Spotify => id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric()),
     };
     if !id_ok || (service == MusicService::AppleMusic && name.trim().is_empty()) {
-        return Err("曲を選択してください".into());
+        return Err(t("曲を選択してください").into());
     }
     if [name, artist]
         .iter()
         .any(|s| s.chars().count() > MUSIC_TEXT_MAX || s.chars().any(char::is_control))
     {
-        return Err("曲名かアーティスト名が正しくありません".into());
+        return Err(t("曲名かアーティスト名が正しくありません").into());
     }
     Ok(())
 }
@@ -335,15 +337,17 @@ pub fn validate_action(a: &Action, in_sequence: bool) -> Result<(), String> {
     match a {
         Action::Key { key, .. } => {
             if !keymap::is_known(key) {
-                return Err(format!("送信できないキーです ({key})"));
+                return Err(tf!("送信できないキーです ({key})"; key = key));
             }
         }
         Action::Menu { path } => {
             if path.is_empty() || path.len() > MENU_DEPTH_MAX {
-                return Err(format!("メニューは1〜{MENU_DEPTH_MAX}段で指定してください"));
+                return Err(
+                    tf!("メニューは1〜{MENU_DEPTH_MAX}段で指定してください"; MENU_DEPTH_MAX = MENU_DEPTH_MAX),
+                );
             }
             if path.iter().any(|p| p.trim().is_empty()) {
-                return Err("メニューの名前に空の段があります".into());
+                return Err(t("メニューの名前に空の段があります").into());
             }
         }
         Action::Mouse {
@@ -357,12 +361,12 @@ pub fn validate_action(a: &Action, in_sequence: bool) -> Result<(), String> {
             if let Some(d) = display {
                 let fits = |v: f64| v.is_finite() && v.abs() <= 100_000.0;
                 if !(fits(d.x) && fits(d.y) && fits(d.w) && fits(d.h) && d.w > 0.0 && d.h > 0.0) {
-                    return Err("クリックする位置が正しくありません".into());
+                    return Err(t("クリックする位置が正しくありません").into());
                 }
                 // Counted from the corner of that display, so it lies on it.
                 let on = |v: &Option<f64>, size: f64| v.is_none_or(|v| v >= 0.0 && v < size);
                 if *at == MouseAt::Point && !(on(x, d.w) && on(y, d.h)) {
-                    return Err("クリックする位置が正しくありません".into());
+                    return Err(t("クリックする位置が正しくありません").into());
                 }
             }
             if *at == MouseAt::Point {
@@ -372,24 +376,24 @@ pub fn validate_action(a: &Action, in_sequence: bool) -> Result<(), String> {
                             && y.is_finite()
                             && x.abs() <= 100_000.0
                             && y.abs() <= 100_000.0 => {}
-                    _ => return Err("クリックする位置が正しくありません".into()),
+                    _ => return Err(t("クリックする位置が正しくありません").into()),
                 }
             }
             if !(1..=3).contains(clicks) {
-                return Err("クリックの回数は1〜3回です".into());
+                return Err(t("クリックの回数は1〜3回です").into());
             }
         }
         Action::Text { text } => {
             if text.is_empty() || text.chars().count() > TEXT_MAX {
-                return Err(format!("入力するテキストは1〜{TEXT_MAX}文字です"));
+                return Err(tf!("入力するテキストは1〜{TEXT_MAX}文字です"; TEXT_MAX = TEXT_MAX));
             }
         }
         Action::Open { target, .. } => {
             if target.trim().is_empty() || target.chars().count() > OPEN_MAX {
-                return Err("開くアプリケーションかファイルを選択してください".into());
+                return Err(t("開くアプリケーションかファイルを選択してください").into());
             }
             if !is_absolute_target(target) {
-                return Err("開くアプリケーションかファイルは絶対パスで指定してください".into());
+                return Err(t("開くアプリケーションかファイルは絶対パスで指定してください").into());
             }
         }
         Action::Url { url } => {
@@ -397,17 +401,17 @@ pub fn validate_action(a: &Action, in_sequence: bool) -> Result<(), String> {
         }
         Action::Memo => {
             if in_sequence {
-                return Err("フロートメモはマクロの中では使えません".into());
+                return Err(t("フロートメモはマクロの中では使用できません").into());
             }
         }
         Action::Wip => {
             if in_sequence {
-                return Err("WIP画像はマクロの中では使えません".into());
+                return Err(t("WIP画像はマクロの中では使用できません").into());
             }
         }
         Action::Media { .. } => {
             if in_sequence {
-                return Err("曲の操作はマクロの中では使えません".into());
+                return Err(t("曲の操作はマクロの中では使用できません").into());
             }
         }
         Action::Music {
@@ -418,36 +422,40 @@ pub fn validate_action(a: &Action, in_sequence: bool) -> Result<(), String> {
             artist,
         } => {
             if in_sequence {
-                return Err("曲の再生はマクロの中では使えません".into());
+                return Err(t("曲の再生はマクロの中では使用できません").into());
             }
             validate_music(*service, *kind, id, name, artist)?;
         }
         Action::Sound { id } => {
             if in_sequence {
-                return Err("効果音はマクロの中では使えません".into());
+                return Err(t("効果音はマクロの中では使用できません").into());
             }
             if !crate::sound::is_known(id) {
-                return Err("この効果音はありません".into());
+                return Err(t("この効果音はありません").into());
             }
         }
         Action::Wait { ms } => {
             if !in_sequence {
-                return Err("待機はマクロの中だけで使えます".into());
+                return Err(t("待機はマクロの中だけで使用できます").into());
             }
             if *ms > WAIT_MAX_MS {
-                return Err(format!("待機は{}秒までです", WAIT_MAX_MS / 1000));
+                return Err(tf!("待機は{}秒までです", WAIT_MAX_MS / 1000));
             }
         }
         Action::Sequence { steps } => {
             if in_sequence {
-                return Err("マクロの中にマクロは設定できません".into());
+                return Err(t("マクロの中にマクロは設定できません").into());
             }
             if steps.is_empty() || steps.len() > SEQUENCE_MAX {
-                return Err(format!("マクロのSTEPは1〜{SEQUENCE_MAX}個です"));
+                return Err(
+                    tf!("マクロのSTEPは1〜{SEQUENCE_MAX}個です"; SEQUENCE_MAX = SEQUENCE_MAX),
+                );
             }
             for s in steps {
                 if matches!(s, Action::Key { hold: true, .. }) {
-                    return Err("マクロの中のショートカットは「入力し続ける」にできません".into());
+                    return Err(
+                        t("マクロの中のショートカットは「入力し続ける」にできません").into(),
+                    );
                 }
                 validate_action(s, true)?;
             }
@@ -735,22 +743,22 @@ impl Profile {
 
 pub fn validate_profile(p: &Profile) -> Result<(), String> {
     if p.id.trim().is_empty() {
-        return Err("プロファイルのIDが空です".into());
+        return Err(t("プロファイルのIDが空です").into());
     }
     if p.name.trim().is_empty() || p.name.chars().count() > LABEL_MAX {
-        return Err(format!("プロファイル名は1〜{LABEL_MAX}文字にしてください"));
+        return Err(tf!("プロファイル名は1〜{LABEL_MAX}文字にしてください"; LABEL_MAX = LABEL_MAX));
     }
     for name in p.action_sets.values().flat_map(|s| s.names.values()) {
         if name.trim().is_empty() || name.chars().count() > PRESET_NAME_MAX {
-            return Err(format!(
-                "アクションセット名は1〜{PRESET_NAME_MAX}文字にしてください"
-            ));
+            return Err(
+                tf!("アクションセット名は1〜{PRESET_NAME_MAX}文字にしてください"; PRESET_NAME_MAX = PRESET_NAME_MAX),
+            );
         }
     }
     if p.id != COMMON_PROFILE {
         let app = p.app.as_deref().unwrap_or("").trim();
         if app.is_empty() {
-            return Err(format!(
+            return Err(tf!(
                 "プロファイル「{}」の対象アプリケーションが指定されていません",
                 p.name
             ));
@@ -764,7 +772,7 @@ pub fn validate_profile(p: &Profile) -> Result<(), String> {
 
 fn check_unit(unit: &str) -> Result<(), String> {
     if unit.trim().is_empty() || unit.chars().count() > crate::midi::UNIT_MAX {
-        return Err("デバイスの識別番号が正しくありません".into());
+        return Err(t("デバイスの識別番号が正しくありません").into());
     }
     Ok(())
 }
@@ -874,10 +882,9 @@ impl Config {
         for p in self.profiles.iter().filter(|p| p.id != COMMON_PROFILE) {
             let app = normalize_app_id(p.app.as_deref().unwrap_or(&p.name));
             if let Some(first) = seen.insert(app, &p.name) {
-                return Err(format!(
-                    "同じアプリケーションのプロファイルが2つあります (「{first}」と「{}」)",
-                    p.name
-                ));
+                return Err(
+                    tf!("同じアプリケーションのプロファイルが2つあります (「{first}」と「{}」)", p.name; first = first),
+                );
             }
         }
         Ok(())
@@ -945,52 +952,51 @@ impl Config {
     /// Checks everything a hand-edited or old file could get wrong. Returns a message for the user.
     pub fn validate(&self) -> Result<(), String> {
         if self.format != FORMAT {
-            return Err(format!(
+            return Err(tf!(
                 "Pattyの設定ファイルではありません (format: {})",
                 self.format
             ));
         }
         if self.version != VERSION {
-            return Err(format!(
+            return Err(tf!(
                 "このバージョンの設定ファイルには対応していません (version: {})",
                 self.version
             ));
         }
         if !(150..=2000).contains(&self.long_press_ms) {
-            return Err(format!(
+            return Err(tf!(
                 "長押しの判定時間は0.15〜2秒にしてください ({}秒)",
                 f64::from(self.long_press_ms) / 1000.0
             ));
         }
         if self.profile(COMMON_PROFILE).is_none() {
-            return Err("標準プロファイルがありません".into());
+            return Err(t("標準プロファイルがありません").into());
         }
         let mut device_ids = std::collections::HashSet::new();
         for d in &self.devices {
             if d.id.trim().is_empty() {
-                return Err("デバイスのIDが空です".into());
+                return Err(t("デバイスのIDが空です").into());
             }
             if !device_ids.insert(d.id.clone()) {
-                return Err(format!("同じデバイスIDが重複しています ({})", d.id));
+                return Err(tf!("同じデバイスIDが重複しています ({})", d.id));
             }
             if d.name.trim().is_empty() || d.name.chars().count() > DEVICE_NAME_MAX {
-                return Err(format!(
-                    "デバイス名は1〜{DEVICE_NAME_MAX}文字にしてください"
-                ));
+                return Err(
+                    tf!("デバイス名は1〜{DEVICE_NAME_MAX}文字にしてください"; DEVICE_NAME_MAX = DEVICE_NAME_MAX),
+                );
             }
             if !crate::layouts::is_known_layout(&d.layout) {
-                return Err(format!("未対応のデバイスレイアウトです ({})", d.layout));
+                return Err(tf!("未対応のデバイスレイアウトです ({})", d.layout));
             }
             if let Some(ch) = d.channel
                 && !(1..=16).contains(&ch)
             {
-                return Err(format!("MIDIチャンネルは1〜16にしてください ({ch})"));
+                return Err(tf!("MIDIチャンネルは1〜16にしてください ({ch})"; ch = ch));
             }
             if !(SHIFT_MIN..=SHIFT_MAX).contains(&d.shift) {
-                return Err(format!(
-                    "ノートのずらし量は{SHIFT_MIN}〜{SHIFT_MAX}にしてください ({})",
-                    d.shift
-                ));
+                return Err(
+                    tf!("ノートのずらし量は{SHIFT_MIN}〜{SHIFT_MAX}にしてください ({})", d.shift; SHIFT_MIN = SHIFT_MIN, SHIFT_MAX = SHIFT_MAX),
+                );
             }
             if let Some(unit) = &d.unit {
                 check_unit(unit)?;
@@ -1001,15 +1007,12 @@ impl Config {
                     .count()
                     > 1
                 {
-                    return Err(format!(
-                        "同じデバイスが重複して追加されています ({})",
-                        d.name
-                    ));
+                    return Err(tf!("同じデバイスが重複して追加されています ({})", d.name));
                 }
             }
         }
         if self.declined_units.len() > DECLINED_MAX || self.declined_layouts.len() > DECLINED_MAX {
-            return Err("追加しないデバイスの記録が多すぎます".into());
+            return Err(t("追加しないデバイスの記録が多すぎます").into());
         }
         self.declined_units.iter().try_for_each(|u| check_unit(u))?;
         if let Some(l) = self
@@ -1017,13 +1020,13 @@ impl Config {
             .iter()
             .find(|l| !crate::layouts::is_known_layout(l))
         {
-            return Err(format!("未対応のデバイスレイアウトです ({l})"));
+            return Err(tf!("未対応のデバイスレイアウトです ({l})"; l = l));
         }
         let mut ids = std::collections::HashSet::new();
         for p in &self.profiles {
             validate_profile(p)?;
             if !ids.insert(p.id.clone()) {
-                return Err(format!("同じプロファイルIDが重複しています ({})", p.id));
+                return Err(tf!("同じプロファイルIDが重複しています ({})", p.id));
             }
         }
         Ok(())
@@ -1052,13 +1055,15 @@ fn app_matches(profile_target: &str, normalized_front: &str) -> bool {
 pub fn validate_binding(key: &str, b: &Binding) -> Result<(), String> {
     for l in [&b.label, &b.long_label].into_iter().flatten() {
         if l.chars().count() > DISPLAY_NAME_MAX {
-            return Err(format!("{key}: 表示名は{DISPLAY_NAME_MAX}文字までです"));
+            return Err(
+                tf!("{key}: 表示名は{DISPLAY_NAME_MAX}文字までです"; key = key, DISPLAY_NAME_MAX = DISPLAY_NAME_MAX),
+            );
         }
     }
     // A knob direction has no long press, so no long-press icon either.
     let is_knob = key.ends_with(":cw") || key.ends_with(":ccw");
     if is_knob && (b.long_icon.is_some() || b.long_icon_image.is_some()) {
-        return Err(format!("{key}: ノブには長押しのアイコンを付けられません"));
+        return Err(tf!("{key}: ノブには長押しのアイコンを付けられません"; key = key));
     }
     for icon in [&b.icon, &b.long_icon].into_iter().flatten() {
         let ok = !icon.is_empty()
@@ -1067,12 +1072,12 @@ pub fn validate_binding(key: &str, b: &Binding) -> Result<(), String> {
                 .chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
         if !ok {
-            return Err(format!("{key}: アイコンの名前が正しくありません"));
+            return Err(tf!("{key}: アイコンの名前が正しくありません"; key = key));
         }
     }
     for img_id in [&b.icon_image, &b.long_icon_image].into_iter().flatten() {
         if !crate::icons::is_valid_icon_image_id(img_id) {
-            return Err(format!("{key}: アイコン画像のIDが正しくありません"));
+            return Err(tf!("{key}: アイコン画像のIDが正しくありません"; key = key));
         }
     }
     let is_hex_color = |s: &str| {
@@ -1082,7 +1087,7 @@ pub fn validate_binding(key: &str, b: &Binding) -> Result<(), String> {
     };
     for color in [&b.highlight, &b.long_highlight].into_iter().flatten() {
         if !is_hex_color(color) {
-            return Err(format!("{key}: 強調色の形式が正しくありません"));
+            return Err(tf!("{key}: 強調色の形式が正しくありません"; key = key));
         }
     }
     if is_knob
@@ -1090,7 +1095,7 @@ pub fn validate_binding(key: &str, b: &Binding) -> Result<(), String> {
             || b.long_highlight_start.is_some()
             || b.long_highlight_end.is_some())
     {
-        return Err(format!("{key}: ノブには長押しの強調色を設定できません"));
+        return Err(tf!("{key}: ノブには長押しの強調色を設定できません"; key = key));
     }
     let check_hl_range =
         |start: Option<usize>, end: Option<usize>, lbl: &Option<String>| match (start, end) {
@@ -1100,35 +1105,33 @@ pub fn validate_binding(key: &str, b: &Binding) -> Result<(), String> {
                 if s < e && e <= len {
                     Ok(())
                 } else {
-                    Err(format!("{key}: 強調の範囲が正しくありません"))
+                    Err(tf!("{key}: 強調の範囲が正しくありません"; key = key))
                 }
             }
-            _ => Err(format!("{key}: 強調の範囲が正しくありません")),
+            _ => Err(tf!("{key}: 強調の範囲が正しくありません"; key = key)),
         };
     check_hl_range(b.highlight_start, b.highlight_end, &b.label)?;
     check_hl_range(b.long_highlight_start, b.long_highlight_end, &b.long_label)?;
     if b.icon.is_some() && b.icon_image.is_some() {
-        return Err(format!(
-            "{key}: アイコンと画像はどちらか1つだけ指定してください"
-        ));
+        return Err(tf!("{key}: アイコンと画像はどちらか1つだけ指定してください"; key = key));
     }
     if b.long_icon.is_some() && b.long_icon_image.is_some() {
-        return Err(format!(
-            "{key}: 長押しのアイコンと画像はどちらか1つだけ指定してください"
-        ));
+        return Err(
+            tf!("{key}: 長押しのアイコンと画像はどちらか1つだけ指定してください"; key = key),
+        );
     }
     if is_knob && b.long_press_draft.is_some() {
-        return Err(format!("{key}: ノブには長押しを設定できません"));
+        return Err(tf!("{key}: ノブには長押しを設定できません"; key = key));
     }
     for draft in [&b.press_draft, &b.long_press_draft].into_iter().flatten() {
         if !draft["type"].is_string() || draft.to_string().len() > DRAFT_MAX {
-            return Err(format!("{key}: 設定の途中のアクションが正しくありません"));
+            return Err(tf!("{key}: 設定の途中のアクションが正しくありません"; key = key));
         }
     }
     for a in [&b.press, &b.long_press].into_iter().flatten() {
         validate_action(a, false).map_err(|e| format!("{key}: {e}"))?;
         if a.is_hold() && is_knob {
-            return Err(format!("{key}: ノブは入力し続ける設定にできません"));
+            return Err(tf!("{key}: ノブは入力し続ける設定にできません"; key = key));
         }
         // A knob fires on every notch: only what is fine to repeat.
         if is_knob
@@ -1142,24 +1145,22 @@ pub fn validate_binding(key: &str, b: &Binding) -> Result<(), String> {
                     }
             )
         {
-            return Err(format!(
-                "{key}: ノブに設定できるのはショートカット・メニュー・マウス・音量だけです"
-            ));
+            return Err(
+                tf!("{key}: ノブに設定できるのはショートカット・メニュー・マウス・音量だけです"; key = key),
+            );
         }
     }
     if b.long_press.is_some() {
         if is_knob {
-            return Err(format!("{key}: ノブには長押しを設定できません"));
+            return Err(tf!("{key}: ノブには長押しを設定できません"; key = key));
         }
         if b.press.as_ref().is_some_and(Action::is_hold) {
-            return Err(format!(
-                "{key}: 長押しを使うときは、短押しのアクションを「入力し続ける」にできません"
-            ));
+            return Err(
+                tf!("{key}: 長押しを使用するときは、短押しのアクションを「入力し続ける」にできません"; key = key),
+            );
         }
         if b.long_press.as_ref().is_some_and(Action::is_hold) {
-            return Err(format!(
-                "{key}: 長押しのアクションは「入力し続ける」にできません"
-            ));
+            return Err(tf!("{key}: 長押しのアクションは「入力し続ける」にできません"; key = key));
         }
     }
     Ok(())
@@ -1175,18 +1176,12 @@ fn load_at_home(path: &Path, home: Option<&str>) -> Result<Config, String> {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Config::default()),
         Err(e) => {
-            return Err(format!(
-                "設定ファイルを読み込めませんでした ({}): {e}",
-                path.display()
-            ));
+            return Err(tf!("設定ファイルを読み込めませんでした ({}): {e}", path.display(); e = e));
         }
     };
-    let mut config: Config = serde_json::from_str(&text).map_err(|e| {
-        format!(
-            "設定ファイルの形式が正しくありません ({}): {e}",
-            path.display()
-        )
-    })?;
+    let mut config: Config = serde_json::from_str(&text).map_err(
+        |e| tf!("設定ファイルの形式が正しくありません ({}): {e}", path.display(); e = e),
+    )?;
     crate::home_path::expand(&mut config, home)?;
     config.tidy_sets();
     config.validate().map_err(wrong_in_file)?;
@@ -1196,10 +1191,10 @@ fn load_at_home(path: &Path, home: Option<&str>) -> Result<Config, String> {
 /// What a check found in a settings file: the same checks also answer what is done on the screen, where no file is
 /// to blame.
 pub(crate) fn wrong_in_file(why: String) -> String {
-    if why.contains("設定ファイル") {
+    if why.contains(t("設定ファイル")) {
         return why;
     }
-    format!("設定ファイルの内容が正しくありません。{why}")
+    tf!("設定ファイルの内容が正しくありません。{why}"; why = why)
 }
 
 pub fn save(path: &Path, config: &Config) -> Result<(), String> {
@@ -1210,15 +1205,12 @@ fn save_at_home(path: &Path, config: &Config, home: Option<&str>) -> Result<(), 
     config.validate()?;
     let config = &crate::home_path::portable(config, home);
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|e| {
-            format!(
-                "設定フォルダを作成できませんでした ({}): {e}",
-                dir.display()
-            )
-        })?;
+        fs::create_dir_all(dir).map_err(
+            |e| tf!("設定フォルダを作成できませんでした ({}): {e}", dir.display(); e = e),
+        )?;
     }
     let json = serde_json::to_string_pretty(config)
-        .map_err(|e| format!("設定を書き出せませんでした: {e}"))?;
+        .map_err(|e| tf!("設定を書き出せませんでした: {e}"; e = e))?;
     let tmp: PathBuf = path.with_extension("json.tmp");
     // On the disk before it takes the place of the old one, or a power cut could leave neither.
     fs::File::create(&tmp)
@@ -1226,9 +1218,9 @@ fn save_at_home(path: &Path, config: &Config, home: Option<&str>) -> Result<(), 
             f.write_all((json + "\n").as_bytes())?;
             f.sync_all()
         })
-        .map_err(|e| format!("設定を保存できませんでした ({}): {e}", tmp.display()))?;
+        .map_err(|e| tf!("設定を保存できませんでした ({}): {e}", tmp.display(); e = e))?;
     crate::replace_file(&tmp, path)
-        .map_err(|e| format!("設定を保存できませんでした ({}): {e}", path.display()))?;
+        .map_err(|e| tf!("設定を保存できませんでした ({}): {e}", path.display(); e = e))?;
     Ok(())
 }
 
@@ -1274,19 +1266,13 @@ fn is_backup_name(name: &str) -> bool {
 /// (a clock that was set back), since it is the one the user may want to go back to.
 pub fn prune_backups(dir: &Path, made: &Path) -> Result<(), String> {
     let made = made.file_name().and_then(|n| n.to_str());
-    let entries = fs::read_dir(dir).map_err(|e| {
-        format!(
-            "設定のバックアップの一覧を読み込めませんでした ({}): {e}",
-            dir.display()
-        )
-    })?;
+    let entries = fs::read_dir(dir).map_err(
+        |e| tf!("設定のバックアップの一覧を読み込めませんでした ({}): {e}", dir.display(); e = e),
+    )?;
     let mut names = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|e| {
-            format!(
-                "設定のバックアップの一覧を読み込めませんでした ({}): {e}",
-                dir.display()
-            )
+            tf!("設定のバックアップの一覧を読み込めませんでした ({}): {e}", dir.display(); e = e)
         })?;
         if let Some(name) = entry.file_name().to_str()
             && is_backup_name(name)
@@ -1300,12 +1286,9 @@ pub fn prune_backups(dir: &Path, made: &Path) -> Result<(), String> {
     let old = names.len().saturating_sub(keep);
     for name in &names[..old] {
         let p = dir.join(name);
-        fs::remove_file(&p).map_err(|e| {
-            format!(
-                "古い設定のバックアップを削除できませんでした ({}): {e}",
-                p.display()
-            )
-        })?;
+        fs::remove_file(&p).map_err(
+            |e| tf!("古い設定のバックアップを削除できませんでした ({}): {e}", p.display(); e = e),
+        )?;
     }
     Ok(())
 }

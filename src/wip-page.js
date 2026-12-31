@@ -13,12 +13,13 @@ import { blockBrowserKeys } from './js/browser-keys.js';
 import {
   WIP_BORDER, WIP_SHAPES, clampWipView, drawWip, isSquareAngle, snapPictureAngle, wipPicturePixels, wipPictureSize, zoomWipView,
 } from './js/wip.js';
+import { tr } from './js/i18n.js';
 
 const $ = id => document.getElementById(id);
 const tauri = window.__TAURI__;
 if (tauri) {
   document.documentElement.classList.add('wip-native');
-  document.title = 'WIP画像';
+  document.title = tr('WIP画像');
 }
 const trialParams = new URLSearchParams(tauri ? '' : location.search);
 
@@ -299,7 +300,7 @@ async function loadFrame() {
     render();
   } catch (e) {
     console.error('フレームを読み込めませんでした', e);
-    toast('フレームを読み込めませんでした。もう一度選択してください');
+    toast(tr('フレームを読み込めませんでした。もう一度選択してください'));
   } finally {
     framesAsked.delete(src);
     updateSaveButtons();
@@ -516,7 +517,7 @@ async function loadPicture(file, url) {
   const picture = new Image();
   await new Promise((done, fail) => {
     picture.onload = done;
-    picture.onerror = () => fail(new Error(`読めない画像: ${file.name}`));
+    picture.onerror = () => fail(new Error(tr`読めない画像: ${file.name}`));
     picture.src = url;
   });
   return picture;
@@ -607,7 +608,7 @@ async function load(file, kept = null) {
     newPicture();
   } catch (e) {
     console.error(e);
-    if (turn === asked) toast(e instanceof RangeError ? e.message : `画像を開けません: ${file.name}`);
+    if (turn === asked) toast(e instanceof RangeError ? e.message : tr`画像を開けません: ${file.name}`);
   } finally {
     if (turn === asked) {
       loading = false;
@@ -780,7 +781,7 @@ function toneButtons(owner) {
   box.className = 'wip-tones';
   box.dataset.tones = owner.id;
   box.setAttribute('role', 'radiogroup');
-  box.setAttribute('aria-label', `${owner.label}の配色`);
+  box.setAttribute('aria-label', tr`${owner.label}の配色`);
   box.append(...owner.tones.map(t => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -852,8 +853,8 @@ function keepNow() {
   }
 }
 window.addEventListener('pagehide', keepNow);
-const SAVING_NOW_QUIT = '画像を書き出し中です。完了後にPattyを終了してください';
-const SAVING_NOW = '画像を書き出し中です。完了後にウィンドウを閉じてください';
+const SAVING_NOW_QUIT = tr('画像を書き出し中です。完了後にPattyを終了してください');
+const SAVING_NOW = tr('画像を書き出し中です。完了後にウィンドウを閉じてください');
 window.addEventListener('wip-before-quit', e => {
   if (saving) {
     e.preventDefault();
@@ -863,7 +864,7 @@ window.addEventListener('wip-before-quit', e => {
   stopEditing(true);
   if (!keepNow() && e.detail?.update) {
     e.preventDefault();
-    toast('WIPの編集を保存できませんでした');
+    toast(tr('WIPの編集を保存できませんでした'));
     return;
   }
   // Quitting does not ask: what was not written to a file is gone with the app.
@@ -885,10 +886,10 @@ const asShown = () => JSON.stringify([shape.id, taste.id, toneIds, isFramed(), v
   (_, n) => (typeof n === 'number' ? Math.round(n * 1e4) / 1e4 : n));
 const isUnsaved = () => unsavedPicture || (image !== null && !savedLooks.has(asShown()));
 
-const UNSAVED = '書き出していない画像';
-const CLOSE = { title: UNSAVED, ok: '閉じる', message: '書き出さないで閉じますか？' };
+const UNSAVED = tr('書き出していない画像');
+const CLOSE = { title: UNSAVED, ok: tr('閉じる'), message: tr('書き出さないで閉じますか？') };
 /** A paste meant for another app must not take the picture away: it cannot be undone. */
-const REPLACE = { title: '画像の差し替え', ok: '差し替える', message: '貼り付けた画像に差し替えますか？' };
+const REPLACE = { title: tr('画像の差し替え'), ok: tr('差し替える'), message: tr('貼り付けた画像に差し替えますか？') };
 /** Asks before the picture is lost. */
 function confirmLoss({ title, ok, message }) {
   giveUpCarried();
@@ -941,7 +942,7 @@ async function keepPicture() {
     // The next try closes the window without it.
     if (keepFailed) return;
     keepFailed = true;
-    throw new Error('WIP画像を残せませんでした');
+    throw new Error(tr('WIP画像を残せませんでした'));
   }
 }
 /** A picture that was written to a file is done with, and so is what was laid out on it: each taste it was written in starts anew,
@@ -986,7 +987,7 @@ async function closeWip({ asks = false } = {}) {
     while (pictureComing()) await new Promise(done => { setTimeout(done, 20); });
     if (!keepNow() && !closeSaveFailed) {
       closeSaveFailed = true;
-      throw new Error('WIPの編集を保存できませんでした');
+      throw new Error(tr('WIPの編集を保存できませんでした'));
     }
     if (asks && isUnsaved() && !await confirmLoss(CLOSE)) return;
     await keepPicture();
@@ -1577,7 +1578,7 @@ window.addEventListener('paste', async e => {
   if (!$('confirm-modal').hidden) return;
   // Read now: the files are gone once the event is over.
   const file = pastedPicture(e.clipboardData?.files);
-  if (!file) { toast('クリップボードに画像がありません'); return; }
+  if (!file) { toast(tr('クリップボードに画像がありません')); return; }
   if (image && !await confirmLoss(REPLACE)) return;
   load(file);
 });
@@ -1592,8 +1593,8 @@ const PSD = 'image/vnd.adobe.photoshop';
 function layeredFile(flat, picture, size, shownView, shownLook, shownShape, shownParts, shownStamps) {
   const { width, height } = flat;
   const stampIds = shownParts.filter(p => p.stamp).map(p => p.id);
-  const layerName = p => p.stamp ? `スタンプ${String(stampIds.indexOf(p.id) + 1).padStart(2, '0')}`
-    : p.id === ACCOUNT_PART ? 'アカウント名' : p.day ? '日付' : [...p.text.replace(/\s+/g, ' ')].slice(0, 30).join('');
+  const layerName = p => p.stamp ? tr`スタンプ${String(stampIds.indexOf(p.id) + 1).padStart(2, '0')}`
+    : p.id === ACCOUNT_PART ? tr('アカウント名') : p.day ? tr('日付') : [...p.text.replace(/\s+/g, ' ')].slice(0, 30).join('');
   const makeCanvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
   const layers = wipLayers(makeCanvas, width, height, picture, size, shownView, shownLook,
     shownParts.map(p => ({ ...p, name: layerName(p) })), shownShape.id, shownStamps);
@@ -1620,7 +1621,7 @@ async function save(type, [width, height], ext, { copy = false } = {}) {
     const shownStamps = new Map(stamps);
     const shown = asShown();
     const picture = await shrunk(from, size) ?? from;
-    if (image !== from) { toast('書き出し中に画像が変更されました'); return; }
+    if (image !== from) { toast(tr('書き出し中に画像が変更されました')); return; }
     const layered = drawWithNoise(() => {
       drawWip(out.getContext('2d'), width, height, picture, size, shownView, shownLook);
       drawWipParts(out.getContext('2d'), width, height, shownParts, shownShape.id, shownStamps);
@@ -1628,7 +1629,7 @@ async function save(type, [width, height], ext, { copy = false } = {}) {
     }, { once: true });
     const blob = layered ?? await new Promise(resolve => out.toBlob(resolve, type, 0.92));
     out.width = 0;
-    if (blob?.type !== type) throw new Error('指定の形式で画像を圧縮できませんでした');
+    if (blob?.type !== type) throw new Error(tr('指定の形式で画像を圧縮できませんでした'));
     if (tauri) {
       // Use the WebView's binary request body without Tauri invoke's JSON fallback.
       const url = new URL(tauri.core.convertFileSrc(copy ? 'copy' : 'save', 'wip-save'));
@@ -1641,9 +1642,9 @@ async function save(type, [width, height], ext, { copy = false } = {}) {
           body: await blob.arrayBuffer(),
         });
       } catch (e) {
-        throw new Error(`画像データを送信できませんでした: ${e}`);
+        throw new Error(tr`画像データを送信できませんでした: ${e}`);
       }
-      if (!response.ok) throw new Error(await response.text() || `${copy ? 'コピー' : '保存'}できませんでした (${response.status})`);
+      if (!response.ok) throw new Error(await response.text() || tr`${copy ? tr('コピー') : tr('保存')}できませんでした (${response.status})`);
       // 202: the dialog was closed without saving.
       if (response.status !== 202) {
         if (image === from) {
@@ -1655,12 +1656,12 @@ async function save(type, [width, height], ext, { copy = false } = {}) {
           savedLooks.add(shown);
         }
       }
-      if (copy) toastOnPicture('クリップボードに保存しました');
+      if (copy) toastOnPicture(tr('クリップボードに保存しました'));
       return;
     }
     if (copy) {
       await navigator.clipboard.write([new ClipboardItem({ [type]: blob })]);
-      toastOnPicture('クリップボードに保存しました');
+      toastOnPicture(tr('クリップボードに保存しました'));
       return;
     }
     const a = document.createElement('a');
@@ -1669,7 +1670,7 @@ async function save(type, [width, height], ext, { copy = false } = {}) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   } catch (e) {
-    const failed = copy ? 'クリップボードに保存できませんでした' : '画像を書き出せませんでした';
+    const failed = copy ? tr('クリップボードに保存できませんでした') : tr('画像を書き出せませんでした');
     console.error(failed, e);
     toast(tauri ? `${failed}: ${e?.message ?? e}` : failed);
   } finally {
@@ -1802,7 +1803,7 @@ async function readAccountName() {
     return await tauri.core.invoke('wip_account_name');
   } catch (e) {
     console.error(e);
-    toast(`アカウント名を読み込めませんでした: ${e}`);
+    toast(tr`アカウント名を読み込めませんでした: ${e}`);
     return '';
   }
 }
@@ -1821,7 +1822,7 @@ async function nameAccount(typed) {
     accountName = await tauri.core.invoke('name_wip_account', { name: typed });
   } catch (e) {
     console.error(e);
-    toast(`アカウント名を保存できませんでした: ${e}`);
+    toast(tr`アカウント名を保存できませんでした: ${e}`);
   }
 }
 
@@ -2108,19 +2109,19 @@ function pickColor(color, own) {
 $('colors').append((() => {
   const b = document.createElement('button');
   b.type = 'button';
-  b.setAttribute('aria-label', '配色の色');
+  b.setAttribute('aria-label', tr('配色の色'));
   b.addEventListener('click', () => pickColor(textColor(chosenText()), false));
   return b;
 })(), (() => {
   const b = document.createElement('button');
   b.type = 'button';
-  b.setAttribute('aria-label', '最近使った色');
+  b.setAttribute('aria-label', tr('最近使った色'));
   b.addEventListener('click', () => pickColor(usedColor, true));
   return b;
 })(), (() => {
   const input = document.createElement('input');
   input.type = 'color';
-  input.setAttribute('aria-label', 'ほかの色');
+  input.setAttribute('aria-label', tr('ほかの色'));
   input.addEventListener('input', () => {
     usedColor = input.value.toUpperCase();
     try {
@@ -2214,18 +2215,18 @@ async function loadStamp(stamp) {
 // The canvas does not wait for fonts by itself, and the widths are measured with them. A font that is not there gives an empty list.
 async function loadFont({ name: family }) {
   const faces = await document.fonts.load(wipFont(family, 20));
-  if (!faces.length) throw new Error(`書体がありません: ${family}`);
+  if (!faces.length) throw new Error(tr`書体がありません: ${family}`);
 }
 const [stampResults, fontResults] = await Promise.all([
   Promise.allSettled(WIP_STAMPS.map(loadStamp)),
   Promise.allSettled(WIP_FONTS.map(loadFont)),
 ]);
 toneStamps();
-for (const [results, what] of [[stampResults, 'スタンプ'], [fontResults, '書体']]) {
+for (const [results, what] of [[stampResults, tr('スタンプ')], [fontResults, tr('書体')]]) {
   const failed = results.filter(r => r.status === 'rejected');
   if (!failed.length) continue;
   for (const r of failed) console.error(r.reason);
-  toast(`${what}を読み込めませんでした`);
+  toast(tr`${what}を読み込めませんでした`);
 }
 await restored;
 // The tone can have been changed meanwhile.

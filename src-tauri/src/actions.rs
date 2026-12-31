@@ -1,6 +1,8 @@
 //! Runs the actions other than hotkeys (menu item, mouse click, text, sequence with waits) on
 //! one worker thread, in order, so a sequence's waits never hold up the MIDI input.
 
+use crate::i18n::t;
+use crate::tf;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -16,13 +18,29 @@ use crate::sender;
 pub const COMMON_MENU_ERROR: &str =
     "メニューは、アプリケーション別のプロファイルで設定してください";
 pub const WINDOWS_MENU_ERROR: &str =
-    "Windowsではメニューのアクションは使えません。ショートカットのアクションを使ってください";
+    "Windowsではメニューのアクションは使用できません。ショートカットのアクションを使用してください";
 pub const APP_SWITCHED_ERROR: &str =
     "アクション実行中にアプリケーションが切り替わったため、中止しました";
 
 /// A step that sends something to the app in front (a wait sends nothing).
 fn step_sends_input(step: &Action) -> bool {
     !matches!(step, Action::Wait { .. })
+}
+
+/// Asks whether a window of Patty is in front now (`float::patty_in_front`).
+#[derive(Clone)]
+pub struct PattyInFront(Arc<dyn Fn() -> bool + Send + Sync>);
+
+impl PattyInFront {
+    pub fn new(ask: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        Self(Arc::new(ask))
+    }
+}
+
+impl std::fmt::Debug for PattyInFront {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PattyInFront")
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -37,6 +55,9 @@ pub struct RunContext {
     pub canceled: Arc<AtomicBool>,
     /// This run only: set when its button is pressed again or its device is unplugged (B-06).
     pub abort: Arc<AtomicBool>,
+    /// A-05: asked right before each input, which must not go to Patty: it may have come to the front after the
+    /// press. None for "試す", which looks for itself (`try_check`).
+    pub patty_in_front: Option<PattyInFront>,
 }
 
 impl RunContext {
@@ -48,11 +69,19 @@ impl RunContext {
             started_in: None,
             canceled: Arc::default(),
             abort: Arc::default(),
+            patty_in_front: None,
         }
     }
 
     fn is_canceled(&self) -> bool {
         self.canceled.load(Ordering::SeqCst) || self.abort.load(Ordering::SeqCst)
+    }
+
+    /// Whether this action would go to a window of Patty now.
+    fn would_reach_patty(&self, action: &Action) -> bool {
+        step_sends_input(action)
+            && !action.runs_over_patty()
+            && self.patty_in_front.as_ref().is_some_and(|p| (p.0)())
     }
 
     /// Returns early when canceled.
@@ -138,6 +167,11 @@ impl Executor {
             .name("patty-actions".into())
             .spawn(move || {
                 for (key, action, ctx) in rx {
+                    // Clicks of a knob can still wait here when Patty comes to the front. Dropped without a
+                    // word, as a press over Patty is.
+                    if ctx.would_reach_patty(&action) {
+                        continue;
+                    }
                     if let Err(e) = run_with_context(&action, &ctx) {
                         eprintln!("Patty: {key}: {e}");
                         worker_err(&key, &e);
@@ -295,14 +329,14 @@ const ACTIVATE_SETTLE: Duration = Duration::from_millis(100);
 fn activate_and_press_menu(app_name: &str, path: &[String]) -> Result<(), String> {
     let target = app_name.trim();
     if !menus::is_app_running(target) {
-        return Err(format!("実行できませんでした。{target}を起動してください"));
+        return Err(tf!("実行できませんでした。{target}を起動してください"; target = target));
     }
     if !menus::is_frontmost_app(target) {
         menus::activate_app(target)?;
         let deadline = Instant::now() + ACTIVATE_TIMEOUT;
         while !menus::is_frontmost_app(target) {
             if Instant::now() >= deadline {
-                return Err(format!("{target}を前面に表示できませんでした"));
+                return Err(tf!("{target}を前面に表示できませんでした"; target = target));
             }
             thread::sleep(ACTIVATE_POLL);
         }
@@ -333,10 +367,10 @@ pub fn run_with_context(action: &Action, ctx: &RunContext) -> Result<(), String>
         }
         Action::Menu { path } => {
             if ctx.is_windows {
-                return Err(WINDOWS_MENU_ERROR.into());
+                return Err(t(WINDOWS_MENU_ERROR).into());
             }
             if ctx.is_common {
-                return Err(COMMON_MENU_ERROR.into());
+                return Err(t(COMMON_MENU_ERROR).into());
             }
             if let Some(app) = &ctx.try_app {
                 activate_and_press_menu(app, path)
@@ -345,7 +379,7 @@ pub fn run_with_context(action: &Action, ctx: &RunContext) -> Result<(), String>
                     && !menus::is_frontmost_app(app)
                 {
                     return Err(
-                        "アクション実行中にアプリケーションが切り替わったため、メニューを実行できませんでした".into(),
+                        t("アクション実行中にアプリケーションが切り替わったため、メニューを実行できませんでした").into(),
                     );
                 }
                 sender::press_menu(path)
@@ -361,7 +395,7 @@ pub fn run_with_context(action: &Action, ctx: &RunContext) -> Result<(), String>
         } => match at {
             crate::config::MouseAt::Point => {
                 let (Some(x), Some(y)) = (*x, *y) else {
-                    return Err("クリックする位置が正しくありません".into());
+                    return Err(t("クリックする位置が正しくありません").into());
                 };
                 let point =
                     crate::displays::global_point(x, y, display.as_ref(), &crate::displays::all())?;
@@ -417,7 +451,11 @@ pub fn run_with_context(action: &Action, ctx: &RunContext) -> Result<(), String>
                     && let Some(app) = &ctx.started_in
                     && !menus::is_frontmost_app(app)
                 {
-                    return Err(format!("STEP {}: {APP_SWITCHED_ERROR}", i + 1));
+                    return Err(format!("STEP {}: {}", i + 1, t(APP_SWITCHED_ERROR)));
+                }
+                // Also in the common profile, which goes on in any other app.
+                if ctx.would_reach_patty(step) {
+                    return Err(format!("STEP {}: {}", i + 1, t(APP_SWITCHED_ERROR)));
                 }
                 run_with_context(step, &ctx).map_err(|e| format!("STEP {}: {e}", i + 1))?;
                 if matches!(
@@ -532,20 +570,20 @@ pub enum TrySeen {
 pub fn try_refusal(seen: TrySeen, app: Option<&str>) -> Option<String> {
     let advice = match seen {
         TrySeen::Click(p, Some(frame)) if frame.contains(p) => {
-            "Pattyのウィンドウを、クリックする位置と重ならないようにしてください".to_string()
+            t("Pattyのウィンドウを、クリックする位置と重ならないようにしてください").to_string()
         }
         TrySeen::ProfileAppInFront(false) => {
-            format!(
+            tf!(
                 "{}を前面に表示してください",
-                app.unwrap_or("プロファイルのアプリケーション")
+                app.unwrap_or(t("プロファイルのアプリケーション"))
             )
         }
         TrySeen::PattyInFront(true) => {
-            "Patty以外のアプリケーションを前面に表示してください".to_string()
+            t("Patty以外のアプリケーションを前面に表示してください").to_string()
         }
         _ => return None,
     };
-    Some(format!("実行できませんでした。{advice}"))
+    Some(tf!("実行できませんでした。{advice}"; advice = advice))
 }
 
 /// Broken-down local wall-clock timestamp used for dynamic text placeholders.
@@ -650,10 +688,23 @@ pub fn local_now() -> LocalDateTime {
     }
 }
 
-/// Expands `{datetime}`, `{date}`, `{time}`, `{yyyy}`, `{yy}`, `{MM}`, `{dd}`, `{weekday}`,
-/// `{HH}`, `{mm}`, `{ss}` in a single pass. Unknown `{...}` sequences are kept as-is.
+/// Expands `{datetime}`, `{date}`, `{time}`, `{yyyy}`, `{yy}`, `{MMM}` (Dec), `{MM}`, `{dd}`, `{day}` (no zero before
+/// it), `{weekday}` (in the language of the app), `{HH}`, `{mm}`, `{ss}` in a single pass. Unknown `{...}` sequences are kept as-is.
 pub fn expand_text_template(template: &str, now: LocalDateTime) -> String {
+    expand_in(template, now, crate::i18n::current())
+}
+
+fn expand_in(template: &str, now: LocalDateTime, lang: &str) -> String {
     const WEEKDAYS_JA: [&str; 7] = ["日", "月", "火", "水", "木", "金", "土"];
+    const WEEKDAYS_EN: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const MONTHS_EN: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let weekdays = if lang == "ja" {
+        WEEKDAYS_JA
+    } else {
+        WEEKDAYS_EN
+    };
     if !template.contains('{') {
         return template.to_string();
     }
@@ -687,8 +738,10 @@ pub fn expand_text_template(template: &str, now: LocalDateTime) -> String {
             "yyyy" => Some(format!("{:04}", now.year)),
             "yy" => Some(format!("{:02}", now.year.rem_euclid(100))),
             "MM" => Some(format!("{:02}", now.month)),
+            "MMM" => Some(MONTHS_EN[(now.month as usize + 11) % 12].to_string()),
             "dd" => Some(format!("{:02}", now.day)),
-            "weekday" => Some(WEEKDAYS_JA[(now.weekday as usize) % 7].to_string()),
+            "day" => Some(now.day.to_string()),
+            "weekday" => Some(weekdays[(now.weekday as usize) % 7].to_string()),
             "HH" => Some(format!("{:02}", now.hour)),
             "mm" => Some(format!("{:02}", now.minute)),
             "ss" => Some(format!("{:02}", now.second)),
@@ -747,6 +800,15 @@ mod tests {
             "plain text {unknown} {unclosed"
         );
         assert_eq!(expand_text_template("{{{date}}}", now), "{{2026-12-04}}");
+        // The same as in tests/text-template.test.mjs.
+        assert_eq!(
+            expand_in(
+                "{MMM} {day}, {yyyy} / {day} {MMM} {yyyy} / {weekday}",
+                now,
+                "en"
+            ),
+            "Dec 4, 2026 / 4 Dec 2026 / Fri"
+        );
     }
 
     #[test]
@@ -770,6 +832,7 @@ mod tests {
             started_in: None,
             canceled: Arc::default(),
             abort: Arc::default(),
+            patty_in_front: None,
         };
         let menu = Action::Menu {
             path: vec!["ファイル".into(), "保存".into()],
@@ -795,6 +858,7 @@ mod tests {
             started_in: None,
             canceled: Arc::default(),
             abort: Arc::default(),
+            patty_in_front: None,
         };
         let menu = Action::Menu {
             path: vec!["ファイル".into(), "保存".into()],
@@ -855,6 +919,7 @@ mod tests {
             started_in: None,
             canceled: Arc::default(),
             abort: Arc::default(),
+            patty_in_front: None,
         };
         assert_eq!(
             run_with_context(binding.press.as_ref().unwrap(), &ctx).unwrap_err(),
@@ -888,6 +953,63 @@ mod tests {
         exec.submit("later", seq(1), ctx());
         assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), "later");
         assert!(rx.recv_timeout(Duration::from_millis(600)).is_err());
+    }
+
+    /// Runs `action` as a button does, and tells the errors. `front`: whether Patty is in front.
+    fn run_with_patty(action: Action, front: Arc<AtomicBool>) -> mpsc::Receiver<String> {
+        let (tx, rx) = mpsc::channel::<String>();
+        let exec = Executor::start(Box::new(move |_, e| {
+            let _ = tx.send(e.to_string());
+        }));
+        let ctx = RunContext {
+            patty_in_front: Some(PattyInFront::new(move || front.load(Ordering::SeqCst))),
+            ..RunContext::for_current_os(true, None)
+        };
+        exec.submit("fm1/knob.1:cw", action, ctx);
+        rx
+    }
+
+    /// Reports an error whenever it runs, and sends nothing.
+    fn menu_step() -> Action {
+        Action::Menu {
+            path: vec!["編集".into()],
+        }
+    }
+
+    #[test]
+    fn what_still_waits_does_not_reach_patty() {
+        let time = Duration::from_millis(500);
+        let away = run_with_patty(menu_step(), Arc::default());
+        assert!(away.recv_timeout(time).is_ok(), "it runs in another app");
+        let over = run_with_patty(menu_step(), Arc::new(AtomicBool::new(true)));
+        assert!(over.recv_timeout(time).is_err(), "dropped without a word");
+    }
+
+    #[test]
+    fn a_macro_stops_when_patty_comes_to_the_front_while_it_waits() {
+        let front = Arc::new(AtomicBool::new(false));
+        let steps = vec![Action::Wait { ms: 200 }, menu_step()];
+        let rx = run_with_patty(Action::Sequence { steps }, front.clone());
+        thread::sleep(Duration::from_millis(50));
+        front.store(true, Ordering::SeqCst);
+        let e = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(e, format!("STEP 2: {APP_SWITCHED_ERROR}"));
+    }
+
+    #[test]
+    fn trying_an_action_does_not_ask_for_patty() {
+        assert!(!RunContext::for_current_os(true, None).would_reach_patty(&menu_step()));
+    }
+
+    #[test]
+    fn a_wait_and_what_types_nothing_go_on_over_patty() {
+        let ctx = RunContext {
+            patty_in_front: Some(PattyInFront::new(|| true)),
+            ..RunContext::for_current_os(true, None)
+        };
+        assert!(!ctx.would_reach_patty(&Action::Wait { ms: 1 }));
+        assert!(!ctx.would_reach_patty(&Action::Memo));
+        assert!(ctx.would_reach_patty(&Action::Text { text: "a".into() }));
     }
 
     fn running(id: u64, button: &str, is_macro: bool) -> Running {
@@ -1084,6 +1206,7 @@ mod tests {
             started_in: None,
             canceled: Arc::default(),
             abort: Arc::default(),
+            patty_in_front: None,
         };
 
         let start = Instant::now();
@@ -1110,6 +1233,7 @@ mod tests {
             started_in: None,
             canceled: Arc::default(),
             abort: Arc::default(),
+            patty_in_front: None,
         };
         // Tap sequence running on `fm1/btn.FX` must not block long-press sequence on `fm1/btn.FX#long`.
         let slow_tap = Action::Sequence {

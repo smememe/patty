@@ -2,12 +2,13 @@
 // All positions are in units of the short side of the finished image, so the screen and the files match.
 
 import { drawNoisy } from './wip-noise.js';
+import { tr } from './i18n.js';
 
 /** `label` is the tooltip of the button. `png` and `jpeg` are the width and height of the files; `view` is the largest short side on the screen. */
 export const WIP_SHAPES = [
-  { id: 'square', label: '正方形', w: 1, h: 1, png: [1500, 1500], jpeg: [1000, 1000], view: 720 },
-  { id: 'tall', label: '縦 9:16', w: 1, h: 16 / 9, png: [1080, 1920], jpeg: [675, 1200], view: 506 },
-  { id: 'wide', label: '横 16:9', w: 16 / 9, h: 1, png: [1920, 1080], jpeg: [1200, 675], view: 506 },
+  { id: 'square', label: tr('正方形'), w: 1, h: 1, png: [1500, 1500], jpeg: [1000, 1000], view: 720 },
+  { id: 'tall', label: tr('縦 9:16'), w: 1, h: 16 / 9, png: [1080, 1920], jpeg: [675, 1200], view: 506 },
+  { id: 'wide', label: tr('横 16:9'), w: 16 / 9, h: 1, png: [1920, 1080], jpeg: [1200, 675], view: 506 },
 ];
 /** How far the picture stays from the edges, in units of the short side. A taste with a thinner frame has its own `border`; it comes with the size of the picture. */
 export const WIP_BORDER = 0.06;

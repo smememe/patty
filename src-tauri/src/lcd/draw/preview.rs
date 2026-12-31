@@ -2,6 +2,8 @@
 //! needs no drawing of its own. The window hands over its images when they change, and asks for a picture when
 //! what it shows changes (its settings, which may not be saved yet, or the minute).
 
+use crate::i18n::t;
+use crate::tf;
 use std::sync::{Arc, Mutex};
 
 use image::RgbaImage;
@@ -34,14 +36,14 @@ fn read(url: Option<&str>) -> Result<Option<Arc<RgbaImage>>, String> {
     let Some(url) = url else { return Ok(None) };
     let data = url
         .strip_prefix(PNG)
-        .ok_or("プレビューの画像はPNGにしてください")?;
+        .ok_or(t("プレビューの画像はPNGにしてください"))?;
     if data.len() > MOST_TEXT {
-        return Err("プレビューの画像が大きすぎます".into());
+        return Err(t("プレビューの画像が大きすぎます").into());
     }
     let bytes = crate::icons::base64_decode(data)?;
     let image = super::decode_image(&bytes, image::ImageFormat::Png).map_err(|e| match e {
-        image::ImageError::Limits(_) => "プレビューの画像が大きすぎます".to_string(),
-        e => format!("プレビューの画像を読み込めませんでした: {e}"),
+        image::ImageError::Limits(_) => t("プレビューの画像が大きすぎます").to_string(),
+        e => tf!("プレビューの画像を読み込めませんでした: {e}"; e = e),
     })?;
     Ok(Some(Arc::new(image)))
 }
@@ -60,7 +62,7 @@ pub fn set_images(
     let cover = has("cover").then(|| read(cover)).transpose()?;
     let mut images = IMAGES
         .lock()
-        .map_err(|_| "プレビューの画像を表示できませんでした")?;
+        .map_err(|_| t("プレビューの画像を表示できませんでした"))?;
     if let Some(p) = picture {
         images.picture = p;
     }
@@ -83,7 +85,7 @@ pub fn forget() {
 /// The moment the window gives, if there is such a moment.
 fn moment(now: [u32; 5]) -> Result<Moment, String> {
     let [year, month, day, hour, minute] = now;
-    let wrong = || format!("プレビューの日時が正しくありません: {now:?}");
+    let wrong = || tf!("プレビューの日時が正しくありません: {}", format!("{now:?}"));
     if !(1..=9999).contains(&year) || !(1..=12).contains(&month) || hour > 23 || minute > 59 {
         return Err(wrong());
     }
@@ -113,7 +115,7 @@ pub fn picture(
     let (picture, icon, cover) = {
         let images = IMAGES
             .lock()
-            .map_err(|_| "プレビューを表示できませんでした")?;
+            .map_err(|_| t("プレビューを表示できませんでした"))?;
         (
             images.picture.clone(),
             images.icon.clone(),

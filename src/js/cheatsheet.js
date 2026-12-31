@@ -5,6 +5,7 @@ import { untitledIcon } from './actions-ui.js';
 import { deviceThemesForLayout, resolveDeviceTheme } from './device-themes.js';
 import { ICONS } from './icon-data.js';
 import { SCREEN_RIM, fit, renderLayout, textWidth, wrapTextLines } from './render.js';
+import { tr } from './i18n.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -23,10 +24,10 @@ export const PAPER_SIZES = [
   { id: 'a4', label: 'A4', shortMm: 210, longMm: 297 },
   { id: 'b5', label: 'B5', shortMm: 182, longMm: 257 },
   { id: 'a5', label: 'A5', shortMm: 148, longMm: 210 },
-  { id: 'postcard', label: 'はがき', shortMm: 100, longMm: 148 },
+  { id: 'postcard', label: tr('はがき'), shortMm: 100, longMm: 148 },
 ];
 
-export const DEFAULT_PAPER_SIZE = 'b5';
+export const DEFAULT_PAPER_SIZE = 'a4';
 
 /**
  * The ids to print: those ticked before, or the first device until one is ticked or unticked.
@@ -638,7 +639,7 @@ export async function renderPageSvgToPngBase64(svgNode, widthPx, heightPx, { tra
   const img = new Image();
   await new Promise((resolve, reject) => {
     img.onload = resolve;
-    img.onerror = () => reject(new Error('SVG画像を読み込めませんでした'));
+    img.onerror = () => reject(new Error(tr('SVG画像を読み込めませんでした')));
     img.src = svgUrl;
   });
   if (typeof img.decode === 'function') {
@@ -657,7 +658,7 @@ export async function renderPageSvgToPngBase64(svgNode, widthPx, heightPx, { tra
   ctx.drawImage(img, 0, 0, widthPx, heightPx);
 
   const blob = await new Promise((resolve, reject) => {
-    canvas.toBlob(b => (b ? resolve(b) : reject(new Error('画像を作成できませんでした'))), 'image/png');
+    canvas.toBlob(b => (b ? resolve(b) : reject(new Error(tr('画像を作成できませんでした')))), 'image/png');
   });
   const buf = new Uint8Array(await blob.arrayBuffer());
   return bytesToBase64(buf);

@@ -3,6 +3,8 @@
 //! The page renders one PNG per device and profile and hands them over; this side only swaps the
 //! picture when another app comes to the front. While it is off there is no window and no observer.
 
+use crate::i18n::t;
+use crate::tf;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -873,7 +875,7 @@ pub use stub::{
 mod stub {
     use super::*;
 
-    const UNSUPPORTED: &str = "チートシートの表示は、今のところMacだけで使えます";
+    const UNSUPPORTED: &str = "チートシートの表示は、今のところMacだけで使用できます";
 
     pub fn init(_app: &tauri::AppHandle, _shared: &Arc<Shared>, _dir: &std::path::Path) {}
     pub fn view() -> Option<View> {
@@ -893,18 +895,18 @@ mod stub {
     }
     pub fn resume_saves() {}
     pub fn set_by_level(_what: Levelled, _turn: Glide) -> Result<(), String> {
-        Err(UNSUPPORTED.into())
+        Err(t(UNSUPPORTED).into())
     }
     pub fn set_device(_id: &str, _on: bool, _profile: Option<String>) -> Result<(), String> {
-        Err(UNSUPPORTED.into())
+        Err(t(UNSUPPORTED).into())
     }
     pub fn screen_changed() {}
     pub fn raise_with_main(_main: tauri::Window) {}
     pub fn set_devices(_devices: Vec<Device>, _profiles: Vec<String>) -> Result<(), String> {
-        Err(UNSUPPORTED.into())
+        Err(t(UNSUPPORTED).into())
     }
     pub fn show_open_profile(_profile: String) -> Result<(), String> {
-        Err(UNSUPPORTED.into())
+        Err(t(UNSUPPORTED).into())
     }
     pub fn set_image(
         _device: String,
@@ -914,7 +916,7 @@ mod stub {
         _screen: Option<Area>,
         _drawn_as: Option<String>,
     ) -> Result<(), String> {
-        Err(UNSUPPORTED.into())
+        Err(t(UNSUPPORTED).into())
     }
 }
 
@@ -1140,7 +1142,7 @@ mod imp {
 
     fn ctx() -> Result<&'static Ctx, String> {
         CTX.get()
-            .ok_or_else(|| "チートシートの準備ができていません".into())
+            .ok_or_else(|| t("チートシートの準備ができていません").into())
     }
 
     fn lock(c: &Ctx) -> MutexGuard<'_, Inner> {
@@ -1339,7 +1341,7 @@ mod imp {
         });
         queued.map_err(|e| {
             next().take();
-            format!("チートシートを変更できませんでした: {e}")
+            tf!("チートシートを変更できませんでした: {e}"; e = e)
         })
     }
 
@@ -1909,7 +1911,7 @@ mod imp {
         panel.setBackgroundColor(Some(&NSColor::clearColor()));
         panel.setHasShadow(false);
         panel.setHidesOnDeactivate(false);
-        panel.setTitle(&NSString::from_str("Pattyチートシート"));
+        panel.setTitle(&NSString::from_str(t("Pattyチートシート")));
 
         let fill = NSAutoresizingMaskOptions::ViewWidthSizable
             | NSAutoresizingMaskOptions::ViewHeightSizable;
@@ -2507,12 +2509,12 @@ mod imp {
                 );
             }
             let parent = NSMenuItem::new(mtm);
-            parent.setTitle(&NSString::from_str("不透明度"));
+            parent.setTitle(&NSString::from_str(t("不透明度")));
             parent.setSubmenu(Some(&sub));
             menu.addItem(&parent);
             self.add_item(
                 &menu,
-                "常に最前面に表示",
+                t("常に最前面に表示"),
                 sel!(pickFront:),
                 0,
                 settings.front,
@@ -2520,7 +2522,7 @@ mod imp {
             menu.addItem(&NSMenuItem::separatorItem(mtm));
             self.add_item(
                 &menu,
-                "クリックでアクションを動作させる",
+                t("クリックでアクションを動作させる"),
                 sel!(pickButtons:),
                 0,
                 settings.buttons,
@@ -2528,14 +2530,14 @@ mod imp {
             if self.ivars().screen.get().is_some() && crate::lcd::offered() {
                 self.add_item(
                     &menu,
-                    "ディスプレイをオン",
+                    t("ディスプレイをオン"),
                     sel!(pickScreen:),
                     0,
                     settings.screen,
                 );
             }
             menu.addItem(&NSMenuItem::separatorItem(mtm));
-            self.add_item(&menu, "隠す", sel!(pickOff:), 0, false);
+            self.add_item(&menu, t("隠す"), sel!(pickOff:), 0, false);
             menu
         }
     }
@@ -3241,7 +3243,7 @@ mod imp {
 
     fn ctx() -> Result<&'static Ctx, String> {
         CTX.get()
-            .ok_or_else(|| "チートシートの準備ができていません".into())
+            .ok_or_else(|| t("チートシートの準備ができていません").into())
     }
 
     fn lock(c: &Ctx) -> MutexGuard<'_, Inner> {
@@ -3441,7 +3443,7 @@ mod imp {
         });
         queued.map_err(|e| {
             next().take();
-            format!("チートシートを変更できませんでした: {e}")
+            tf!("チートシートを変更できませんでした: {e}"; e = e)
         })
     }
 
@@ -4408,7 +4410,7 @@ mod imp {
                         PCWSTR(label.as_ptr()),
                     );
                 }
-                let parent_label = wide("不透明度");
+                let parent_label = wide(t("不透明度"));
                 let _ = AppendMenuW(
                     menu,
                     MF_POPUP,
@@ -4417,7 +4419,7 @@ mod imp {
                 );
                 sub_menu = Some(sub);
             }
-            let front_label = wide("常に最前面に表示");
+            let front_label = wide(t("常に最前面に表示"));
             let _ = AppendMenuW(
                 menu,
                 MF_STRING
@@ -4430,7 +4432,7 @@ mod imp {
                 PCWSTR(front_label.as_ptr()),
             );
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-            let buttons_label = wide("クリックでアクションを動作させる");
+            let buttons_label = wide(t("クリックでアクションを動作させる"));
             let _ = AppendMenuW(
                 menu,
                 MF_STRING
@@ -4443,7 +4445,7 @@ mod imp {
                 PCWSTR(buttons_label.as_ptr()),
             );
             if has_screen {
-                let screen_label = wide("ディスプレイをオン");
+                let screen_label = wide(t("ディスプレイをオン"));
                 let _ = AppendMenuW(
                     menu,
                     MF_STRING
@@ -4457,7 +4459,7 @@ mod imp {
                 );
             }
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-            let hide_label = wide("隠す");
+            let hide_label = wide(t("隠す"));
             let _ = AppendMenuW(
                 menu,
                 MF_STRING,

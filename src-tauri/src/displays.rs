@@ -2,6 +2,7 @@
 //! corner", so that it still lands on the same spot after the displays are rearranged.
 
 use crate::config::MouseDisplay;
+use crate::i18n::t;
 
 /// Nothing is clicked and nothing is shown for these; the reason goes to the log only.
 pub const DISPLAY_MISSING: &str = "実行できませんでした。設定時のモニターを接続するか、クリックする位置をもう一度設定してください";
@@ -40,14 +41,14 @@ pub fn global_point(
             // A point off its display (a file edited by hand) would land on the one next to it.
             .filter(|d| x >= 0.0 && x < d.w && y >= 0.0 && y < d.h)
             .map(|d| (d.x + x, d.y + y))
-            .ok_or_else(|| DISPLAY_MISSING.to_string()),
+            .ok_or_else(|| t(DISPLAY_MISSING).to_string()),
     }
 }
 
 /// Whether an error of a run is one of those that stay out of sight (a macro puts its step
 /// number in front, so the text is looked for inside).
 pub fn is_quiet(error: &str) -> bool {
-    error.contains(DISPLAY_MISSING)
+    error.contains(t(DISPLAY_MISSING))
 }
 
 #[cfg(target_os = "macos")]

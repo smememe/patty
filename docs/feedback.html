@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<title>Patty への不具合の報告・ご意見</title>
+<title>Patty への不具合の報告・ご意見 / Report a problem or send feedback</title>
 <style>
 body { margin: 0; min-height: 100vh; display: grid; place-content: center; font: 16px/1.8 system-ui, sans-serif; text-align: center; color: #333; background: #fff; }
 a { color: #0a58ca; }
@@ -13,12 +13,15 @@ a { color: #0a58ca; }
 </head>
 <body>
 <p><a id="form" href="https://docs.google.com/forms/d/e/1FAIpQLSemLSjZkV8CXCFaFjoxe-iI8qri1BvPXjfA5Nvp_cel8jNOfQ/viewform">フォームを開く</a></p>
+<p><a id="form-en" lang="en" href="https://docs.google.com/forms/d/e/1FAIpQLSdbl9aWkjytr4HJiXxS9mwT1TyTTLrgHz5S-wJ5AodcGf9bag/viewform?hl=en">Open the form</a></p>
 <script>
 // Patty opens this page with its version and the system's; both are filled in on the form.
-// To move the form, change the link above and the two numbers here.
+// Its language picks the form: English for all but Japanese. Versions up to 1.3.0 tell none and are in Japanese.
+// Without hl=en, Google shows the buttons of the English form in Japanese to an English browser.
+// To move a form, change its link above. Both forms share the two numbers here.
 const FIELDS = { os: "entry.127206038", v: "entry.1806188643" };
-const link = document.getElementById("form");
 const told = new URLSearchParams(location.search);
+const link = document.getElementById((told.get("lang") ?? "ja") === "ja" ? "form" : "form-en");
 const form = new URL(link.href);
 for (const [name, field] of Object.entries(FIELDS)) {
   const value = told.get(name);

@@ -1,22 +1,24 @@
 // The sounds a button can play. They are played by the main page, over whatever music is on.
 
+import { tr } from './i18n.js';
+
 /** As the list shows them; the groups have no names, only a gap. `id` is also the file name and what the settings keep. */
 export const SOUND_GROUPS = [
   [
-    { id: 'ode', icon: 'note', name: '歓喜の歌', file: 'ode.m4a', song: true },
-    { id: 'wedding', icon: 'note', name: '結婚行進曲', file: 'wedding.m4a', song: true },
+    { id: 'ode', icon: 'note', name: tr('歓喜の歌'), file: 'ode.m4a', song: true },
+    { id: 'wedding', icon: 'note', name: tr('結婚行進曲'), file: 'wedding.m4a', song: true },
   ],
   [
-    { id: 'fanfare', icon: 'trumpet', name: 'ファンファーレ', file: 'fanfare.m4a', single: true },
-    { id: 'drumroll', icon: 'drum', name: 'ドラムロール', file: 'drumroll.m4a', single: true },
-    { id: 'drumrollPlus', icon: 'drum-burst', name: 'ドラムロール+', file: 'drumrollPlus.m4a', single: true },
+    { id: 'fanfare', icon: 'trumpet', name: tr('ファンファーレ'), file: 'fanfare.m4a', single: true },
+    { id: 'drumroll', icon: 'drum', name: tr('ドラムロール'), file: 'drumroll.m4a', single: true },
+    { id: 'drumrollPlus', icon: 'drum-burst', name: tr('ドラムロール+'), file: 'drumrollPlus.m4a', single: true },
   ],
   [
-    { id: 'clap', icon: 'clap', name: 'クラップ', file: 'clap.wav' },
-    { id: 'clapPlus', icon: 'hand-clap', name: 'クラップ+', file: 'clapPlus.wav' },
-    { id: 'crash', icon: 'cymbal', name: 'シャーン', file: 'crash.wav' },
-    { id: 'shaker', icon: 'hi-hat', name: 'シャッ', file: 'shaker.wav' },
-    { id: 'thud', icon: 'impact', name: 'ドスン', file: 'thud.wav' },
+    { id: 'clap', icon: 'clap', name: tr('クラップ'), file: 'clap.wav' },
+    { id: 'clapPlus', icon: 'hand-clap', name: tr('クラップ+'), file: 'clapPlus.wav' },
+    { id: 'crash', icon: 'cymbal', name: tr('シャーン'), file: 'crash.wav' },
+    { id: 'shaker', icon: 'hi-hat', name: tr('シャッ'), file: 'shaker.wav' },
+    { id: 'thud', icon: 'impact', name: tr('ドスン'), file: 'thud.wav' },
   ],
 ];
 export const SOUNDS = SOUND_GROUPS.flat();
@@ -94,7 +96,7 @@ export function soundPlayer({ context, load, volume, setTimer = setTimeout, clea
     },
     async play(id, tried = false) {
       const sound = soundById(id);
-      if (!sound) throw new Error('この音はありません');
+      if (!sound) throw new Error(tr('この音はありません'));
       const mine = [...playing].filter(p => p.sound === sound);
       // A song that is still loading to be tried gives way to the button.
       const loading = asked.get(id);

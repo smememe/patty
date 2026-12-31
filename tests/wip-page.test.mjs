@@ -1,12 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
+import nodeVm from 'node:vm';
+import { tr } from '../src/js/i18n.js';
 import { IMAGE_TOO_LARGE, IMAGE_UNREADABLE, checkedImageSize } from '../src/js/image-limits.js';
 import { workSize } from '../src/js/wip-limits.js';
 import { WIP_SHAPES } from '../src/js/wip.js';
 import { spotBounds } from '../src/js/wip-parts.js';
 import { WIP_STAMPS, WIP_TASTES, inLayers, retoned, tonedTaste } from '../src/js/wip-tastes.js';
+
+// The pieces of the page run without its imports, so they get `tr` from here.
+const withTr = context => Object.assign(context ?? {}, { tr });
+const vm = {
+  runInNewContext: (code, context) => nodeVm.runInNewContext(code, withTr(context)),
+  createContext: context => nodeVm.createContext(withTr(context)),
+  runInContext: nodeVm.runInContext,
+};
 
 const source = readFileSync(new URL('../src/wip-page.js', import.meta.url), 'utf8');
 const tastesSource = readFileSync(new URL('../src/js/wip-tastes.js', import.meta.url), 'utf8');

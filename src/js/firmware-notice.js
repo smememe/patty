@@ -1,10 +1,12 @@
 // What to tell about the firmware of the connected FM-1. The backend decides which (lcd.rs).
 
+import { tr } from './i18n.js';
+
 const NOTICES = {
-  old: { text: '新しいファームウェアがあります', page: true },
-  stock: { text: 'Patty専用改造ファームウェアが必要です', page: true },
+  old: { text: tr('新しいファームウェアがあります'), page: true },
+  stock: { text: tr('Patty専用改造ファームウェアが必要です'), page: true },
   // Ours must not be written over this one, so its page is not offered.
-  unsupported: { text: 'このFM-1には対応していません', page: false },
+  unsupported: { text: tr('このFM-1には対応していません'), page: false },
 };
 
 /**

@@ -1,6 +1,8 @@
 //! Lists running foreground applications and reads their menu bars so the user can pick a menu
 //! item from a tree instead of typing its path by hand.
 
+use crate::i18n::t;
+use crate::tf;
 use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -611,11 +613,11 @@ mod imp {
         let metainfo = Command::new("/usr/bin/lsappinfo")
             .arg("metainfo")
             .output()
-            .map_err(|e| format!("起動中のアプリケーション一覧を取得できませんでした: {e}"))?;
+            .map_err(|e| tf!("起動中のアプリケーション一覧を取得できませんでした: {e}"; e = e))?;
         let list_out = Command::new("/usr/bin/lsappinfo")
             .arg("list")
             .output()
-            .map_err(|e| format!("起動中のアプリケーション一覧を取得できませんでした: {e}"))?;
+            .map_err(|e| tf!("起動中のアプリケーション一覧を取得できませんでした: {e}"; e = e))?;
         let meta_str = String::from_utf8_lossy(&metainfo.stdout);
         let list_str = String::from_utf8_lossy(&list_out.stdout);
         let own_pid = std::process::id() as i32;
@@ -883,22 +885,23 @@ mod imp {
     pub fn app_icon_png_256(target: &str) -> Result<Vec<u8>, String> {
         let trimmed = target.trim();
         if trimmed.is_empty() {
-            return Err("アプリケーションが指定されていません".into());
+            return Err(t("アプリケーションが指定されていません").into());
         }
         let bundle = if std::path::Path::new(trimmed).exists() {
             std::path::PathBuf::from(trimmed)
         } else {
-            find_bundle_for_name(trimmed)
-                .ok_or_else(|| format!("アプリケーションが見つかりませんでした ({trimmed})"))?
+            find_bundle_for_name(trimmed).ok_or_else(
+                || tf!("アプリケーションが見つかりませんでした ({trimmed})"; trimmed = trimmed),
+            )?
         };
         // Resolve symlinks (e.g. /Applications/Safari.app -> /System/Cryptexes/...) so
         // NSWorkspace.iconForFile: does not overlay an alias arrow badge on the icon.
         let resolved = std::fs::canonicalize(&bundle).unwrap_or(bundle);
         let path_str = resolved
             .to_str()
-            .ok_or_else(|| "アプリケーションのパスが正しくありません".to_string())?;
+            .ok_or_else(|| t("アプリケーションのパスが正しくありません").to_string())?;
         nsworkspace_icon_png(path_str, 256.0)
-            .ok_or_else(|| format!("アプリケーションのアイコンを取得できませんでした ({trimmed})"))
+            .ok_or_else(|| tf!("アプリケーションのアイコンを取得できませんでした ({trimmed})"; trimmed = trimmed))
     }
 
     /// Finds a running regular (`NSApplicationActivationPolicyRegular`) `NSRunningApplication`
@@ -1004,7 +1007,7 @@ mod imp {
     pub fn activate_app(app_name: &str) -> Result<(), String> {
         let target = app_name.trim();
         if !is_app_running(target) {
-            return Err(format!("実行できませんでした。{target}を起動してください"));
+            return Err(tf!("実行できませんでした。{target}を起動してください"; target = target));
         }
         // `NSRunningApplication.activateWithOptions(NSApplicationActivateIgnoringOtherApps)`
         // was deprecated in macOS 14 and no longer brings apps to front on macOS 26.
@@ -1013,11 +1016,13 @@ mod imp {
         let status = Command::new("/usr/bin/open")
             .args(["-a", &open_arg])
             .status()
-            .map_err(|e| format!("{target}を前面に表示できませんでした: {e}"))?;
+            .map_err(
+                |e| tf!("{target}を前面に表示できませんでした: {e}"; target = target, e = e),
+            )?;
         if status.success() {
             Ok(())
         } else {
-            Err(format!("{target}を前面に表示できませんでした"))
+            Err(tf!("{target}を前面に表示できませんでした"; target = target))
         }
     }
 
@@ -1072,25 +1077,26 @@ mod imp {
 
     pub fn app_menus(pid: i32) -> Result<Vec<MenuNode>, String> {
         if !sender::is_trusted() {
-            return Err(
-                "「アクセシビリティ」の許可がないため、メニュー項目を取得できませんでした".into(),
-            );
+            return Err(t(
+                "「アクセシビリティ」の許可がないため、メニュー項目を取得できませんでした",
+            )
+            .into());
         }
         if pid <= 0 {
-            return Err("アプリケーションが指定されていません".into());
+            return Err(t("アプリケーションが指定されていません").into());
         }
         let raw_app = unsafe { AXUIElementCreateApplication(pid) };
         if raw_app.is_null() {
-            return Err("アプリケーションのメニュー項目を取得できませんでした".into());
+            return Err(t("アプリケーションのメニュー項目を取得できませんでした").into());
         }
         let app = Element(unsafe { CFType::wrap_under_create_rule(raw_app) });
         let bar = app.element("AXMenuBar").ok_or(
-            "このアプリケーションのメニュー項目を取得できませんでした。アプリケーションが起動しているか確認してください",
+            t("このアプリケーションのメニュー項目を取得できませんでした。アプリケーションが起動しているか確認してください"),
         )?;
         let raw = read_raw_items(bar.children(), 1);
         let tree = clean_menu_tree(raw, 1, MENU_DEPTH_MAX);
         if tree.is_empty() {
-            return Err("取得できるメニュー項目がありませんでした".into());
+            return Err(t("取得できるメニュー項目がありませんでした").into());
         }
         Ok(tree)
     }
@@ -2091,7 +2097,7 @@ mod imp {
     pub fn activate_app(app_name: &str) -> Result<(), String> {
         let target = app_name.trim();
         let Some(hwnd) = find_running_window_for_app(target) else {
-            return Err(format!("実行できませんでした。{target}を起動してください"));
+            return Err(tf!("実行できませんでした。{target}を起動してください"; target = target));
         };
         unsafe {
             if IsIconic(hwnd).as_bool() {
@@ -2328,13 +2334,14 @@ mod imp {
         let _com = ShellCom::init();
         let clean = target.trim();
         if clean.is_empty() {
-            return Err("アプリケーションが指定されていません".into());
+            return Err(t("アプリケーションが指定されていません").into());
         }
         let exe_path = if std::path::Path::new(clean).exists() {
             clean.to_string()
         } else {
-            find_exe_for_name(clean)
-                .ok_or_else(|| format!("アプリケーションが見つかりませんでした ({clean})"))?
+            find_exe_for_name(clean).ok_or_else(
+                || tf!("アプリケーションが見つかりませんでした ({clean})"; clean = clean),
+            )?
         };
         if let Some(png) = store_app_icon_png(&exe_path, 256) {
             return Ok(png);
@@ -2397,9 +2404,7 @@ mod imp {
         {
             return Ok(png);
         }
-        Err(format!(
-            "アプリケーションのアイコンを取得できませんでした ({clean})"
-        ))
+        Err(tf!("アプリケーションのアイコンを取得できませんでした ({clean})"; clean = clean))
     }
 
     /// 1. Fast non-intrusive Win32 `HMENU` reader (works for standard Win32 menu bars without opening popups).
@@ -2722,7 +2727,7 @@ mod imp {
 
     fn read_uia_menubar_for_hwnd(uia: &IUIAutomation, hwnd: HWND) -> Result<Vec<MenuNode>, String> {
         let window = unsafe { uia.ElementFromHandle(hwnd) }
-            .map_err(|e| format!("ウィンドウを取得できませんでした ({e})"))?;
+            .map_err(|e| tf!("ウィンドウを取得できませんでした ({e})"; e = e))?;
         let bar_cond = control_type_condition(uia, UIA_MenuBarControlTypeId.0)?;
         let menu_cond = control_type_condition(uia, UIA_MenuControlTypeId.0)?;
         let item_cond = control_type_condition(uia, UIA_MenuItemControlTypeId.0)?;
@@ -2754,12 +2759,12 @@ mod imp {
 
     pub fn app_menus(pid: i32) -> Result<Vec<MenuNode>, String> {
         if pid <= 0 {
-            return Err("アプリケーションが指定されていません".into());
+            return Err(t("アプリケーションが指定されていません").into());
         }
         let hwnds = visible_windows_for_pid(pid as u32);
         if hwnds.is_empty() {
             return Err(
-                "このアプリケーションのウィンドウが見つかりません。アプリケーションが起動しているか確認してください"
+                t("このアプリケーションのウィンドウが見つかりません。アプリケーションが起動しているか確認してください")
                     .into(),
             );
         }
@@ -2793,7 +2798,7 @@ mod imp {
             }
         }
 
-        Err("このアプリケーションのメニュー項目を取得できませんでした".into())
+        Err(t("このアプリケーションのメニュー項目を取得できませんでした").into())
     }
 }
 
@@ -2808,7 +2813,7 @@ mod imp {
     }
 
     pub fn activate_app(_app_name: &str) -> Result<(), String> {
-        Err(NOT_YET.into())
+        Err(t(NOT_YET).into())
     }
 
     pub fn query_frontmost_app() -> Option<String> {
@@ -2820,15 +2825,15 @@ mod imp {
     }
 
     pub fn app_icon_png_256(_target: &str) -> Result<Vec<u8>, String> {
-        Err(NOT_YET.into())
+        Err(t(NOT_YET).into())
     }
 
     pub fn running_apps() -> Result<Vec<AppInfo>, String> {
-        Err(NOT_YET.into())
+        Err(t(NOT_YET).into())
     }
 
     pub fn app_menus(_pid: i32) -> Result<Vec<MenuNode>, String> {
-        Err(NOT_YET.into())
+        Err(t(NOT_YET).into())
     }
 }
 

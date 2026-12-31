@@ -9,6 +9,7 @@
 
 import { WIP_LAYOUTS } from './wip-layouts.js';
 import { textsOnTop } from './wip-parts.js';
+import { tr } from './i18n.js';
 
 /** The drawn stamps of a taste: [file, label, size, white]; a white one is the same in lavender and black. Those that a text goes on start larger; the size is the long side. */
 const drawn = (taste, list) => list.map(([name, label, size, white]) => ({
@@ -36,14 +37,14 @@ export const WIP_TASTES = [
     id: 'simple', label: 'Simple', mark: FRAME, layout: WIP_LAYOUTS.simple, border: 0.031,
     frames: { square: 'wip/simple/square.png', tall: 'wip/simple/tall.png', wide: 'wip/simple/wide.png' },
     tones: [
-      { id: 'mono', label: '黒', color: '#000000', ink: '#000000', light: '#E5DDDD' },
-      { id: 'blue', label: '青', color: '#0025A2', ink: '#0025A2', light: '#EEEEEF', frames: { square: 'wip/simple/blue/square.png', tall: 'wip/simple/blue/tall.png', wide: 'wip/simple/blue/wide.png' } },
-      { id: 'brown', label: '茶', color: '#AAE1C3', ink: '#4A2A1C', light: '#AAE1C3', frames: { square: 'wip/simple/brown/square.png', tall: 'wip/simple/brown/tall.png', wide: 'wip/simple/brown/wide.png' } },
+      { id: 'mono', label: tr('黒'), color: '#000000', ink: '#000000', light: '#E5DDDD' },
+      { id: 'blue', label: tr('青'), color: '#0025A2', ink: '#0025A2', light: '#EEEEEF', frames: { square: 'wip/simple/blue/square.png', tall: 'wip/simple/blue/tall.png', wide: 'wip/simple/blue/wide.png' } },
+      { id: 'brown', label: tr('茶'), color: '#AAE1C3', ink: '#4A2A1C', light: '#AAE1C3', frames: { square: 'wip/simple/brown/square.png', tall: 'wip/simple/brown/tall.png', wide: 'wip/simple/brown/wide.png' } },
     ],
     stamps: [
-      ['wip', 'WIP', 0.3], ['checklist', 'チェックリスト', 0.22], ['check', 'チェック', 0.045], ['ok', 'OK!', 0.144], ['arrow', '矢印', 0.25], ['scribble', '走り書き', 0.7],
-      ['bubble', '吹き出し', 0.252], ['bolt', '稲妻', 0.162], ['label', 'ラベル', 0.21], ['squares', '四角', 0.06], ['cassette', 'カセットテープ', 0.24], ['cameo', '横顔', 0.18],
-      ['heart-pink', '薄いハート', 0.096], ['heart-black', '濃いハート', 0.096], ['man', '立つ人', 0.196], ['sitting', '座る人', 0.14],
+      ['wip', 'WIP', 0.3], ['checklist', tr('チェックリスト'), 0.22], ['check', tr('チェック'), 0.045], ['ok', 'OK!', 0.144], ['arrow', tr('矢印'), 0.25], ['scribble', tr('走り書き'), 0.7],
+      ['bubble', tr('吹き出し'), 0.252], ['bolt', tr('稲妻'), 0.162], ['label', tr('ラベル'), 0.21], ['squares', tr('四角'), 0.06], ['cassette', tr('カセットテープ'), 0.24], ['cameo', tr('横顔'), 0.18],
+      ['heart-pink', tr('薄いハート'), 0.096], ['heart-black', tr('濃いハート'), 0.096], ['man', tr('立つ人'), 0.196], ['sitting', tr('座る人'), 0.14],
     ].map(([name, label, size]) => ({ id: `simple-${name}`, label, size, src: `wip/simple/${name}.png`, blue: `wip/simple/blue/${name}.png`, brown: `wip/simple/brown/${name}.png` })),
   },
   {
@@ -51,31 +52,31 @@ export const WIP_TASTES = [
     frames: { square: 'wip/cute/square.png', tall: 'wip/cute/tall.png', wide: 'wip/cute/wide.png' },
     tones: [
       {
-        id: 'red', label: '赤', color: '#E8001E', ink: '#E8001E',
+        id: 'red', label: tr('赤'), color: '#E8001E', ink: '#E8001E',
         frames: { square: 'wip/cute/red/square.png', tall: 'wip/cute/red/tall.png', wide: 'wip/cute/red/wide.png' },
       },
-      { id: 'lavender', label: 'ラベンダー', color: '#DEE2FE', ink: '#98A0E2' },
+      { id: 'lavender', label: tr('ラベンダー'), color: '#DEE2FE', ink: '#98A0E2' },
       {
-        id: 'black', label: '黒', color: '#000000', ink: '#000000',
+        id: 'black', label: tr('黒'), color: '#000000', ink: '#000000',
         frames: { square: 'wip/cute/black/square.png', tall: 'wip/cute/black/tall.png', wide: 'wip/cute/black/wide.png' },
       },
     ],
     stamps: drawn('cute', [
-      ['bear', 'くま'], ['bow', 'リボン', 0.18], ['icecream', 'アイス'], ['heart', 'ハート'], ['stars', '星', 0.12], ['sparkle', 'キラキラ', undefined, true],
-      ['cherry', 'さくらんぼ', 0.18], ['ribbon', '帯', 0.6], ['label-scallop', '波形のラベル', 0.193], ['label-round', '角丸のラベル', 0.2625],
+      ['bear', tr('くま')], ['bow', tr('リボン'), 0.18], ['icecream', tr('アイス')], ['heart', tr('ハート')], ['stars', tr('星'), 0.12], ['sparkle', tr('キラキラ'), undefined, true],
+      ['cherry', tr('さくらんぼ'), 0.18], ['ribbon', tr('帯'), 0.6], ['label-scallop', tr('波形のラベル'), 0.193], ['label-round', tr('角丸のラベル'), 0.2625],
     ]),
   },
   {
     id: 'cool', label: 'Vivid', mark: BOLT, layout: WIP_LAYOUTS.cool, border: 0.004, noisy: true,
     frames: { square: 'wip/cool/square.png', tall: 'wip/cool/tall.png', wide: 'wip/cool/wide.png' },
     tones: [
-      { id: 'violet', label: '紫', color: '#9B00FF', ink: '#9B00FF', light: '#B4FFAC', grains: ['#FFF7A0', '#A0FFF6', '#D8FF9C'] },
-      { id: 'black', label: '黒', color: '#111111', ink: '#111111', light: '#E7FFD5', grains: ['#FFF3A6', '#B4FFF0', '#FFD3EC'], frames: { square: 'wip/cool/black/square.png', tall: 'wip/cool/black/tall.png', wide: 'wip/cool/black/wide.png' } },
-      { id: 'pink', label: 'ピンク', color: '#E11DB3', ink: '#E11DB3', light: '#FFB91F', grains: ['#FFF04A', '#FF8C42', '#FFD21F'], frames: { square: 'wip/cool/pink/square.png', tall: 'wip/cool/pink/tall.png', wide: 'wip/cool/pink/wide.png' } },
+      { id: 'violet', label: tr('紫'), color: '#9B00FF', ink: '#9B00FF', light: '#B4FFAC', grains: ['#FFF7A0', '#A0FFF6', '#D8FF9C'] },
+      { id: 'black', label: tr('黒'), color: '#111111', ink: '#111111', light: '#E7FFD5', grains: ['#FFF3A6', '#B4FFF0', '#FFD3EC'], frames: { square: 'wip/cool/black/square.png', tall: 'wip/cool/black/tall.png', wide: 'wip/cool/black/wide.png' } },
+      { id: 'pink', label: tr('ピンク'), color: '#E11DB3', ink: '#E11DB3', light: '#FFB91F', grains: ['#FFF04A', '#FF8C42', '#FFD21F'], frames: { square: 'wip/cool/pink/square.png', tall: 'wip/cool/pink/tall.png', wide: 'wip/cool/pink/wide.png' } },
     ],
     stamps: [
-      ['wip', 'WIP', 0.25], ['label', 'ラベル', 0.252], ['window', 'ウィンドウ', 0.2362], ['folder', 'フォルダ', 0.144], ['arrow', '矢印', 0.09], ['hand', '指', 0.09],
-      ['cross', 'バツ', 0.075], ['heart', 'ハート', 0.108], ['stars', '星', 0.16], ['sparkle', 'キラキラ', 0.16], ['planet', '惑星', 0.18], ['bubble', '吹き出し', 0.315], ['burst', 'ギザギザの吹き出し', 0.21],
+      ['wip', 'WIP', 0.25], ['label', tr('ラベル'), 0.252], ['window', tr('ウィンドウ'), 0.2362], ['folder', tr('フォルダ'), 0.144], ['arrow', tr('矢印'), 0.09], ['hand', tr('指'), 0.09],
+      ['cross', tr('バツ'), 0.075], ['heart', tr('ハート'), 0.108], ['stars', tr('星'), 0.16], ['sparkle', tr('キラキラ'), 0.16], ['planet', tr('惑星'), 0.18], ['bubble', tr('吹き出し'), 0.315], ['burst', tr('ギザギザの吹き出し'), 0.21],
     ].map(([name, label, size]) => ({ id: `cool-${name}`, label, size, src: `wip/cool/${name}.png`, pink: `wip/cool/pink/${name}.png`, black: `wip/cool/black/${name}.png` })),
   },
 ];

@@ -8,16 +8,17 @@ import { isImeKey } from './js/keys.js';
 import { blockBrowserKeys } from './js/browser-keys.js';
 import { IMAGE_MAX_BYTES, IMAGE_TOO_LARGE, IMAGE_UNREADABLE } from './js/image-limits.js';
 import { createUndo, losesPicture, typesText, undoKey } from './js/undo.js';
+import { tr } from './js/i18n.js';
 
 // [value, name, icon]
 const TILES = {
-  main: [['clock', '時計', 'clock'], ['calendar', 'カレンダー', 'calendar-days'], ['picture', '画像', 'image'], ['jacket', 'ジャケット', 'music']],
+  main: [['clock', tr('時計'), 'clock'], ['calendar', tr('カレンダー'), 'calendar-days'], ['picture', tr('画像'), 'image'], ['jacket', tr('ジャケット'), 'music']],
 };
 // The strips have little room: what they show is chosen by its name, from a list.
-const SONG = [['song', '曲名', 'music']];
+const SONG = [['song', tr('曲名'), 'music']];
 const STRIPS = {
-  top: [['profile', 'アプリケーション名', 'app-window'], ['date', '日時', 'clock'], ...SONG],
-  foot: [['clock', '日時', 'clock'], ...SONG],
+  top: [['profile', tr('アプリケーション名'), 'app-window'], ['date', tr('日時'), 'clock'], ...SONG],
+  foot: [['clock', tr('日時'), 'clock'], ...SONG],
 };
 const $ = s => document.querySelector(s);
 const tauri = window.__TAURI__;
@@ -68,7 +69,7 @@ async function save() {
     saved = false;
     console.error('could not save the screen:', e);
   }
-  $('#title').textContent = saved ? 'ディスプレイ設定' : '保存できませんでした';
+  $('#title').textContent = saved ? tr('ディスプレイ設定') : tr('保存できませんでした');
   return saved;
 }
 /** While something is dragged or typed. */
@@ -140,27 +141,27 @@ const either = (name, key, names, values = [false, true]) =>
   Object.assign(chips(name, key, names.map((label, i) => [values[i], label])), { className: 'lcd-either' });
 
 // The date and the time are written the same way wherever they show.
-const hours = () => either('時刻', 'half', ['24H', '12H']);
-const dates = () => either('日付', 'english', [date(new Date()), date(new Date(), true)]);
+const hours = () => either(tr('時刻'), 'half', ['24H', '12H']);
+const dates = () => either(tr('日付'), 'english', [date(new Date()), date(new Date(), true)]);
 // The short form, for the strips above and below.
-const both = () => [hours(), either('曜日', 'english', ['(日)', 'SUN'])];
+const both = () => [hours(), either(tr('曜日'), 'english', [tr('(日)'), 'SUN'])];
 // `small` is for the strip below.
 const OPTIONS = {
   clock: small => (small ? both() : [hours(), dates()]),
-  calendar: () => [either('週の始まり', 'start', ['日曜始まり', '月曜始まり'], [0, 1]), either('曜日', 'week', ['日月火', 'SMT'])],
+  calendar: () => [either(tr('週の始まり'), 'start', [tr('日曜始まり'), tr('月曜始まり')], [0, 1]), either(tr('曜日'), 'week', [tr('日月火'), 'SMT'])],
   picture() {
     const row = el('div', { className: 'lcd-pictures' });
     for (let i = 0; i < PICTURES; i += 1) {
       const url = state.images[i], slot = el('div', { className: 'lcd-picture' });
       const b = el('button', { type: 'button', className: url ? '' : 'is-free' });
-      b.setAttribute('aria-label', url ? `画像${i + 1}` : '画像を選択');
+      b.setAttribute('aria-label', url ? tr`画像${i + 1}` : tr('画像を選択'));
       b.addEventListener('click', url ? () => change({ image: i }) : () => $('#file').click());
       slot.append(b);
       if (url) {
         mark(b, i === state.image);
         b.append(el('img', { src: url, alt: '', draggable: false }));
-        const gone = el('button', { type: 'button', className: 'lcd-picture-clear', title: '削除' });
-        gone.setAttribute('aria-label', `画像${i + 1}を削除`);
+        const gone = el('button', { type: 'button', className: 'lcd-picture-clear', title: tr('削除') });
+        gone.setAttribute('aria-label', tr`画像${i + 1}を削除`);
         gone.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg>';
         gone.addEventListener('click', () => change(removePicture(state, i)));
         slot.append(gone);
@@ -169,12 +170,12 @@ const OPTIONS = {
     }
     return [row];
   },
-  jacket: () => [el('span', { className: 'lcd-song', textContent: song?.error ?? song?.name ?? '再生中の曲なし' })],
+  jacket: () => [el('span', { className: 'lcd-song', textContent: song?.error ?? song?.name ?? tr('再生中の曲なし') })],
 };
 
 const row = children => { const r = el('div', { className: 'lcd-row' }); r.append(...children); return r; };
 
-const sizes = () => either('大きさ', 'full', ['縮小', '全面']);
+const sizes = () => either(tr('大きさ'), 'full', [tr('縮小'), tr('全面')]);
 
 function mainOption() {
   const own = OPTIONS[state.main]?.(false) ?? [];
@@ -197,7 +198,7 @@ function closeList({ focus = false } = {}) {
   if (focus) opener(key).focus();
 }
 
-const listEntries = key => [[null, 'なし'], ...STRIPS[key]];
+const listEntries = key => [[null, tr('なし')], ...STRIPS[key]];
 
 /** Keeps an open strip menu aligned with `state` without moving it or stealing focus unless the focused item becomes disabled. */
 function syncList() {
@@ -220,7 +221,7 @@ function syncList() {
 function openList(key, keys) {
   closeList();
   listed = key;
-  menu.setAttribute('aria-label', key === 'top' ? '上' : '下');
+  menu.setAttribute('aria-label', key === 'top' ? tr('上') : tr('下'));
   menu.replaceChildren(...listEntries(key).map(([value, name, file]) => {
     const b = el('button', { type: 'button', className: 'menu-item' });
     b.setAttribute('role', 'menuitemradio');
@@ -265,10 +266,10 @@ window.addEventListener('blur', () => closeList());
 
 /** What the strip at `key` shows, and how. */
 function strip(key) {
-  const [, name = 'なし', file] = STRIPS[key].find(([value]) => value === state[key]) ?? [];
+  const [, name = tr('なし'), file] = STRIPS[key].find(([value]) => value === state[key]) ?? [];
   const pick = el('button', { type: 'button', className: file ? 'lcd-pick' : 'lcd-pick is-none' });
   pick.append(el('span', { textContent: name }));
-  pick.setAttribute('aria-label', `${key === 'top' ? '上' : '下'}: ${name}`);
+  pick.setAttribute('aria-label', `${key === 'top' ? tr('上') : tr('下')}: ${name}`);
   pick.setAttribute('aria-haspopup', 'menu');
   pick.setAttribute('aria-expanded', String(listed === key));
   pick.addEventListener('click', e => { if (listed === key) closeList(); else openList(key, e.detail === 0); });
@@ -350,11 +351,11 @@ function render() {
   }
   $('#main-option').replaceChildren(...mainOption());
   for (const key of ['top', 'foot']) $(`#${key}`).replaceChildren(...strip(key));
-  const faces = Object.assign(chips('書体', 'face', ['12', '12', '12']), { id: 'face', className: 'lcd-either', title: '書体' });
+  const faces = Object.assign(chips(tr('書体'), 'face', ['12', '12', '12']), { id: 'face', className: 'lcd-either', title: tr('書体') });
   // Each is shown as it is: the names are only for those who cannot see it.
-  ['丸', 'ゴシック', 'ドット'].forEach((name, i) => faces.children[i].setAttribute('aria-label', name));
+  [tr('丸'), tr('ゴシック'), tr('ドット')].forEach((name, i) => faces.children[i].setAttribute('aria-label', name));
   $('#face').replaceWith(faces);
-  $('#light').replaceWith(Object.assign(chips('ディスプレイの明るさ', 'light', LIGHTS), { id: 'light', className: 'lcd-either', title: 'ディスプレイの明るさ' }));
+  $('#light').replaceWith(Object.assign(chips(tr('ディスプレイの明るさ'), 'light', LIGHTS), { id: 'light', className: 'lcd-either', title: tr('ディスプレイの明るさ') }));
   $('#main-box').hidden = !state.main;
   $('#empty').hidden = isOff() || state.main !== 'picture' || Boolean(picture);
   syncList();
@@ -377,7 +378,7 @@ async function runUndo(way) {
   const to = way === 'undo' ? entry.before : entry.after;
   // Not saved: the title says so, and nothing claims it went back.
   if (!await show({ images: [...to.images], image: to.image })) return;
-  toast(way === 'undo' ? '元に戻しました' : 'やり直しました', { done: true });
+  toast(way === 'undo' ? tr('元に戻しました') : tr('やり直しました'), { done: true });
 }
 
 const show = pictures => saveWith(showPictures(pictures));
@@ -413,7 +414,7 @@ async function pick(file) {
     const url = await new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(new Error(`画像を開けません: ${file.name}`));
+      reader.onerror = () => reject(new Error(tr`画像を開けません: ${file.name}`));
       reader.readAsDataURL(file);
     });
     if (request !== pictureRequest) return;

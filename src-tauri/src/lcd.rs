@@ -10,6 +10,8 @@ mod device;
 pub mod draw;
 pub(crate) mod led;
 
+use crate::i18n::t;
+use crate::tf;
 #[cfg(target_os = "macos")]
 pub use device::music_changed;
 pub use device::{Board, board};
@@ -104,7 +106,7 @@ pub(crate) fn import_picture(encoded: &str) -> Result<String, String> {
     image::imageops::overlay(&mut black, &square, 0, 0);
     let img = DynamicImage::ImageRgba8(black);
     let mut bytes = Vec::new();
-    let failed = |e| format!("ディスプレイ用の画像に変換できませんでした: {e}");
+    let failed = |e| tf!("ディスプレイ用の画像に変換できませんでした: {e}"; e = e);
     img.write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png)
         .map_err(failed)?;
     let png = base64_encode(&bytes);
@@ -938,7 +940,7 @@ fn or_first(saved: &Value) -> Value {
     if saved.is_object() {
         return saved.clone();
     }
-    filled(&json!({"top": "profile", "main": "clock"}))
+    filled(&json!({"top": "profile", "main": "clock", "english": crate::i18n::current() != "ja"}))
 }
 
 /// With everything that is missing, as `DEFAULTS` in src/js/lcd-state.js: another version may have
@@ -1083,7 +1085,7 @@ impl Store {
         }
         let saved = self.save(path);
         self.unsaved = saved.is_err();
-        saved.map_err(|e| format!("ディスプレイ設定を保存できませんでした: {e}"))
+        saved.map_err(|e| tf!("ディスプレイ設定を保存できませんでした: {e}"; e = e))
     }
 
     fn load(path: &Path) -> Self {
@@ -1364,7 +1366,7 @@ pub fn picture() -> Option<Arc<draw::Canvas>> {
 
 pub(crate) fn check_size(value: &Value) -> Result<(), String> {
     if value.to_string().len() > STORE_MAX {
-        return Err("ディスプレイ設定が大きすぎます".into());
+        return Err(t("ディスプレイ設定が大きすぎます").into());
     }
     Ok(())
 }
@@ -1381,7 +1383,7 @@ pub fn led_mode() -> Option<led::Mode> {
 }
 
 pub fn set_led_mode(mode: led::Mode) -> Result<(), String> {
-    let lcd = LCD.get().ok_or("FM-1の準備ができていません")?;
+    let lcd = LCD.get().ok_or(t("FM-1の準備ができていません"))?;
     lcd.update(|state| state.led_mode = mode);
     lcd.store_with(|store| store.led = mode)
 }
@@ -1407,7 +1409,7 @@ pub fn resume_saves() {
 
 /// Saves the settings and wakes the renderer.
 pub fn set_settings(settings: Value) -> Result<(), String> {
-    let lcd = LCD.get().ok_or("ディスプレイの準備ができていません")?;
+    let lcd = LCD.get().ok_or(t("ディスプレイの準備ができていません"))?;
     check_size(&settings)?;
     let mut others = false;
     let saved = lcd.store_with(|store| {
@@ -1485,7 +1487,7 @@ fn at_step(saved: &Value, what: Stepped, step: u8) -> Value {
 
 /// Sets it for the MASTER knob, and tells the window for the screen when it is open.
 pub fn set_by_step(what: Stepped, step: u8) -> Result<(), String> {
-    let lcd = LCD.get().ok_or("ディスプレイの準備ができていません")?;
+    let lcd = LCD.get().ok_or(t("ディスプレイの準備ができていません"))?;
     let mut now = Value::Null;
     let mut others = false;
     let saved = lcd.store_with(|store| {
@@ -1518,7 +1520,7 @@ fn with_strips(saved: &Value) -> Option<Value> {
 /// Shows the strips as they were chosen. For when the MASTER knob does not set them any more:
 /// nothing else would bring back what it left out.
 pub fn show_strips() -> Result<(), String> {
-    let lcd = LCD.get().ok_or("ディスプレイの準備ができていません")?;
+    let lcd = LCD.get().ok_or(t("ディスプレイの準備ができていません"))?;
     let Some(now) = with_strips(&lcd.store().settings) else {
         return Ok(());
     };

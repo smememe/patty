@@ -1,3 +1,5 @@
+use crate::i18n::t;
+use crate::tf;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Cursor, Write};
 use std::path::{Path, PathBuf};
@@ -86,18 +88,18 @@ fn psd_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
 
 fn validate_image(content_type: &str, bytes: &[u8]) -> Result<SaveFormat, String> {
     let format = SaveFormat::from_content_type(content_type)
-        .ok_or("PNG・JPEG・PSDのどれかを指定してください")?;
+        .ok_or(t("PNG・JPEG・PSDのどれかを指定してください"))?;
     if bytes.is_empty() || bytes.len() > MAX_BYTES {
-        return Err("画像データが空か、50MiBを超えています".into());
+        return Err(t("画像データが空か、50MiBを超えています").into());
     }
-    let mismatch = "画像データと指定された形式が一致しません";
+    let mismatch = t("画像データと指定された形式が一致しません");
     let checked = |wanted: ImageFormat| {
         if image::guess_format(bytes).ok() != Some(wanted) {
             return Err(mismatch.to_string());
         }
         ImageReader::with_format(Cursor::new(bytes), wanted)
             .into_dimensions()
-            .map_err(|e| format!("画像の大きさを取得できませんでした: {e}"))
+            .map_err(|e| tf!("画像の大きさを取得できませんでした: {e}"; e = e))
     };
     let (width, height) = match format {
         SaveFormat::Png => checked(ImageFormat::Png)?,
@@ -105,7 +107,7 @@ fn validate_image(content_type: &str, bytes: &[u8]) -> Result<SaveFormat, String
         SaveFormat::Psd => psd_dimensions(bytes).ok_or(mismatch)?,
     };
     if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_PIXELS {
-        return Err("画像の大きさが範囲外です (上限1600万画素)".into());
+        return Err(t("画像の大きさが範囲外です (上限1600万画素)").into());
     }
     Ok(format)
 }
@@ -147,7 +149,7 @@ fn suggested_name(name: &str, format: SaveFormat) -> String {
 fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let dir = path
         .parent()
-        .ok_or_else(|| io::Error::other("保存先フォルダがありません"))?;
+        .ok_or_else(|| io::Error::other(t("保存先フォルダがありません")))?;
     let (temp, mut file) = loop {
         let id = TEMP_ID.fetch_add(1, Ordering::Relaxed);
         let temp = dir.join(format!(".patty-wip-{}-{id}.tmp", std::process::id()));
@@ -202,11 +204,11 @@ fn save(
         }
     }
     if SAVING.swap(true, Ordering::Acquire) {
-        return Err("前回の書き出しを実行中です".into());
+        return Err(t("前回の書き出しを実行中です").into());
     }
     let _guard = SaveGuard;
     if crate::quit::is_installing() {
-        return Err("アップデート中は書き出せません".into());
+        return Err(t("アップデート中は書き出せません").into());
     }
     let format = validate_image(content_type, bytes)?;
     // Only remembers the folder for next time: the picture is saved without it too.
@@ -219,7 +221,7 @@ fn save(
         .as_ref()
         .and_then(|dir| last_directory(&dir.join(SAVE_DIRECTORY)));
     let mut filename = suggested_name(name, format);
-    let mut title = "WIP画像を書き出す".to_string();
+    let mut title = t("WIP画像を書き出す").to_string();
     let path = loop {
         let mut dialog = window
             .dialog()
@@ -240,7 +242,7 @@ fn save(
         };
         let path = picked
             .into_path()
-            .map_err(|e| format!("保存先を取得できませんでした: {e}"))?;
+            .map_err(|e| tf!("保存先を取得できませんでした: {e}"; e = e))?;
         if extension_matches(&path, format) {
             break path;
         }
@@ -252,14 +254,14 @@ fn save(
             .to_string_lossy()
             .into_owned();
         filename = suggested_name(&filename, format);
-        title = format!("WIP画像を書き出す (.{})", format.extensions()[0]);
+        title = tf!("WIP画像を書き出す (.{})", format.extensions()[0]);
     };
 
     let parent = path
         .parent()
         .filter(|p| p.is_absolute())
-        .ok_or("保存先フォルダを取得できませんでした")?;
-    write_atomic(&path, bytes).map_err(|e| format!("書き込めませんでした: {e}"))?;
+        .ok_or(t("保存先フォルダを取得できませんでした"))?;
+    write_atomic(&path, bytes).map_err(|e| tf!("書き込めませんでした: {e}"; e = e))?;
     if let Some(Err(e)) = state_dir.map(|dir| remember_directory(&dir, parent)) {
         eprintln!("Patty: WIP の保存先フォルダを記録できませんでした: {e}");
     }
@@ -269,13 +271,13 @@ fn save(
 /// Puts a PNG on the clipboard, for pasting into a post.
 fn copy(window: &WebviewWindow, content_type: &str, bytes: &[u8]) -> Result<(), String> {
     if validate_image(content_type, bytes)? != SaveFormat::Png {
-        return Err("コピーできるのはPNGだけです".into());
+        return Err(t("コピーできるのはPNGだけです").into());
     }
     let (width, height) = ImageReader::with_format(Cursor::new(bytes), ImageFormat::Png)
         .into_dimensions()
-        .map_err(|e| format!("画像の大きさを取得できませんでした: {e}"))?;
+        .map_err(|e| tf!("画像の大きさを取得できませんでした: {e}"; e = e))?;
     if width as usize * height as usize > MAX_COPY_PIXELS {
-        return Err("コピーするには画像が大きすぎます".into());
+        return Err(t("コピーするには画像が大きすぎます").into());
     }
     crate::clipboard::write_png(window, bytes)
 }
@@ -289,7 +291,7 @@ fn remember_directory(state_dir: &Path, saved: &Path) -> Result<(), Box<dyn std:
 /// Holds what the page left, in place of what was there. Empty when nothing is to come back.
 fn keep(bytes: &[u8]) -> Result<(), String> {
     if bytes.len() > MAX_BYTES {
-        return Err("画像データが50MiBを超えています".into());
+        return Err(t("画像データが50MiBを超えています").into());
     }
     *KEPT.lock().unwrap_or_else(PoisonError::into_inner) = bytes.to_vec();
     Ok(())
@@ -347,7 +349,7 @@ pub(crate) fn handle_request(
         respond(
             responder,
             StatusCode::FORBIDDEN,
-            "WIP画像からのみ書き出せます".into(),
+            t("WIP画像からのみ書き出せます").into(),
         );
         return;
     };
@@ -362,7 +364,7 @@ pub(crate) fn handle_request(
         respond(
             responder,
             StatusCode::BAD_REQUEST,
-            "保存要求が正しくありません".into(),
+            t("保存要求が正しくありません").into(),
         );
         return;
     }
@@ -377,7 +379,7 @@ pub(crate) fn handle_request(
             respond(
                 responder,
                 StatusCode::FORBIDDEN,
-                "WIP画像からのみ書き出せます".into(),
+                t("WIP画像からのみ書き出せます").into(),
             );
             return;
         }

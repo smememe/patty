@@ -1,5 +1,6 @@
 // What the screen of the FM-1 is set to, and what it shows at a moment.
 // No timers and no drawing here: everything is given `now`, in milliseconds.
+import { lang } from './i18n.js';
 import { clock, date, inWords } from './lcd-draw.js';
 
 /** Every character drawn in M PLUS Rounded 1c; the font in src/fonts has only these. */
@@ -20,7 +21,7 @@ export const DEFAULTS = {
   light: 0, lit: 0, images: ['lcd-patty.png'], image: 0,
 };
 /** What the window starts with when nothing was ever set: all black would not say what it is for. */
-export const FIRST = { top: 'profile', main: 'clock' };
+export const FIRST = { top: 'profile', main: 'clock', english: lang !== 'ja' };
 
 const oneOf = (...list) => v => list.includes(v);
 const isBool = v => typeof v === 'boolean';

@@ -2,6 +2,7 @@
 
 use super::draw::{self, Foot, Icon, Label, Main, Moment, Settings, Top};
 use super::{DIMMEST, LCD, Lcd, Picture, nudge};
+use crate::i18n::t;
 use crate::{config::COMMON_PROFILE, icons, music, runtime::Shared};
 use image::RgbaImage;
 use serde_json::{Value, json};
@@ -126,7 +127,7 @@ impl Music {
             let result = match rx.try_recv() {
                 Ok(result) => result,
                 Err(mpsc::TryRecvError::Empty) => return Duration::MAX,
-                Err(_) => Err("曲情報を取得できませんでした".into()),
+                Err(_) => Err(t("曲情報を取得できませんでした").into()),
             };
             self.pending = None;
             // A change during the query supersedes this answer.
@@ -208,7 +209,7 @@ impl Device {
         } else {
             (include_bytes!("monitor.png"), Icon::Monitor)
         };
-        ("標準".into(), Some(image_url(bytes)), Some(icon))
+        (t("標準").into(), Some(image_url(bytes)), Some(icon))
     }
 
     fn draw_frame(&self, settings: &Settings, now: Moment, profile: Label<'_>) -> draw::Canvas {

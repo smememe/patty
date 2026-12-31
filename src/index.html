@@ -59,11 +59,35 @@
         <h2 id="perm-title" class="modal-title">「アクセシビリティ」の許可が必要です</h2>
       </div>
       <div class="modal-body">
-        <p class="modal-text">キーの送信やメニューの実行を有効にするため許可が必要です</p>
-        <p class="modal-text">「システム設定を開く」をクリックすると、「プライバシーとセキュリティ &gt; アクセシビリティ」が開きます。Pattyをオンにしてください</p>
+        <p id="perm-why" class="modal-text"></p>
+        <p class="modal-text perm-how">開いた画面で、Pattyをオンにしてください</p>
+        <div class="perm-sample" aria-hidden="true"><img src="app-icon.png" alt="">Patty<i></i></div>
         <div class="modal-actions">
           <button id="perm-later" class="btn-tonal">あとで</button>
           <button id="perm-allow" class="btn-filled">システム設定を開く</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="first-device-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="first-device-title" hidden>
+    <div class="modal">
+      <div class="modal-head">
+        <svg class="head-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path class="accent" d="M12 5v14"/></svg>
+        <h2 id="first-device-title" class="modal-title">デバイスを追加</h2>
+      </div>
+      <div class="modal-body">
+        <div class="first-device" aria-live="polite">
+          <div class="first-wait">
+            <svg viewBox="0 0 215 56" width="215" height="56" aria-hidden="true"><path class="cord" d="M0 28H74"/><path class="metal" d="M151 13H162A5 5 0 0 1 167 18V38A5 5 0 0 1 162 43H151Z"/><path class="grip" d="M93 7H145A6.5 6.5 0 0 1 151.5 13.5V42.5A6.5 6.5 0 0 1 145 49H93Q89.5 49 87 46.5L74 34.5V21.5L87 9.5Q89.5 7 93 7Z"/><path d="M87 9.5V46.5"/><rect class="metal" x="187" y="3" width="26" height="50" rx="13"/><rect class="hole" x="194" y="12" width="12" height="32" rx="6"/></svg>
+            <p class="modal-lead">デバイスをUSBケーブルで接続してください</p>
+          </div>
+          <div class="first-figures"></div>
+          <div class="first-colors" role="group" aria-label="デバイスの色"></div>
+          <p class="first-found"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M7 12.4l3.4 3.4L17 9"/></svg><span></span></p>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn-tonal">あとで</button>
+          <button type="button" class="btn-filled" disabled>追加</button>
         </div>
       </div>
     </div>
@@ -79,6 +103,13 @@
       </div>
       <div class="modal-body">
         <section class="settings-section">
+          <div class="settings-row">
+            <h3 id="language-label" class="settings-heading">言語</h3>
+            <div id="settings-language" class="led-modes" role="radiogroup" aria-labelledby="language-label"></div>
+          </div>
+        </section>
+
+        <section class="settings-section">
           <label class="check settings-check">
             <input id="settings-autostart" type="checkbox" />
             <span>ログイン時に起動</span>
@@ -87,6 +118,10 @@
             <input id="settings-show-dock" type="checkbox" />
             <span>Dockにも表示する</span>
           </label>
+          <label class="check settings-check">
+            <input id="settings-confirm-add" type="checkbox" />
+            <span>デバイスの追加を毎回確認する</span>
+          </label>
         </section>
 
         <section class="settings-section settings-buttons">
@@ -94,10 +129,6 @@
           <label class="check settings-check">
             <input id="settings-confirm-clear" type="checkbox" />
             <span>アクションのクリア時に毎回確認する</span>
-          </label>
-          <label class="check settings-check">
-            <input id="settings-confirm-add" type="checkbox" />
-            <span>デバイスの追加を毎回確認する</span>
           </label>
           <div class="settings-row">
             <label for="long-press-sec">長押しの判定時間</label>
@@ -138,7 +169,7 @@
             </div>
           </div>
           <div class="settings-row">
-            <span class="settings-version"><img src="app-icon.png" width="22" height="22" alt="" /><span id="settings-version">Patty v1.3.0</span></span>
+            <span class="settings-version"><img src="app-icon.png" width="22" height="22" alt="" /><span id="settings-version">Patty v1.3.1</span></span>
             <button id="settings-check-update" type="button" class="btn-tonal small-btn mini-btn">アップデートを確認</button>
           </div>
           <div id="settings-update-status" class="settings-update-status" hidden></div>
@@ -277,19 +308,6 @@
           <button id="print-ok" type="button" class="btn-filled">印刷</button>
         </div>
       </div>
-    </div>
-  </div>
-  <div id="tutorial" class="modal-backdrop tutorial" role="dialog" aria-modal="true" aria-labelledby="tutorial-talk" tabindex="-1" hidden>
-    <svg class="tutorial-shade" aria-hidden="true"></svg>
-    <div class="tutorial-hello" hidden>
-      <img class="tutorial-art" alt="">
-    </div>
-    <div id="tutorial-talk" class="tutorial-talk" aria-live="polite"></div>
-    <button type="button" class="tutorial-allow btn-tonal" hidden></button>
-    <div class="tutorial-bar">
-      <button type="button" class="tutorial-skip btn-tonal">Skip</button>
-      <div class="tutorial-dots" role="img"></div>
-      <button type="button" class="tutorial-next btn-filled"></button>
     </div>
   </div>
   <div id="toast" class="toast over-stage" role="status" hidden></div>

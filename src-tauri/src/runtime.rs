@@ -1,6 +1,8 @@
 //! The running part: settings, note lookup and the engine behind one lock, plus the timer
 //! thread that fires long presses. MIDI comes in on midir's threads; key events go out from here.
 
+use crate::i18n::t;
+use crate::tf;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,7 +14,7 @@ use crate::MainEvents;
 use serde::Serialize;
 use tauri::AppHandle;
 
-use crate::actions::{Executor, RunContext};
+use crate::actions::{Executor, PattyInFront, RunContext};
 use crate::config::{self, Binding, COMMON_PROFILE, Config, Instance, Profile};
 use crate::engine::{Effect, Engine, Fired, KeyEvent, half_of};
 use crate::layouts::{self, Found, Index};
@@ -201,16 +203,13 @@ impl Runtime {
         if self.load_failed && self.path.exists() {
             let bak = self.path.with_extension("json.broken.bak");
             if let Some(dir) = bak.parent() {
-                std::fs::create_dir_all(dir).map_err(|e| {
-                    format!(
-                        "設定フォルダを作成できませんでした ({}): {e}",
-                        dir.display()
-                    )
-                })?;
+                std::fs::create_dir_all(dir).map_err(
+                    |e| tf!("設定フォルダを作成できませんでした ({}): {e}", dir.display(); e = e),
+                )?;
             }
-            std::fs::copy(&self.path, &bak).map_err(|e| {
-                format!("読み込めなかったファイルのバックアップを作成できませんでした: {e}")
-            })?;
+            std::fs::copy(&self.path, &bak).map_err(
+                |e| tf!("読み込めなかったファイルのバックアップを作成できませんでした: {e}"; e = e),
+            )?;
         }
         config::save(&self.path, &next)?;
         self.config = next;
@@ -236,14 +235,14 @@ impl Runtime {
     fn bind_unit(&mut self, device: &str, unit: &str) -> Result<(), String> {
         if self.load_failed {
             // Only what the user changes replaces a file that could not be read.
-            return Err("設定ファイルを読み込めていません".into());
+            return Err(t("設定ファイルを読み込めていません").into());
         }
         let mut next = self.config.clone();
         let d = next
             .devices
             .iter_mut()
             .find(|d| d.id == device)
-            .ok_or("デバイスが見つかりません")?;
+            .ok_or(t("デバイスが見つかりません"))?;
         d.unit = Some(unit.to_string());
         next.forget_declined_devices();
         self.commit(next)
@@ -287,7 +286,7 @@ impl Runtime {
         let mut next = self.config.clone();
         let bindings = &mut next
             .profile_mut(profile.as_deref().unwrap_or(COMMON_PROFILE))
-            .ok_or("プロファイルが見つかりません")?
+            .ok_or(t("プロファイルが見つかりません"))?
             .bindings;
         for (key, binding) in updates {
             if let Some(b) = binding {
@@ -635,12 +634,14 @@ impl Shared {
                     }
                 }
                 Effect::Run(action) => {
-                    self.executor.submit_for(
-                        key,
-                        &dedup_key,
-                        action,
-                        RunContext::for_current_os(pressed.from_common, None),
-                    );
+                    let app = self.app.clone();
+                    let ctx = RunContext {
+                        patty_in_front: Some(PattyInFront::new(move || {
+                            crate::float::patty_in_front(&app)
+                        })),
+                        ..RunContext::for_current_os(pressed.from_common, None)
+                    };
+                    self.executor.submit_for(key, &dedup_key, action, ctx);
                 }
             }
         }

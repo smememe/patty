@@ -2,6 +2,7 @@
 
 import { darkenHex } from './device-themes.js';
 import { accented } from './accent.js';
+import { tr } from './i18n.js';
 
 /** Where the next of the four steps begins (0 to 127). The same as `STEPS` in src-tauri/src/master.rs. */
 export const MASTER_STEPS = [22, 64, 108];
@@ -47,14 +48,14 @@ const MARK_SHEET = mark('0 -.6 34 27.2', DEVICE + DEVICE_PARTS);
 
 /** By section: [id, name, the pictures for the colour of the body and the strips in use ([upper, lower])]. The ids are those of `MasterSwitch` in src-tauri/src/master.rs. */
 export const MASTER_SECTIONS = [
-  { name: 'ディスプレイ', mark: MARK_SCREEN, rows: [
-    ['light', '明るさ', () => [0, .35, .65, 1].map(light => screen(light))],
-    ['main', '表示内容', middlePictures],
-    ['strips', 'バー表示', (_, strips) => stripPictures(strips)],
+  { name: tr('ディスプレイ'), mark: MARK_SCREEN, rows: [
+    ['light', tr('明るさ'), () => [0, .35, .65, 1].map(light => screen(light))],
+    ['main', tr('表示内容'), middlePictures],
+    ['strips', tr('バー表示'), (_, strips) => stripPictures(strips)],
   ] },
-  { name: 'チートシート', mark: MARK_SHEET, rows: [
-    ['size', '大きさ', body => [.58, .79, 1].map(size => sheet(body, size))],
-    ['opacity', '不透明度', body => [.2, .6, 1].map(opacity => sheet(body, 1, opacity, true))],
+  { name: tr('チートシート'), mark: MARK_SHEET, rows: [
+    ['size', tr('大きさ'), body => [.58, .79, 1].map(size => sheet(body, size))],
+    ['opacity', tr('不透明度'), body => [.2, .6, 1].map(opacity => sheet(body, 1, opacity, true))],
   ] },
 ];
 export const MASTER_NONE = 'none';
@@ -90,7 +91,7 @@ export function masterEditor(chosen, onChange, body = '#FF6A2B', kept = null, st
   const box = el('section', 'slot master-table');
   const list = el('div', `master-list${none ? ' is-off' : ''}`);
   list.setAttribute('role', 'radiogroup');
-  list.setAttribute('aria-label', 'MASTERで変える物');
+  list.setAttribute('aria-label', tr('MASTERで変える物'));
   // Faint under "none", but still there to be pressed.
   const row = (id, label, name, drawn) => {
     const b = el('button', `master-row${id === now ? ' on' : none && id === back ? ' kept' : ''}`);

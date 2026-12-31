@@ -1,6 +1,8 @@
 //! Custom button icon images: normalization (<=256px PNG, Exif-oriented),
 //! content-addressed storage under `<config_dir>/icons/<id>.png`, and import validation.
 
+use crate::i18n::t;
+use crate::tf;
 use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -149,7 +151,7 @@ pub fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
             continue;
         }
         if saw_pad {
-            return Err("画像データの形式が正しくありません".into());
+            return Err(t("画像データの形式が正しくありません").into());
         }
         let val: u32 = match b {
             b'A'..=b'Z' => (b - b'A') as u32,
@@ -157,7 +159,7 @@ pub fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
             b'0'..=b'9' => (b - b'0' + 52) as u32,
             b'+' => 62,
             b'/' => 63,
-            _ => return Err("画像データの形式が正しくありません".into()),
+            _ => return Err(t("画像データの形式が正しくありません").into()),
         };
         buf = (buf << 6) | val;
         bits += 6;
@@ -170,25 +172,19 @@ pub fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
 }
 
 fn app_icon_too_large() -> String {
-    format!(
-        "アプリケーションのアイコンが大きすぎます (縦横{APP_ICON_MAX_SIDE}px・{}MBまで)",
-        APP_ICON_MAX_BYTES / (1024 * 1024)
-    )
+    tf!("アプリケーションのアイコンが大きすぎます (縦横{APP_ICON_MAX_SIDE}px・{}MBまで)", APP_ICON_MAX_BYTES / (1024 * 1024); APP_ICON_MAX_SIDE = APP_ICON_MAX_SIDE)
 }
 
 /// Said as a width and a height: "megapixels" tells a user nothing. The same sentence is in
 /// `src/js/image-limits.js`.
 pub(crate) fn image_too_large() -> String {
-    format!(
-        "画像が大きすぎます。{IMAGE_MAX_SIDE}×{IMAGE_MAX_SIDE}px・{}MBまでの画像を選択してください",
-        IMAGE_MAX_BYTES / (1024 * 1024)
-    )
+    tf!("画像が大きすぎます。{IMAGE_MAX_SIDE}×{IMAGE_MAX_SIDE}px・{}MBまでの画像を選択してください", IMAGE_MAX_BYTES / (1024 * 1024); IMAGE_MAX_SIDE = IMAGE_MAX_SIDE)
 }
 
 /// Whether a picture of this size may be opened, judged from its header before decoding.
 fn check_image_pixels(width: u32, height: u32) -> Result<(), String> {
     if width == 0 || height == 0 {
-        return Err("画像のサイズが正しくありません".into());
+        return Err(t("画像のサイズが正しくありません").into());
     }
     if width > IMAGE_MAX_SIDE || height > IMAGE_MAX_SIDE {
         return Err(image_too_large());
@@ -198,12 +194,7 @@ fn check_image_pixels(width: u32, height: u32) -> Result<(), String> {
 
 /// Reads an image file the user picked, refusing a heavy one before loading it into memory.
 pub fn read_picked_image(path: &Path) -> Result<Vec<u8>, String> {
-    let failed = |e| {
-        format!(
-            "画像ファイルを読み込めませんでした ({}): {e}",
-            path.display()
-        )
-    };
+    let failed = |e| tf!("画像ファイルを読み込めませんでした ({}): {e}", path.display(); e = e);
     if std::fs::metadata(path).map_err(failed)?.len() > IMAGE_MAX_BYTES as u64 {
         return Err(image_too_large());
     }
@@ -213,25 +204,25 @@ pub fn read_picked_image(path: &Path) -> Result<Vec<u8>, String> {
 /// Checks the file size and decoder dimensions before reading any pixels.
 pub(crate) fn decode_picked_image(raw: &[u8]) -> Result<image::DynamicImage, String> {
     if raw.is_empty() {
-        return Err("画像ファイルが空です".into());
+        return Err(t("画像ファイルが空です").into());
     }
     if raw.len() > IMAGE_MAX_BYTES {
         return Err(image_too_large());
     }
     let fmt = image::guess_format(raw)
-        .map_err(|_| "PNGまたはJPEGの画像を選択してください".to_string())?;
+        .map_err(|_| t("PNGまたはJPEGの画像を選択してください").to_string())?;
     if !matches!(fmt, ImageFormat::Png | ImageFormat::Jpeg) {
-        return Err("PNGまたはJPEGの画像を選択してください".into());
+        return Err(t("PNGまたはJPEGの画像を選択してください").into());
     }
     let mut decoder = ImageReader::with_format(Cursor::new(raw), fmt)
         .into_decoder()
-        .map_err(|e| format!("画像を開けません: {e}"))?;
+        .map_err(|e| tf!("画像を開けません: {e}"; e = e))?;
     let (raw_w, raw_h) = decoder.dimensions();
     check_image_pixels(raw_w, raw_h)?;
     // A broken Exif orientation is not worth refusing the picture for: it is shown as stored.
     let orientation = decoder.orientation().ok();
-    let mut img =
-        image::DynamicImage::from_decoder(decoder).map_err(|e| format!("画像を開けません: {e}"))?;
+    let mut img = image::DynamicImage::from_decoder(decoder)
+        .map_err(|e| tf!("画像を開けません: {e}"; e = e))?;
     if let Some(orient) = orientation {
         img.apply_orientation(orient);
     }
@@ -243,16 +234,16 @@ pub fn normalize_icon_png(raw: &[u8]) -> Result<(String, Vec<u8>), String> {
     let mut img = decode_picked_image(raw)?;
     let (w, h) = (img.width(), img.height());
     if w == 0 || h == 0 {
-        return Err("画像のサイズが正しくありません".into());
+        return Err(t("画像のサイズが正しくありません").into());
     }
     if w > ICON_IMAGE_MAX_DIM || h > ICON_IMAGE_MAX_DIM {
         img = img.resize(ICON_IMAGE_MAX_DIM, ICON_IMAGE_MAX_DIM, FilterType::Lanczos3);
     }
     let mut png_bytes = Vec::new();
     img.write_to(&mut Cursor::new(&mut png_bytes), ImageFormat::Png)
-        .map_err(|e| format!("PNGに変換できませんでした: {e}"))?;
+        .map_err(|e| tf!("PNGに変換できませんでした: {e}"; e = e))?;
     if png_bytes.len() > ICON_IMAGE_MAX_BYTES {
-        return Err("変換後の画像サイズが大きすぎます".into());
+        return Err(t("変換後の画像サイズが大きすぎます").into());
     }
     let id = icon_id_for_png(&png_bytes);
     Ok((id, png_bytes))
@@ -334,29 +325,29 @@ pub fn trim_app_icon_image(img: image::DynamicImage) -> image::DynamicImage {
 /// (used only for icons extracted from applications, never for user-selected image files).
 pub fn normalize_app_icon_png(raw: &[u8]) -> Result<(String, Vec<u8>), String> {
     if raw.is_empty() {
-        return Err("画像ファイルが空です".into());
+        return Err(t("画像ファイルが空です").into());
     }
     if raw.len() > APP_ICON_MAX_BYTES {
         return Err(app_icon_too_large());
     }
     let fmt = image::guess_format(raw)
-        .map_err(|_| "PNGまたはJPEGの画像を選択してください".to_string())?;
+        .map_err(|_| t("PNGまたはJPEGの画像を選択してください").to_string())?;
     if !matches!(fmt, ImageFormat::Png | ImageFormat::Jpeg) {
-        return Err("PNGまたはJPEGの画像を選択してください".into());
+        return Err(t("PNGまたはJPEGの画像を選択してください").into());
     }
     let mut decoder = ImageReader::with_format(Cursor::new(raw), fmt)
         .into_decoder()
-        .map_err(|e| format!("画像を開けません: {e}"))?;
+        .map_err(|e| tf!("画像を開けません: {e}"; e = e))?;
     let (raw_w, raw_h) = decoder.dimensions();
     if raw_w == 0 || raw_h == 0 {
-        return Err("画像のサイズが正しくありません".into());
+        return Err(t("画像のサイズが正しくありません").into());
     }
     if raw_w > APP_ICON_MAX_SIDE || raw_h > APP_ICON_MAX_SIDE {
         return Err(app_icon_too_large());
     }
     let orientation = decoder.orientation().ok();
-    let mut img =
-        image::DynamicImage::from_decoder(decoder).map_err(|e| format!("画像を開けません: {e}"))?;
+    let mut img = image::DynamicImage::from_decoder(decoder)
+        .map_err(|e| tf!("画像を開けません: {e}"; e = e))?;
     if let Some(orient) = orientation {
         img.apply_orientation(orient);
     }
@@ -367,9 +358,9 @@ pub fn normalize_app_icon_png(raw: &[u8]) -> Result<(String, Vec<u8>), String> {
     }
     let mut png_bytes = Vec::new();
     img.write_to(&mut Cursor::new(&mut png_bytes), ImageFormat::Png)
-        .map_err(|e| format!("PNGに変換できませんでした: {e}"))?;
+        .map_err(|e| tf!("PNGに変換できませんでした: {e}"; e = e))?;
     if png_bytes.len() > ICON_IMAGE_MAX_BYTES {
-        return Err("変換後の画像サイズが大きすぎます".into());
+        return Err(t("変換後の画像サイズが大きすぎます").into());
     }
     let id = icon_id_for_png(&png_bytes);
     Ok((id, png_bytes))
@@ -378,26 +369,26 @@ pub fn normalize_app_icon_png(raw: &[u8]) -> Result<(String, Vec<u8>), String> {
 /// Validates a bundled base64 PNG during config import.
 pub fn validate_imported_icon_png(id: &str, b64: &str) -> Result<Vec<u8>, String> {
     if !is_valid_icon_image_id(id) {
-        return Err(format!("画像IDが正しくありません ({id})"));
+        return Err(tf!("画像IDが正しくありません ({id})"; id = id));
     }
     let bytes = base64_decode(b64)?;
     if bytes.is_empty() || bytes.len() > ICON_IMAGE_MAX_BYTES {
-        return Err(format!("画像の容量が上限を超えています ({id})"));
+        return Err(tf!("画像の容量が上限を超えています ({id})"; id = id));
     }
     let decoder = ImageReader::with_format(Cursor::new(&bytes), ImageFormat::Png)
         .into_decoder()
-        .map_err(|_| format!("PNG画像として読み込めませんでした ({id})"))?;
+        .map_err(|_| tf!("PNG画像として読み込めませんでした ({id})"; id = id))?;
     let (w, h) = decoder.dimensions();
     if w == 0 || h == 0 || w > ICON_IMAGE_MAX_DIM || h > ICON_IMAGE_MAX_DIM {
-        return Err(format!(
-            "画像の大きさが上限 (256px) を超えています ({id}: {w}x{h})"
-        ));
+        return Err(
+            tf!("画像の大きさが上限 (256px) を超えています ({id}: {w}x{h})"; id = id, w = w, h = h),
+        );
     }
     image::DynamicImage::from_decoder(decoder)
-        .map_err(|_| format!("PNG画像として読み込めませんでした ({id})"))?;
+        .map_err(|_| tf!("PNG画像として読み込めませんでした ({id})"; id = id))?;
     let actual_id = icon_id_for_png(&bytes);
     if actual_id != id {
-        return Err(format!("画像データとIDが一致しません ({id})"));
+        return Err(tf!("画像データとIDが一致しません ({id})"; id = id));
     }
     Ok(bytes)
 }
@@ -413,30 +404,23 @@ pub fn icons_dir_for_config(config_path: &Path) -> PathBuf {
 /// Atomically stores `<id>.png` inside `dir` (temp file + rename). No-op if already present.
 pub fn save_icon_png(dir: &Path, id: &str, png_bytes: &[u8]) -> Result<PathBuf, String> {
     if !is_valid_icon_image_id(id) {
-        return Err(format!("画像IDが正しくありません ({id})"));
+        return Err(tf!("画像IDが正しくありません ({id})"; id = id));
     }
     let dest = dir.join(format!("{id}.png"));
     if dest.exists() {
         return Ok(dest);
     }
-    std::fs::create_dir_all(dir).map_err(|e| {
-        format!(
-            "画像フォルダを作成できませんでした ({}): {e}",
-            dir.display()
-        )
-    })?;
+    std::fs::create_dir_all(dir)
+        .map_err(|e| tf!("画像フォルダを作成できませんでした ({}): {e}", dir.display(); e = e))?;
     let tmp = dir.join(format!(".{id}.png.tmp.{}", std::process::id()));
     std::fs::write(&tmp, png_bytes)
-        .map_err(|e| format!("画像を書き込めませんでした ({}): {e}", tmp.display()))?;
+        .map_err(|e| tf!("画像を書き込めませんでした ({}): {e}", tmp.display(); e = e))?;
     if let Err(e) = std::fs::rename(&tmp, &dest) {
         let _ = std::fs::remove_file(&tmp);
         if dest.exists() {
             return Ok(dest);
         }
-        return Err(format!(
-            "画像を保存できませんでした ({}): {e}",
-            dest.display()
-        ));
+        return Err(tf!("画像を保存できませんでした ({}): {e}", dest.display(); e = e));
     }
     Ok(dest)
 }
@@ -484,9 +468,9 @@ pub fn collect_export_icons<'a>(
 /// Validates all bundled icon images before writing any of them, then saves them into `dir`.
 pub fn import_bundled_icons(dir: &Path, bundled: &BTreeMap<String, String>) -> Result<(), String> {
     if bundled.len() > ICON_IMPORT_MAX_COUNT {
-        return Err(format!(
-            "含まれる画像が多すぎます (上限{ICON_IMPORT_MAX_COUNT}枚)"
-        ));
+        return Err(
+            tf!("含まれる画像が多すぎます (上限{ICON_IMPORT_MAX_COUNT}枚)"; ICON_IMPORT_MAX_COUNT = ICON_IMPORT_MAX_COUNT),
+        );
     }
     let mut validated: Vec<(&str, Vec<u8>)> = Vec::with_capacity(bundled.len());
     for (id, b64) in bundled {

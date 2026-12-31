@@ -426,7 +426,7 @@ pub fn shuffle() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     return imp::shuffle();
     #[cfg(not(target_os = "macos"))]
-    Err("シャッフルはMacだけで使えます".into())
+    Err(crate::i18n::t("シャッフルはMacだけで使用できます").into())
 }
 
 /// Turns repeat on or off, in the same player as `shuffle`. On, it is all the songs that repeat: Spotify can be asked
@@ -435,7 +435,7 @@ pub fn repeat() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     return imp::repeat();
     #[cfg(not(target_os = "macos"))]
-    Err("リピートはMacだけで使えます".into())
+    Err(crate::i18n::t("リピートはMacだけで使用できます").into())
 }
 
 /// Calls `changed` whenever another song starts, or one is paused or ends.
@@ -511,6 +511,8 @@ mod imp {
         MusicKind, MusicService, Playing, SEARCH_MAX, Song, SpotifyMetadata, SpotifyPlayback,
         parse_songs, spotify_target_changed, spotify_uri,
     };
+    use crate::i18n::t;
+    use crate::tf;
     use std::io::Read;
     use std::process::{Command, Stdio};
     use std::sync::Mutex;
@@ -875,7 +877,7 @@ function run([pid]) {
 
     fn label(service: MusicService) -> &'static str {
         match service {
-            MusicService::AppleMusic => "ミュージック",
+            MusicService::AppleMusic => t("ミュージック"),
             MusicService::Spotify => "Spotify",
         }
     }
@@ -883,17 +885,15 @@ function run([pid]) {
     pub(super) fn explain(service: MusicService, stderr: &str) -> String {
         let app = label(service);
         if stderr.contains("PATTY_NOT_FOUND") {
-            "この曲はライブラリに見つかりません".into()
+            t("この曲はライブラリに見つかりません").into()
         } else if stderr.contains("PATTY_NO_CURRENT") {
-            format!("{app}で曲が再生されていません")
+            tf!("{app}で曲が再生されていません"; app = app)
         } else if stderr.contains("-1743") {
-            format!(
-                "システム設定の「プライバシーとセキュリティ > オートメーション」で、Pattyに{app}を許可してください"
-            )
+            tf!("システム設定の「プライバシーとセキュリティ > オートメーション」で、Pattyに{app}を許可してください"; app = app)
         } else if stderr.contains("-1728") && stderr.contains("application id") {
-            format!("{app}が見つかりません")
+            tf!("{app}が見つかりません"; app = app)
         } else {
-            format!("{app}を操作できませんでした: {}", stderr.trim())
+            tf!("{app}を操作できませんでした: {}", stderr.trim(); app = app)
         }
     }
 
@@ -919,7 +919,7 @@ function run([pid]) {
         script: &str,
         args: &[&str],
     ) -> Result<String, String> {
-        let failed = || format!("{}を操作できませんでした", label(service));
+        let failed = || tf!("{}を操作できませんでした", label(service));
         let mut child = Command::new("/usr/bin/osascript")
             .args(["-l", language, "-e", script, "--"])
             .args(args)
@@ -951,7 +951,7 @@ function run([pid]) {
                 Ok(None) => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(format!("{}から応答がありません", label(service)));
+                    return Err(tf!("{}から応答がありません", label(service)));
                 }
                 Err(e) => {
                     eprintln!("Patty: osascript could not be waited for: {e}");
@@ -1048,7 +1048,7 @@ function run([pid]) {
         parse_songs(&out)
             .pop()
             .filter(|s| super::validate_music(service, s.kind, &s.id, &s.name, &s.artist).is_ok())
-            .ok_or_else(|| "この曲は割り当てられません".to_string())
+            .ok_or_else(|| t("この曲は割り当てられません").to_string())
     }
 
     /// The process of the app. A script would open one that is closed.
@@ -1143,7 +1143,7 @@ function run([pid]) {
             super::parse_playing(*service, &out).map(|(on, _)| on)
         };
         let (service, pid, _) = match open[..] {
-            [] => return Err("Spotifyかミュージックを起動してください".into()),
+            [] => return Err(t("Spotifyかミュージックを起動してください").into()),
             [only] => only,
             _ => {
                 let states: Vec<_> = open.iter().map(state).collect();
@@ -1164,6 +1164,8 @@ mod imp {
         MusicKind, MusicService, Song, SpotifyMetadata, SpotifyPlayback, is_spotify_session_id,
         spotify_play_uri, spotify_target_changed, spotify_uri,
     };
+    use crate::i18n::t;
+    use crate::tf;
     use std::sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -1194,7 +1196,7 @@ mod imp {
                 Ok(Self(false))
             } else {
                 eprintln!("Patty: COM did not start: {hr:?}");
-                Err("Spotifyを操作できませんでした".into())
+                Err(t("Spotifyを操作できませんでした").into())
             }
         }
     }
@@ -1295,7 +1297,7 @@ mod imp {
             .is_ok_and(|s| s == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
         if playing {
             bounded!(session.TryPauseAsync())
-                .map_err(|e| format!("Spotifyを一時停止できませんでした: {e}"))?;
+                .map_err(|e| tf!("Spotifyを一時停止できませんでした: {e}"; e = e))?;
         }
         Ok(playing)
     }
@@ -1308,7 +1310,7 @@ mod imp {
         _artist: &str,
     ) -> Result<(), String> {
         if service == MusicService::AppleMusic {
-            return Err("Apple Musicの再生はMacだけで使えます".into());
+            return Err(t("Apple Musicの再生はMacだけで使用できます").into());
         }
         let uri = spotify_uri(kind, id);
         let mut last = LAST_PLAYBACK.lock().unwrap_or_else(|p| p.into_inner());
@@ -1366,11 +1368,11 @@ mod imp {
     }
 
     pub fn search(_: &str) -> Result<Vec<Song>, String> {
-        Err("Apple Musicの検索はMacだけで使えます".into())
+        Err(t("Apple Musicの検索はMacだけで使用できます").into())
     }
 
     pub fn current(_: MusicService) -> Result<Song, String> {
-        Err("Windowsでは再生中の曲を取得できません".into())
+        Err(t("Windowsでは再生中の曲を取得できません").into())
     }
 
     fn cover(
@@ -1445,7 +1447,7 @@ mod imp {
         let _com = ComGuard::init()?;
         playing_inner(known).map_err(|err| {
             eprintln!("Patty: reading Spotify playback: {err}");
-            "Spotifyの曲情報を取得できませんでした".into()
+            t("Spotifyの曲情報を取得できませんでした").into()
         })
     }
 
@@ -1580,23 +1582,25 @@ mod imp {
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 mod imp {
     use super::{MusicKind, MusicService, Song};
+    use crate::i18n::t;
+    use crate::tf;
 
-    const UNSUPPORTED: &str = "曲の再生は、今のところMacだけで使えます";
+    const UNSUPPORTED: &str = "曲の再生は、今のところMacだけで使用できます";
 
     pub fn pause(_: MusicService) -> Result<bool, String> {
         Ok(true)
     }
 
     pub fn toggle(_: MusicService, _: MusicKind, _: &str, _: &str, _: &str) -> Result<(), String> {
-        Err(UNSUPPORTED.into())
+        Err(t(UNSUPPORTED).into())
     }
 
     pub fn search(_: &str) -> Result<Vec<Song>, String> {
-        Err(UNSUPPORTED.into())
+        Err(t(UNSUPPORTED).into())
     }
 
     pub fn current(_: MusicService) -> Result<Song, String> {
-        Err(UNSUPPORTED.into())
+        Err(t(UNSUPPORTED).into())
     }
 
     pub fn playing(_: Option<&str>) -> Result<Option<super::Playing>, String> {

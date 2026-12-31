@@ -1,10 +1,12 @@
 // Key names (KeyboardEvent.code) Patty can send, and how shortcuts are written on screen.
 // The set must match src-tauri/src/keymap.rs (tests/keys.test.mjs checks it).
 
+import { tr } from './i18n.js';
+
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(c => ['Key' + c, c]);
 const DIGITS = '0123456789'.split('').map(d => ['Digit' + d, d]);
 const FKEYS = Array.from({ length: 20 }, (_, i) => ['F' + (i + 1), 'F' + (i + 1)]);
-const NUMPAD = '0123456789'.split('').map(d => ['Numpad' + d, 'テンキー' + d]);
+const NUMPAD = '0123456789'.split('').map(d => ['Numpad' + d, tr('テンキー') + d]);
 
 /** code -> label shown on screen (macOS default; Windows overrides applied via keyLabel) */
 export const KEY_LABELS = Object.freeze(Object.fromEntries([
@@ -14,9 +16,9 @@ export const KEY_LABELS = Object.freeze(Object.fromEntries([
   ['Home', 'Home'], ['End', 'End'], ['PageUp', 'PgUp'], ['PageDown', 'PgDn'],
   ['Minus', '-'], ['Equal', '='], ['BracketLeft', '['], ['BracketRight', ']'], ['Backslash', '\\'],
   ['Semicolon', ';'], ['Quote', "'"], ['Backquote', '`'], ['Comma', ','], ['Period', '.'], ['Slash', '/'],
-  ['IntlYen', '¥'], ['IntlRo', 'ろ'], ['Lang1', 'かな'], ['Lang2', '英数'],
-  ['NumpadAdd', 'テンキー+'], ['NumpadSubtract', 'テンキー-'], ['NumpadMultiply', 'テンキー*'],
-  ['NumpadDivide', 'テンキー/'], ['NumpadDecimal', 'テンキー.'], ['NumpadEnter', 'テンキー↩'], ['NumpadEqual', 'テンキー='], ['NumLock', 'テンキーClear'],
+  ['IntlYen', '¥'], ['IntlRo', tr('ろ')], ['Lang1', tr('かな')], ['Lang2', tr('英数')],
+  ['NumpadAdd', tr('テンキー+')], ['NumpadSubtract', tr('テンキー-')], ['NumpadMultiply', tr('テンキー*')],
+  ['NumpadDivide', tr('テンキー/')], ['NumpadDecimal', tr('テンキー.')], ['NumpadEnter', tr('テンキー↩')], ['NumpadEqual', tr('テンキー=')], ['NumLock', tr('テンキーClear')],
   ['ShiftLeft', '⇧'], ['ControlLeft', '⌃'], ['AltLeft', '⌥'], ['MetaLeft', '⌘'],
 ]));
 
@@ -27,7 +29,7 @@ export const KEY_LABELS = Object.freeze(Object.fromEntries([
 const JIS_KEY_LABELS = Object.freeze({
   Equal: '^', BracketLeft: '@', BracketRight: '[', Backslash: ']', Quote: ':',
 });
-const WIN_JIS_KEY_LABELS = Object.freeze({ ...JIS_KEY_LABELS, Backquote: '半角/全角' });
+const WIN_JIS_KEY_LABELS = Object.freeze({ ...JIS_KEY_LABELS, Backquote: tr('半角/全角') });
 
 const WIN_KEY_LABELS = Object.freeze({
   Enter: 'Enter',
@@ -35,7 +37,7 @@ const WIN_KEY_LABELS = Object.freeze({
   Escape: 'Esc',
   Backspace: 'Backspace',
   Delete: 'Delete',
-  NumpadEnter: 'テンキーEnter',
+  NumpadEnter: tr('テンキーEnter'),
   NumLock: 'Num Lock',
   ShiftLeft: 'Shift',
   ControlLeft: 'Ctrl',
@@ -147,10 +149,10 @@ export function recordShortcut(signal) {
       lastModifier = null;
       if (!currentIsMacos && (e.code === 'NumpadEqual' || e.code === 'NumLock')) {
         cleanup();
-        reject(new Error(`このキーはWindowsでは使えません (${shortcutText({ key: e.code })})`));
+        reject(new Error(tr`このキーはWindowsでは使用できません (${shortcutText({ key: e.code })})`));
         return;
       }
-      if (!isKnownKey(e.code)) { cleanup(); reject(new Error(`このキーは使えません (${e.code || e.key})`)); return; }
+      if (!isKnownKey(e.code)) { cleanup(); reject(new Error(tr`このキーは使用できません (${e.code || e.key})`)); return; }
       done({ key: e.code, mods: modsOf(e) });
     };
     const onUp = e => {

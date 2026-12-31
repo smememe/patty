@@ -13,6 +13,6 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>ミュージックやSpotifyの曲の再生と、再生中の曲の表示に使います。</string>
+	<string>ミュージックやSpotifyの曲の再生と、再生中の曲の表示に使用します。</string>
 </dict>
 </plist>

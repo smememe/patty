@@ -1,3 +1,5 @@
+import { tr } from './i18n.js';
+
 const MB = 1000 * 1000;
 
 /** "12.3 / 24.0MB"; only what came in when the size is not known. */
@@ -59,7 +61,7 @@ export function updateWindow(modal, { start, cancel, install, openPage, mayResta
 
   const download = () => {
     attempt = newAttempt();
-    show('downloading', 'ダウンロード中…', ['cancel']);
+    show('downloading', tr('ダウンロード中…'), ['cancel']);
     progress(0, null);
     run(() => start(attempt, version));
   };
@@ -79,7 +81,7 @@ export function updateWindow(modal, { start, cancel, install, openPage, mayResta
     asking = true;
     const goes = await mayRestart().finally(() => { asking = false; });
     if (!goes || state === 'closed') return;
-    show('installing', '更新中…', ['restart']);
+    show('installing', tr('更新中…'), ['restart']);
     run(() => install(attempt));
   });
 
@@ -93,7 +95,7 @@ export function updateWindow(modal, { start, cancel, install, openPage, mayResta
     offer(v) {
       if (!modal.hidden) return false;
       appear(v);
-      show('offered', '重要なアップデートがあります', ['later', 'update']);
+      show('offered', tr('重要なアップデートがあります'), ['later', 'update']);
       return true;
     },
     close,
@@ -102,12 +104,12 @@ export function updateWindow(modal, { start, cancel, install, openPage, mayResta
       if (state === 'downloading') {
         if (e.version) showVersion(e.version);
         if (e.state === 'downloading') progress(e.received, e.total);
-        if (e.state === 'ready') ready('ダウンロード完了');
+        if (e.state === 'ready') ready(tr('ダウンロード完了'));
         if (e.state === 'blocked') show('blocked', e.reason, e.page ? ['close', 'page'] : ['close']);
       }
       if (e.state === 'failed') fail(e.error);
       // It did not restart: a picture is being saved, or something could not be.
-      if (e.state === 'kept' && state === 'installing') ready(e.saved ? 'ダウンロード完了' : '保存できませんでした');
+      if (e.state === 'kept' && state === 'installing') ready(e.saved ? tr('ダウンロード完了') : tr('保存できませんでした'));
     },
   };
 }

@@ -6,8 +6,10 @@ mod engine;
 mod float;
 mod float_cache;
 mod home_path;
+mod i18n;
 mod icons;
 mod transfer;
+use crate::i18n::t;
 use transfer::Preferences;
 mod keymap;
 mod layouts;
@@ -78,7 +80,8 @@ async fn show_wip_window(app: &tauri::AppHandle) -> tauri::Result<()> {
         WIP_WINDOW,
         tauri::WebviewUrl::App("wip.html".into()),
     )
-    .title("WIP画像")
+    .initialization_script(i18n::page_script())
+    .title(t("WIP画像"))
     .inner_size(width, height)
     .center()
     .resizable(false)
@@ -175,9 +178,9 @@ fn set_seen_size(
 #[tauri::command]
 fn size_wip(window: tauri::WebviewWindow, width: f64, height: f64) -> Result<(), String> {
     if !(200.0..=4000.0).contains(&width) || !(200.0..=4000.0).contains(&height) {
-        return Err(format!(
-            "ウィンドウの大きさが正しくありません: {width}×{height}"
-        ));
+        return Err(
+            tf!("ウィンドウの大きさが正しくありません: {width}×{height}"; width = width, height = height),
+        );
     }
     let resize = || -> tauri::Result<()> {
         // Windows keeps an unseen edge around a window without a title bar: what is seen starts further in.
@@ -206,7 +209,7 @@ fn size_wip(window: tauri::WebviewWindow, width: f64, height: f64) -> Result<(),
         )?;
         window.set_position(tauri::PhysicalPosition::new(to.0 - edge.0, to.1 - edge.1))
     };
-    resize().map_err(|e| format!("ウィンドウの大きさを変更できませんでした: {e}"))
+    resize().map_err(|e| tf!("ウィンドウの大きさを変更できませんでした: {e}"; e = e))
 }
 
 #[tauri::command]
@@ -216,19 +219,19 @@ fn wip_state(app: tauri::AppHandle) -> bool {
 
 /// Opens the WIP picture window, or brings it to the front. Not for the main thread, which builds the window.
 fn open_wip() -> Result<(), String> {
-    let app = WIP_APP.get().ok_or("WIP画像の準備ができていません")?;
+    let app = WIP_APP.get().ok_or(t("WIP画像の準備ができていません"))?;
     tauri::async_runtime::block_on(show_wip_window(app))
-        .map_err(|e| format!("WIP画像を開けませんでした: {e}"))
+        .map_err(|e| tf!("WIP画像を開けませんでした: {e}"; e = e))
 }
 
 #[tauri::command]
 fn close_wip(source: tauri::WebviewWindow) -> Result<(), String> {
     if wip::is_saving() {
-        return Err("画像を書き出し中です。完了後にウィンドウを閉じてください".into());
+        return Err(t("画像を書き出し中です。完了後にウィンドウを閉じてください").into());
     }
     source
         .destroy()
-        .map_err(|e| format!("WIP画像を閉じられませんでした: {e}"))
+        .map_err(|e| tf!("WIP画像を閉じられませんでした: {e}"; e = e))
 }
 
 /// The page got the request to close the window and decides by itself.
@@ -267,7 +270,7 @@ fn set_wip_account_name(shared: State<'_, Arc<Shared>>, name: String) -> Result<
 async fn open_lcd(app: tauri::AppHandle) -> Result<(), String> {
     show_lcd_window(&app)
         .await
-        .map_err(|e| format!("ディスプレイ設定を開けませんでした: {e}"))
+        .map_err(|e| tf!("ディスプレイ設定を開けませんでした: {e}"; e = e))
 }
 
 async fn show_lcd_window(app: &tauri::AppHandle) -> tauri::Result<()> {
@@ -286,7 +289,8 @@ async fn show_lcd_window(app: &tauri::AppHandle) -> tauri::Result<()> {
         LCD_WINDOW,
         tauri::WebviewUrl::App("lcd.html".into()),
     )
-    .title("ディスプレイ設定")
+    .initialization_script(i18n::page_script())
+    .title(t("ディスプレイ設定"))
     .inner_size(LCD_WINDOW_SIZE.0, LCD_WINDOW_SIZE.1)
     .center()
     .resizable(false)
@@ -345,7 +349,7 @@ fn close_lcd(source: tauri::WebviewWindow) -> Result<(), String> {
     lcd::draw::preview::forget();
     source
         .destroy()
-        .map_err(|e| format!("ディスプレイ設定を閉じられませんでした: {e}"))
+        .map_err(|e| tf!("ディスプレイ設定を閉じられませんでした: {e}"; e = e))
 }
 
 /// What the screen is set to.
@@ -363,7 +367,7 @@ fn set_lcd_settings(settings: serde_json::Value) -> Result<(), String> {
 async fn lcd_import_picture(encoded: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || lcd::import_picture(&encoded))
         .await
-        .map_err(|e| format!("ディスプレイ用の画像を処理できませんでした: {e}"))?
+        .map_err(|e| tf!("ディスプレイ用の画像を処理できませんでした: {e}"; e = e))?
 }
 
 /// The images the window for the screen shows, as PNG data URLs; null for none. `slots` names the ones that change.
@@ -384,7 +388,7 @@ async fn lcd_preview_images(
         )
     })
     .await
-    .map_err(|e| format!("プレビューの画像を表示できませんでした: {e}"))?
+    .map_err(|e| tf!("プレビューの画像を表示できませんでした: {e}"; e = e))?
 }
 
 /// The picture for the window for the screen, as RGBA: drawn as it is for the device.
@@ -399,7 +403,7 @@ async fn lcd_preview(
         lcd::draw::preview::picture(&settings, now, profile.as_ref(), song.as_deref())
     })
     .await
-    .map_err(|e| format!("プレビューを表示できませんでした: {e}"))?
+    .map_err(|e| tf!("プレビューを表示できませんでした: {e}"; e = e))?
     .map(tauri::ipc::Response::new)
 }
 
@@ -543,7 +547,13 @@ const LATEST_MANIFEST_URL: &str =
 const LATEST_MANIFEST_FORMAT: &str = "padkey-latest";
 /// Page opened when the manifest gives no usable URL.
 const RELEASES_PAGE_URL: &str = "https://github.com/smememe/patty/releases";
-const HELP_URL: &str = "https://github.com/smememe/patty#readme";
+/// The manual: on the site in Japanese, the README in any other language.
+const HELP_URL_JA: &str = "https://www.smeagol-kob.com/patty/manual/";
+const HELP_URL_EN: &str = "https://github.com/smememe/patty#readme";
+
+fn help_url(japanese: bool) -> &'static str {
+    if japanese { HELP_URL_JA } else { HELP_URL_EN }
+}
 /// What to check before writing the firmware for the FM-1, and how.
 const FIRMWARE_URL: &str = "https://github.com/smememe/fm1-macropad-patch/blob/main/README.ja.md";
 /// Leads on to the form, which needs no account. The page is ours, so the form can be moved
@@ -588,11 +598,15 @@ fn windows_name(major: u32, build: u32) -> String {
     format!("Windows {name} ({build})")
 }
 
-/// Tells the version of the app and of the system, nothing else.
+/// Tells the version of the app and of the system, and the language to ask in. Nothing else.
 fn feedback_url() -> String {
     match tauri::Url::parse_with_params(
         FEEDBACK_URL,
-        [("v", env!("CARGO_PKG_VERSION")), ("os", &system_name())],
+        [
+            ("v", env!("CARGO_PKG_VERSION")),
+            ("os", &system_name()),
+            ("lang", i18n::current()),
+        ],
     ) {
         Ok(url) => url.into(),
         Err(e) => {
@@ -621,6 +635,8 @@ struct AppSettings {
     /// Japanese (JIS) keyboard: the page names keys by what is printed on them.
     is_jis_keyboard: bool,
     version: String,
+    language: &'static str,
+    system_language: &'static str,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -676,7 +692,7 @@ pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> Result<(), S
     // A name of its own, and only when it is free: what the user has next to an export stays.
     let mut name = path
         .file_name()
-        .ok_or("保存先の名前がありません")?
+        .ok_or(t("保存先の名前がありません"))?
         .to_owned();
     name.push(format!(
         ".{}-{}.tmp",
@@ -727,17 +743,17 @@ const LATEST_UNKNOWN: &str = "最新バージョンの情報を取得できま�
 fn parse_latest_manifest(body: &str, current: &str) -> Result<UpdateInfo, String> {
     let json: serde_json::Value = serde_json::from_str(body).map_err(|e| {
         eprintln!("Patty: latest.json could not be read: {e}");
-        LATEST_UNKNOWN.to_string()
+        t(LATEST_UNKNOWN).to_string()
     })?;
     if json.get("format").and_then(|v| v.as_str()) != Some(LATEST_MANIFEST_FORMAT) {
-        return Err(LATEST_UNKNOWN.into());
+        return Err(t(LATEST_UNKNOWN).into());
     }
     let version = json
         .get("version")
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|v| parse_semver(v).is_some())
-        .ok_or("最新バージョンの番号を取得できませんでした")?;
+        .ok_or(t("最新バージョンの番号を取得できませんでした"))?;
     let url = json
         .get("url")
         .and_then(|v| v.as_str())
@@ -795,11 +811,12 @@ fn fetch_latest_release() -> Result<UpdateInfo, String> {
     }
     let output = cmd
         .output()
-        .map_err(|e| format!("アップデートを確認できませんでした: {e}"))?;
+        .map_err(|e| tf!("アップデートを確認できませんでした: {e}"; e = e))?;
     if !output.status.success() {
-        return Err(
-            "最新バージョンの情報を取得できませんでした。ネットワーク接続を確認してください".into(),
-        );
+        return Err(t(
+            "最新バージョンの情報を取得できませんでした。ネットワーク接続を確認してください",
+        )
+        .into());
     }
     let text = String::from_utf8_lossy(&output.stdout);
     let (body, status_str) = text.rsplit_once('\n').unwrap_or((text.as_ref(), ""));
@@ -815,9 +832,7 @@ fn fetch_latest_release() -> Result<UpdateInfo, String> {
         });
     }
     if !(200..300).contains(&status) {
-        return Err(format!(
-            "アップデートを確認できませんでした (HTTP {status})"
-        ));
+        return Err(tf!("アップデートを確認できませんでした (HTTP {status})"; status = status));
     }
     parse_latest_manifest(body, &current)
 }
@@ -925,14 +940,14 @@ impl FloatItems {
                 let id = format!("{TRAY_FLOAT}{}", d.id);
                 // "&" would underline the next letter on Windows.
                 let name = d.name.replace('&', "&&");
-                let text = if single { TRAY_FLOAT_TITLE } else { &name };
+                let text = if single { t(TRAY_FLOAT_TITLE) } else { &name };
                 CheckMenuItem::with_id(app, id, text, true, *on, None::<&str>)
             })
             .collect::<tauri::Result<Vec<_>>>()?;
         let root = if single {
             MenuItemKind::Check(checks[0].clone())
         } else {
-            let sub = Submenu::new(app, TRAY_FLOAT_TITLE, true)?;
+            let sub = Submenu::new(app, t(TRAY_FLOAT_TITLE), true)?;
             for check in &checks {
                 sub.append(check)?;
             }
@@ -1025,7 +1040,7 @@ fn mark_update_in_tray(app: &tauri::AppHandle, info: &UpdateInfo) -> tauri::Resu
         state.menu.remove(&item)?;
     }
     if found {
-        let text = "最新バージョンに更新";
+        let text = t("最新バージョンに更新");
         let item = MenuItem::with_id(app, TRAY_UPDATE, text, true, None::<&str>)?;
         state.menu.insert(&item, 0)?;
         *shown = Some(item);
@@ -1041,7 +1056,7 @@ fn open_firmware_page() -> Result<(), String> {
 #[tauri::command]
 fn open_release_url(url: String) -> Result<(), String> {
     if !is_allowed_external_url(&url) {
-        return Err("許可されていないURLです".into());
+        return Err(t("許可されていないURLです").into());
     }
     sender::open_url(&url)
 }
@@ -1130,7 +1145,122 @@ fn get_app_settings(app: tauri::AppHandle, shared: State<'_, Arc<Shared>>) -> Ap
         device_units: midi::TELLS_UNITS,
         is_jis_keyboard: keymap::is_jis_keyboard(),
         version: env!("CARGO_PKG_VERSION").to_string(),
+        language: i18n::current(),
+        system_language: i18n::system(),
     }
+}
+
+/// Starts Patty again. Its pages have saved what they had by now.
+#[cfg(not(target_os = "windows"))]
+fn restart_app(app: &tauri::AppHandle) {
+    app.request_restart();
+}
+
+/// Tells the next Patty which browser process of WebView2 to wait for (`wait_for_old_browser`).
+#[cfg(target_os = "windows")]
+const OLD_BROWSER: &str = "PATTY_OLD_BROWSER";
+
+/// WebView2 outlives the app by several seconds, and a Patty that starts meanwhile waits some 20 seconds for its window
+/// (VM, 12-31). It does not end before the app does, so it is the next Patty that waits for it.
+#[cfg(target_os = "windows")]
+fn restart_app(app: &tauri::AppHandle) {
+    let app = app.clone();
+    // Not on the main thread, which has to answer.
+    std::thread::spawn(move || {
+        if let Some(pid) = browser_process(&app) {
+            // The next Patty inherits it.
+            unsafe { std::env::set_var(OLD_BROWSER, pid.to_string()) };
+        }
+        for window in app.webview_windows().into_values() {
+            if let Err(e) = window.destroy() {
+                diag_log(&format!("restart_close_failed: {e}"));
+            }
+        }
+        app.request_restart();
+    });
+}
+
+/// The browser process of WebView2 that draws the windows.
+#[cfg(target_os = "windows")]
+fn browser_process(app: &tauri::AppHandle) -> Option<u32> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.webview_windows()
+        .into_values()
+        .next()?
+        .with_webview(move |view| {
+            let mut pid = 0u32;
+            let read = unsafe {
+                view.controller()
+                    .CoreWebView2()
+                    .and_then(|v| v.BrowserProcessId(&mut pid))
+            };
+            let _ = tx.send(read.is_ok().then_some(pid));
+        })
+        .ok()?;
+    rx.recv_timeout(std::time::Duration::from_secs(3)).ok()?
+}
+
+/// Before the first window, and only after `restart_app`. Its pages were closed by then: it gets a moment to write
+/// what they stored, and is ended when it stays.
+#[cfg(target_os = "windows")]
+fn wait_for_old_browser() {
+    use windows::Win32::Foundation::WAIT_OBJECT_0;
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+        PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+    };
+    const GRACE_MS: u32 = 3_000;
+    const END_MS: u32 = 2_000;
+    let Ok(pid) = std::env::var(OLD_BROWSER) else {
+        return;
+    };
+    // Good for this start only: not for a later one, nor for the apps Patty opens.
+    unsafe { std::env::remove_var(OLD_BROWSER) };
+    let Ok(pid) = pid.parse() else {
+        return;
+    };
+    let access = PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE;
+    // Gone already when it cannot be opened.
+    let Ok(process) = (unsafe { OpenProcess(access, false, pid) }) else {
+        return;
+    };
+    let process = unsafe { windows::core::Owned::new(process) };
+    let mut name = [0u16; 1024];
+    let mut len = name.len() as u32;
+    let named = unsafe {
+        QueryFullProcessImageNameW(
+            *process,
+            PROCESS_NAME_WIN32,
+            windows::core::PWSTR(name.as_mut_ptr()),
+            &mut len,
+        )
+    };
+    // The number can belong to another program by now.
+    let is_browser = named.is_ok()
+        && String::from_utf16_lossy(&name[..len as usize])
+            .to_lowercase()
+            .ends_with("\\msedgewebview2.exe");
+    if !is_browser {
+        return;
+    }
+    let ended = |ms| unsafe { WaitForSingleObject(*process, ms) } == WAIT_OBJECT_0;
+    if ended(GRACE_MS) {
+        diag_log("old_browser_gone");
+        return;
+    }
+    if let Err(e) = unsafe { TerminateProcess(*process, 0) } {
+        diag_log(&format!("old_browser_end_failed: {e}"));
+        return;
+    }
+    diag_log(&format!("old_browser_ended={}", ended(END_MS)));
+}
+
+/// Starts Patty again in that language. What is typed in the page is saved by the page first.
+#[tauri::command]
+fn set_language(app: tauri::AppHandle, language: String) -> Result<(), String> {
+    i18n::choose(&language)?;
+    restart_app(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -1143,7 +1273,7 @@ fn set_autostart(app: tauri::AppHandle, on: bool) -> Result<bool, String> {
         manager.disable()
     };
     if let Err(e) = res {
-        let msg = format!("ログイン時の起動を切り替えられませんでした: {e}");
+        let msg = tf!("ログイン時の起動を切り替えられませんでした: {e}"; e = e);
         eprintln!("Patty: {msg}");
         return Err(msg);
     }
@@ -1218,13 +1348,13 @@ async fn pick_app(app: tauri::AppHandle) -> Option<String> {
     let mut dialog = app
         .dialog()
         .file()
-        .set_title("プロファイルを追加するアプリケーションを選択");
+        .set_title(t("プロファイルを追加するアプリケーションを選択"));
     if !dir.is_empty() {
         dialog = dialog.set_directory(dir);
     }
     #[cfg(target_os = "windows")]
     {
-        dialog = dialog.add_filter("アプリケーション", &["exe"]);
+        dialog = dialog.add_filter(t("アプリケーション"), &["exe"]);
     }
     let path = dialog
         .blocking_pick_file()
@@ -1241,7 +1371,7 @@ async fn pick_path(app: tauri::AppHandle, folder: bool) -> Option<String> {
         return app
             .dialog()
             .file()
-            .set_title("開くフォルダを選択")
+            .set_title(t("開くフォルダを選択"))
             .blocking_pick_folder()
             .and_then(|p| p.into_path().ok())
             .map(|p| p.display().to_string());
@@ -1254,7 +1384,7 @@ async fn pick_path(app: tauri::AppHandle, folder: bool) -> Option<String> {
     let mut dialog = app
         .dialog()
         .file()
-        .set_title("開くアプリケーションかファイルを選択");
+        .set_title(t("開くアプリケーションかファイルを選択"));
     if !dir.is_empty() {
         dialog = dialog.set_directory(dir);
     }
@@ -1315,32 +1445,32 @@ fn parse_imported_config_with_home(
     home: Option<&str>,
 ) -> Result<ExportedConfig, String> {
     let raw: serde_json::Value = serde_json::from_str(text)
-        .map_err(|e| format!("設定ファイルの形式が正しくありません ({display_path}): {e}"))?;
+        .map_err(|e| tf!("設定ファイルの形式が正しくありません ({display_path}): {e}"; display_path = display_path, e = e))?;
     let fmt = raw.get("format").and_then(|v| v.as_str());
     if fmt == Some(config::PROFILE_FORMAT) {
         return Err(
-            "プロファイル単体のファイルは読み込めません。設定全体を書き出したファイルを選択してください"
+            t("プロファイル単体のファイルは読み込めません。設定全体を書き出したファイルを選択してください")
                 .into(),
         );
     }
     if fmt != Some(config::FORMAT) {
-        return Err("Pattyの設定ファイルではありません".into());
+        return Err(t("Pattyの設定ファイルではありません").into());
     }
     if let Some(ver) = raw.get("version").and_then(|v| v.as_u64()) {
         if ver > config::VERSION as u64 {
-            return Err(
-                "現在使用中のバージョンでは読み込めない設定ファイルです。Pattyを更新してください"
-                    .into(),
-            );
+            return Err(t(
+                "現在使用中のバージョンでは読み込めない設定ファイルです。Pattyを更新してください",
+            )
+            .into());
         }
         if ver != config::VERSION as u64 {
-            return Err(format!(
-                "このバージョンの設定ファイルには対応していません (version: {ver})"
-            ));
+            return Err(
+                tf!("このバージョンの設定ファイルには対応していません (version: {ver})"; ver = ver),
+            );
         }
     }
     let mut next: ExportedConfig = serde_json::from_str(text)
-        .map_err(|e| format!("設定ファイルの形式が正しくありません ({display_path}): {e}"))?;
+        .map_err(|e| tf!("設定ファイルの形式が正しくありません ({display_path}): {e}"; display_path = display_path, e = e))?;
     home_path::expand(&mut next.config, home)?;
     next.config
         .validate()
@@ -1355,7 +1485,7 @@ fn parse_imported_config_with_home(
         || (next.icon_images.is_some() && next.preferences.is_none())
     {
         return Err(config::wrong_in_file(
-            "必要な設定項目が不足しています".into(),
+            t("必要な設定項目が不足しています").into(),
         ));
     }
     next.validate_extra().map_err(config::wrong_in_file)?;
@@ -1365,7 +1495,7 @@ fn parse_imported_config_with_home(
 /// The settings folder and the settings.
 fn settings_now(shared: &Shared) -> Result<(std::path::PathBuf, Config), String> {
     let rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
-    let dir = rt.path().parent().ok_or("設定フォルダがありません")?;
+    let dir = rt.path().parent().ok_or(t("設定フォルダがありません"))?;
     Ok((dir.to_owned(), rt.config.clone()))
 }
 
@@ -1390,11 +1520,11 @@ fn import_config_from_path(
     // What was just typed belongs in the backup. Nothing is written over the new files after that: a device that
     // answers during this has its answer saved, for one. Patty starts again after it.
     if !memo::hold_saves() {
-        return Err("メモを保存できませんでした".into());
+        return Err(t("メモを保存できませんでした").into());
     }
     if !float::hold_saves() {
         memo::resume_saves();
-        return Err("チートシートの設定を保存できませんでした".into());
+        return Err(t("チートシートの設定を保存できませんでした").into());
     }
     if let Err(e) = lcd::hold_saves() {
         float::resume_saves();
@@ -1452,7 +1582,7 @@ fn run_export_config(
     let picked = app
         .dialog()
         .file()
-        .set_title("設定を書き出す")
+        .set_title(t("設定を書き出す"))
         .set_file_name(&default_name)
         .add_filter("JSON", &["json"])
         .blocking_save_file()
@@ -1460,10 +1590,10 @@ fn run_export_config(
     let Some(dest) = picked else { return Ok(None) };
     // What was just typed belongs in the file.
     if !memo::flush() {
-        return Err("メモを保存できませんでした".into());
+        return Err(t("メモを保存できませんでした").into());
     }
     if !float::flush() {
-        return Err("チートシートの設定を保存できませんでした".into());
+        return Err(t("チートシートの設定を保存できませんでした").into());
     }
     lcd::flush()?;
     let (dir, mut export) = snapshot(shared, preferences)?;
@@ -1475,9 +1605,7 @@ fn run_export_config(
         let _ = app.emit_main(
             "config-io",
             ConfigIoEvent {
-                log: Some(format!(
-                    "見つからないアイコン画像{missing}件を除いて設定を書き出しました"
-                )),
+                log: Some(tf!("見つからないアイコン画像{missing}件を除いて設定を書き出しました"; missing = missing)),
                 error: None,
             },
         );
@@ -1507,7 +1635,7 @@ async fn pick_import_config(
         let mut dialog = app
             .dialog()
             .file()
-            .set_title("読み込む設定ファイルを選択")
+            .set_title(t("読み込む設定ファイルを選択"))
             .add_filter("JSON", &["json"]);
         if dir.is_dir() {
             dialog = dialog.set_directory(dir);
@@ -1524,7 +1652,7 @@ async fn pick_import_config(
 #[tauri::command]
 fn restart_after_import(app: tauri::AppHandle) {
     memo::forget_edits();
-    app.request_restart();
+    restart_app(&app);
 }
 
 #[tauri::command]
@@ -1550,7 +1678,7 @@ async fn import_config(
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .take()
-        .ok_or("ファイルが選択されていません")?;
+        .ok_or(t("ファイルが選択されていません"))?;
     let shared = shared.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         import_config_from_path(&shared, &src, preferences)
@@ -1558,7 +1686,7 @@ async fn import_config(
     .await
     .map_err(|e| e.to_string())
     .and_then(|r| r)
-    .map_err(|e| format!("読み込めませんでした。{e}。設定ファイルと保存先を確認してください"))
+    .map_err(|e| tf!("読み込めませんでした。{e}。設定ファイルと保存先を確認してください"; e = e))
 }
 
 const PRINT_MM_MIN: f64 = 50.0;
@@ -1574,7 +1702,7 @@ fn validate_print_size_mm(width_mm: f64, height_mm: f64) -> Result<(f64, f64), S
         || !(PRINT_MM_MIN..=PRINT_MM_MAX).contains(&width_mm)
         || !(PRINT_MM_MIN..=PRINT_MM_MAX).contains(&height_mm)
     {
-        return Err("用紙サイズが正しくありません".into());
+        return Err(t("用紙サイズが正しくありません").into());
     }
     Ok((mm_to_pt(width_mm), mm_to_pt(height_mm)))
 }
@@ -1609,7 +1737,7 @@ fn configure_shared_print_info(
         let result = (|| -> Result<(), String> {
             let cls = objc_getClass(c"NSPrintInfo".as_ptr());
             if cls.is_null() {
-                return Err("印刷設定を取得できませんでした".into());
+                return Err(t("印刷設定を取得できませんでした").into());
             }
             let msg_obj: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
                 std::mem::transmute(objc_msgSend as *const ());
@@ -1620,7 +1748,7 @@ fn configure_shared_print_info(
 
             let info = msg_obj(cls, sel_registerName(c"sharedPrintInfo".as_ptr()));
             if info.is_null() {
-                return Err("印刷設定を取得できませんでした".into());
+                return Err(t("印刷設定を取得できませんでした").into());
             }
             // Always set both orientation and paperSize on every print so sharedPrintInfo
             // never retains stale values from a previous print job.
@@ -1679,7 +1807,7 @@ async fn print_window(
             .map_err(|e| e.to_string())?;
         tauri::async_runtime::spawn_blocking(move || {
             rx.recv()
-                .map_err(|_| "印刷処理の結果を受け取れませんでした".to_string())?
+                .map_err(|_| t("印刷処理の結果を受け取れませんでした").to_string())?
         })
         .await
         .map_err(|e| e.to_string())?
@@ -1715,7 +1843,7 @@ type PngChunk<'a> = (&'a [u8; 4], &'a [u8]);
 /// Validates PNG signature and chunk structure, returning `(chunk_type, raw_chunk_slice)` entries.
 fn parse_png_chunks(png: &[u8]) -> Result<Vec<PngChunk<'_>>, String> {
     if png.len() < 8 || png[..8] != PNG_SIGNATURE {
-        return Err("画像を作成できませんでした".into());
+        return Err(t("画像を作成できませんでした").into());
     }
     let mut pos = 8usize;
     let mut chunks: Vec<(&[u8; 4], &[u8])> = Vec::new();
@@ -1724,9 +1852,9 @@ fn parse_png_chunks(png: &[u8]) -> Result<Vec<PngChunk<'_>>, String> {
         let end = pos
             .checked_add(12)
             .and_then(|v| v.checked_add(len))
-            .ok_or_else(|| "画像を作成できませんでした".to_string())?;
+            .ok_or_else(|| t("画像を作成できませんでした").to_string())?;
         if end > png.len() {
-            return Err("画像を作成できませんでした".into());
+            return Err(t("画像を作成できませんでした").into());
         }
         let kind: &[u8; 4] = png[pos + 4..pos + 8].try_into().unwrap();
         chunks.push((kind, &png[pos..end]));
@@ -1736,7 +1864,7 @@ fn parse_png_chunks(png: &[u8]) -> Result<Vec<PngChunk<'_>>, String> {
         }
     }
     if chunks.first().map(|(k, _)| *k) != Some(b"IHDR") {
-        return Err("画像を作成できませんでした".into());
+        return Err(t("画像を作成できませんでした").into());
     }
     Ok(chunks)
 }
@@ -1832,7 +1960,7 @@ fn sanitize_png_filename(raw: &str) -> Result<String, String> {
         .trim()
         .trim_matches(|c: char| c == '.' || c.is_whitespace());
     if stem.is_empty() {
-        return Err("ファイル名が空です".into());
+        return Err(t("ファイル名が空です").into());
     }
     let safe_stem = if is_windows_reserved_stem(stem) {
         format!("_{stem}")
@@ -1859,10 +1987,10 @@ fn run_export_cheatsheet_pngs(
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
     if files.is_empty() {
-        return Err("保存する画像がありません".into());
+        return Err(t("保存する画像がありません").into());
     }
     if files.len() > 32 {
-        return Err("保存する画像の数が多すぎます".into());
+        return Err(t("保存する画像の数が多すぎます").into());
     }
 
     let mut prepared: Vec<(String, Vec<u8>)> = Vec::with_capacity(files.len());
@@ -1870,7 +1998,7 @@ fn run_export_cheatsheet_pngs(
     for f in files {
         let name = sanitize_png_filename(&f.filename)?;
         if !seen_names.insert(name.to_ascii_lowercase()) {
-            return Err(format!("保存するファイル名が重複しています: {name}"));
+            return Err(tf!("保存するファイル名が重複しています: {name}"; name = name));
         }
         let decoded = icons::base64_decode(&f.png_base64)?;
         let prepared_bytes = prepare_export_png(decoded, f.embed_phys)?;
@@ -1888,7 +2016,7 @@ fn run_export_cheatsheet_pngs(
     let Some(picked) = app
         .dialog()
         .file()
-        .set_title(dialog_title.unwrap_or("チートシート画像を保存"))
+        .set_title(dialog_title.unwrap_or(t("チートシート画像を保存")))
         .set_file_name(&default_name)
         .add_filter("PNG", &["png"])
         .blocking_save_file()
@@ -1898,12 +2026,12 @@ fn run_export_cheatsheet_pngs(
     let dest = picked.into_path().map_err(|e| e.to_string())?;
     let folder = dest
         .parent()
-        .ok_or("保存先のフォルダが分かりません")?
+        .ok_or(t("保存先のフォルダが分かりません"))?
         .to_path_buf();
     let typed_stem = dest
         .file_stem()
         .and_then(|s| s.to_str())
-        .ok_or("ファイル名が読めません")?
+        .ok_or(t("ファイル名が読めません"))?
         .to_string();
     let prepared: Vec<(String, Vec<u8>)> = prepared
         .into_iter()
@@ -1926,18 +2054,18 @@ fn run_export_cheatsheet_pngs(
         .map(|(name, _)| name.as_str())
         .collect();
     if !existing.is_empty() {
-        let msg = format!(
+        let msg = tf!(
             "保存先フォルダに同名のファイルがすでにあります。\n上書きしますか？\n\n{}",
             existing.join("\n")
         );
         let confirmed = app
             .dialog()
             .message(msg)
-            .title("上書きの確認")
+            .title(t("上書きの確認"))
             .kind(MessageDialogKind::Warning)
             .buttons(MessageDialogButtons::OkCancelCustom(
-                "上書きする".into(),
-                "キャンセル".into(),
+                t("上書きする").into(),
+                t("キャンセル").into(),
             ))
             .blocking_show();
         if !confirmed {
@@ -1947,7 +2075,8 @@ fn run_export_cheatsheet_pngs(
 
     for (name, bytes) in &prepared {
         let dst = folder.join(name);
-        std::fs::write(&dst, bytes).map_err(|e| format!("{}を保存できませんでした: {e}", name))?;
+        std::fs::write(&dst, bytes)
+            .map_err(|e| tf!("{}を保存できませんでした: {e}", name; e = e))?;
     }
     Ok(Some(folder.display().to_string()))
 }
@@ -2008,8 +2137,8 @@ async fn pick_icon_image_file(
         let picked = app
             .dialog()
             .file()
-            .set_title("ボタンの画像を選択")
-            .add_filter("画像 (PNG / JPEG)", &["png", "jpg", "jpeg"])
+            .set_title(t("ボタンの画像を選択"))
+            .add_filter(t("画像 (PNG / JPEG)"), &["png", "jpg", "jpeg"])
             .blocking_pick_file()
             .and_then(|p| p.into_path().ok());
         let Some(src) = picked else {
@@ -2035,15 +2164,15 @@ async fn pick_app_icon_image(
     use tauri_plugin_dialog::DialogExt;
     let dir = shared_icons_dir(&shared);
     tauri::async_runtime::spawn_blocking(move || {
-        let mut dialog = app.dialog().file().set_title("アプリケーションを選択");
+        let mut dialog = app.dialog().file().set_title(t("アプリケーションを選択"));
         if cfg!(target_os = "macos") {
             dialog = dialog
                 .set_directory("/Applications")
-                .add_filter("アプリケーション", &["app"]);
+                .add_filter(t("アプリケーション"), &["app"]);
         } else if cfg!(target_os = "windows") {
             dialog = dialog
                 .set_directory(r"C:\Program Files")
-                .add_filter("アプリケーション (.exe)", &["exe"]);
+                .add_filter(t("アプリケーション (.exe)"), &["exe"]);
         }
         let picked = dialog.blocking_pick_file().and_then(|p| p.into_path().ok());
         let Some(src) = picked else {
@@ -2051,7 +2180,7 @@ async fn pick_app_icon_image(
         };
         let path_str = src
             .to_str()
-            .ok_or_else(|| "アプリケーションのパスが正しくありません".to_string())?;
+            .ok_or_else(|| t("アプリケーションのパスが正しくありません").to_string())?;
         let raw = menus::app_icon_png_256(path_str)?;
         let (id, png) = icons::normalize_app_icon_png(&raw)?;
         icons::save_icon_png(&dir, &id, &png)?;
@@ -2165,7 +2294,7 @@ async fn app_icon(name: String) -> Option<String> {
 /// 「使い方」 in the settings: the same page as in the menus.
 #[tauri::command]
 fn open_help() -> Result<(), String> {
-    sender::open_url(HELP_URL)
+    sender::open_url(help_url(i18n::is_japanese()))
 }
 
 /// Opens the same panel as the About item of the app menu.
@@ -2190,7 +2319,7 @@ fn show_about(app: tauri::AppHandle) -> Result<(), String> {
                     ns_string!("Copyright"),
                 ]
             };
-            let values = ["Patty", env!("CARGO_PKG_VERSION"), COPYRIGHT]
+            let values = ["Patty", env!("CARGO_PKG_VERSION"), t(COPYRIGHT)]
                 .map(|s| NSString::from_str(s).into_super().into_super());
             let options = NSDictionary::from_retained_objects(&keys, &values);
             unsafe {
@@ -2205,8 +2334,12 @@ fn show_about(app: tauri::AppHandle) -> Result<(), String> {
         use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
         let mut dialog = app
             .dialog()
-            .message(format!("Patty v{}\n{COPYRIGHT}", env!("CARGO_PKG_VERSION")))
-            .title("Pattyについて")
+            .message(format!(
+                "Patty v{}\n{}",
+                env!("CARGO_PKG_VERSION"),
+                t(COPYRIGHT)
+            ))
+            .title(t("Pattyについて"))
             .kind(MessageDialogKind::Info);
         if let Some(main) = app.get_webview_window("main") {
             dialog = dialog.parent(&main);
@@ -2221,14 +2354,14 @@ fn build_about_item<R: tauri::Runtime>(
 ) -> tauri::Result<PredefinedMenuItem<R>> {
     PredefinedMenuItem::about(
         handle,
-        Some("Pattyについて"),
+        Some(t("Pattyについて")),
         Some(tauri::menu::AboutMetadata {
             name: Some("Patty".into()),
             version: Some(env!("CARGO_PKG_VERSION").into()),
-            copyright: Some(COPYRIGHT.into()),
+            copyright: Some(t(COPYRIGHT).into()),
             authors: Some(vec!["smememe".into()]),
             license: Some("PolyForm Shield 1.0.0".into()),
-            website: Some(HELP_URL.into()),
+            website: Some(help_url(i18n::is_japanese()).into()),
             ..Default::default()
         }),
     )
@@ -2237,20 +2370,21 @@ fn build_about_item<R: tauri::Runtime>(
 fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<Menu<R>> {
     #[cfg(not(target_os = "macos"))]
     {
-        let quit_item = MenuItem::with_id(handle, MENU_QUIT, "終了", true, None::<&str>)?;
-        let file_menu = Submenu::with_items(handle, "ファイル", true, &[&quit_item])?;
-        let help_item = MenuItem::with_id(handle, MENU_HELP, "Pattyの使い方", true, None::<&str>)?;
+        let quit_item = MenuItem::with_id(handle, MENU_QUIT, t("終了"), true, None::<&str>)?;
+        let file_menu = Submenu::with_items(handle, t("ファイル"), true, &[&quit_item])?;
+        let help_item =
+            MenuItem::with_id(handle, MENU_HELP, t("Pattyの使い方"), true, None::<&str>)?;
         let report_item = MenuItem::with_id(
             handle,
             MENU_REPORT_BUG,
-            "不具合の報告・ご意見…",
+            t("不具合の報告・ご意見…"),
             true,
             None::<&str>,
         )?;
         let about_item = build_about_item(handle)?;
         let help_menu = Submenu::with_items(
             handle,
-            "ヘルプ",
+            t("ヘルプ"),
             true,
             &[
                 &help_item,
@@ -2288,8 +2422,8 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
                     sub.append(&close_item)?;
                 }
                 let text = sub.text().unwrap_or_default();
-                if text == "File" || text == "ファイル" {
-                    let _ = sub.set_text("ファイル");
+                if text == "File" || text == t("ファイル") {
+                    let _ = sub.set_text(t("ファイル"));
                     sub.remove_at(0)?;
                     sub.insert(&close_item, 0)?;
                     attached = true;
@@ -2297,7 +2431,7 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
             }
         }
         if !attached {
-            let file_menu = Submenu::with_items(handle, "ファイル", true, &[&close_item])?;
+            let file_menu = Submenu::with_items(handle, t("ファイル"), true, &[&close_item])?;
             menu.insert(&file_menu, 1)?;
         }
         Ok(menu)
@@ -2311,11 +2445,11 @@ fn attach_about_and_help<R: tauri::Runtime>(
     menu: &Menu<R>,
 ) -> tauri::Result<()> {
     let about = build_about_item(handle)?;
-    let help_item = MenuItem::with_id(handle, MENU_HELP, "Pattyの使い方", true, None::<&str>)?;
+    let help_item = MenuItem::with_id(handle, MENU_HELP, t("Pattyの使い方"), true, None::<&str>)?;
     let report_item = MenuItem::with_id(
         handle,
         MENU_REPORT_BUG,
-        "不具合の報告・ご意見…",
+        t("不具合の報告・ご意見…"),
         true,
         None::<&str>,
     )?;
@@ -2341,26 +2475,26 @@ fn attach_about_and_help<R: tauri::Runtime>(
                     _ => None,
                 }
                 .filter(|t| !t.is_empty())
-                .unwrap_or_else(|| "Pattyを終了".to_string());
+                .unwrap_or_else(|| t("Pattyを終了").to_string());
                 sub.remove_at(items.len() - 1)?;
                 let quit_item =
                     MenuItem::with_id(handle, MENU_QUIT, quit_label, true, Some("CmdOrCtrl+Q"))?;
                 sub.append(&quit_item)?;
             }
         }
-        if text == "Help" || text == "ヘルプ" {
+        if text == "Help" || text == t("ヘルプ") {
             help_menu = Some(sub);
         }
     }
     let help_menu = match help_menu {
         Some(sub) => sub,
         None => {
-            let sub = Submenu::new(handle, "ヘルプ", true)?;
+            let sub = Submenu::new(handle, t("ヘルプ"), true)?;
             menu.append(&sub)?;
             sub
         }
     };
-    help_menu.set_text("ヘルプ")?;
+    help_menu.set_text(t("ヘルプ"))?;
     help_menu.append(&help_item)?;
     help_menu.append(&report_item)?;
     Ok(())
@@ -2849,13 +2983,15 @@ fn recreate_main_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> 
     PAGE_GENERATION.fetch_add(1, Ordering::SeqCst);
     PAGE_STEP.store(0, Ordering::SeqCst);
     let built = match cfg {
-        Some(c) => tauri::WebviewWindowBuilder::from_config(app, c).and_then(|b| b.build()),
+        Some(c) => tauri::WebviewWindowBuilder::from_config(app, c)
+            .and_then(|b| b.initialization_script(i18n::page_script()).build()),
         None => {
             let builder = tauri::WebviewWindowBuilder::new(
                 app,
                 "main",
                 tauri::WebviewUrl::App("index.html".into()),
             )
+            .initialization_script(i18n::page_script())
             .title("Patty")
             .inner_size(1280.0, 800.0)
             .resizable(false)
@@ -3009,8 +3145,8 @@ fn show_main_window(app: &tauri::AppHandle) {
         diag_log("show_main_failed");
         use tauri_plugin_dialog::DialogExt;
         app.dialog()
-            .message("少し待ってから、もう一度開いてください")
-            .title("画面を開けませんでした")
+            .message(t("少し待ってから、もう一度開いてください"))
+            .title(t("画面を開けませんでした"))
             .show(|_| {});
         return;
     };
@@ -3047,7 +3183,7 @@ fn show_close_hint_once(app: &tauri::AppHandle) {
                 .notification()
                 .builder()
                 .title("Patty")
-                .body(CLOSE_HINT_TEXT)
+                .body(t(CLOSE_HINT_TEXT))
                 .show()
             {
                 eprintln!("Patty: could not show the close notice: {e}");
@@ -3075,14 +3211,14 @@ fn apply_dock_policy(app: &tauri::AppHandle, show_in_dock: bool) {
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let handle = app.handle();
 
-    let open_item = MenuItem::with_id(handle, TRAY_OPEN, "Pattyを開く", true, None::<&str>)?;
-    let quit_item = MenuItem::with_id(handle, TRAY_QUIT, "Pattyを終了", true, None::<&str>)?;
+    let open_item = MenuItem::with_id(handle, TRAY_OPEN, t("Pattyを開く"), true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(handle, TRAY_QUIT, t("Pattyを終了"), true, None::<&str>)?;
     // The window's Help menu is out of reach without the Dock icon, so the tray carries it too.
-    let help_item = MenuItem::with_id(handle, TRAY_HELP, "使い方", true, None::<&str>)?;
+    let help_item = MenuItem::with_id(handle, TRAY_HELP, t("使い方"), true, None::<&str>)?;
     let report_item = MenuItem::with_id(
         handle,
         TRAY_REPORT_BUG,
-        "不具合の報告・ご意見…",
+        t("不具合の報告・ご意見…"),
         true,
         None::<&str>,
     )?;
@@ -3090,7 +3226,8 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     let tray_menu = {
         // Without the Dock icon the app menu bar is hidden, so Settings (which also opens About) is here too.
-        let settings_item = MenuItem::with_id(handle, TRAY_SETTINGS, "設定…", true, None::<&str>)?;
+        let settings_item =
+            MenuItem::with_id(handle, TRAY_SETTINGS, t("設定…"), true, None::<&str>)?;
         Menu::with_items(
             handle,
             &[
@@ -3106,7 +3243,8 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     };
     #[cfg(target_os = "windows")]
     let tray_menu = {
-        let settings_item = MenuItem::with_id(handle, TRAY_SETTINGS, "設定…", true, None::<&str>)?;
+        let settings_item =
+            MenuItem::with_id(handle, TRAY_SETTINGS, t("設定…"), true, None::<&str>)?;
         Menu::with_items(
             handle,
             &[
@@ -3202,7 +3340,7 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
         }
         TRAY_HELP | TRAY_REPORT_BUG => {
             let url = if id == TRAY_HELP {
-                HELP_URL.to_string()
+                help_url(i18n::is_japanese()).to_string()
             } else {
                 feedback_url()
             };
@@ -3225,7 +3363,7 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
         }
         MENU_HELP | MENU_REPORT_BUG => {
             let url = if id == MENU_HELP {
-                HELP_URL.to_string()
+                help_url(i18n::is_japanese()).to_string()
             } else {
                 feedback_url()
             };
@@ -3243,7 +3381,7 @@ fn mouse_position() -> Result<RecordedPoint, String> {
     let (x, y) = sender::mouse_position()?;
     // Between displays, or they could not be listed: nothing is recorded, and what was is kept.
     let (display, x, y) = displays::locate(&displays::all(), x, y)
-        .ok_or_else(|| "カーソル位置を取得できませんでした".to_string())?;
+        .ok_or_else(|| t("カーソル位置を取得できませんでした").to_string())?;
     Ok(RecordedPoint { x, y, display })
 }
 
@@ -3282,7 +3420,7 @@ fn try_seen(
         TryCheck::ProfileApp => {
             let Some(target) = &ctx.try_app else {
                 return Err(
-                    "アプリケーションが不明なため実行できませんでした。もう一度プロファイルを選択してください"
+                    t("アプリケーションが不明なため実行できませんでした。もう一度プロファイルを選択してください")
                         .into(),
                 );
             };
@@ -3292,7 +3430,7 @@ fn try_seen(
             let mut patty_front = false;
             for (label, w) in app.webview_windows() {
                 if w.is_focused()
-                    .map_err(|e| format!("{label}のウィンドウの状態を取得できませんでした: {e}"))?
+                    .map_err(|e| tf!("{label}のウィンドウの状態を取得できませんでした: {e}"; label = label, e = e))?
                 {
                     patty_front = true;
                     break;
@@ -3310,7 +3448,7 @@ fn main_window_frame(app: &tauri::AppHandle) -> Result<Option<actions::Frame>, S
     let Some(w) = app.get_webview_window("main") else {
         return Ok(None);
     };
-    let read = |e: tauri::Error| format!("メインウィンドウの位置を取得できませんでした: {e}");
+    let read = |e: tauri::Error| tf!("メインウィンドウの位置を取得できませんでした: {e}"; e = e);
     if !w.is_visible().map_err(read)? || w.is_minimized().map_err(read)? {
         return Ok(None);
     }
@@ -3335,7 +3473,7 @@ fn main_window_frame(app: &tauri::AppHandle) -> Result<Option<actions::Frame>, S
 async fn pause_music(service: config::MusicService) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || music::pause(service))
         .await
-        .map_err(|e| format!("曲を停止できませんでした: {e}"))?
+        .map_err(|e| tf!("曲を停止できませんでした: {e}"; e = e))?
 }
 
 /// Runs an action once (the "試す" button), after `delay_ms` so the user can switch apps.
@@ -3387,6 +3525,7 @@ fn accessibility(prompt: bool) -> bool {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+    i18n::init(&context.config().identifier);
     // Must be the first plugin: a second launch only brings the running Patty's window to the
     // front and exits (two copies would fight over the MIDI ports and send every key twice).
     let builder = tauri::Builder::default()
@@ -3453,7 +3592,7 @@ pub fn run() {
             let dir = app
                 .path()
                 .app_config_dir()
-                .map_err(|e| format!("設定フォルダが見つかりません: {e}"))?;
+                .map_err(|e| tf!("設定フォルダが見つかりません: {e}"; e = e))?;
             // On the first start it is not there yet, and most of what is saved in it does not make it.
             if let Err(e) = std::fs::create_dir_all(&dir) {
                 eprintln!(
@@ -3511,6 +3650,8 @@ pub fn run() {
             modtap::start();
             sound::init(&dir);
             start_checks(app.handle().clone());
+            #[cfg(target_os = "windows")]
+            wait_for_old_browser();
             if !start_hidden {
                 show_main_window(app.handle());
             }
@@ -3627,6 +3768,7 @@ pub fn run() {
                 pick_import_config,
                 import_config,
                 restart_after_import,
+                set_language,
                 running_apps,
                 app_menus,
                 app_icon,
@@ -3653,7 +3795,9 @@ pub fn run() {
                 ) {
                     handler(invoke)
                 } else {
-                    invoke.resolver.reject("このウィンドウでは実行できません");
+                    invoke
+                        .resolver
+                        .reject(t("このウィンドウでは実行できません"));
                     true
                 }
             }
@@ -3711,6 +3855,12 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_manual_opens_in_the_language_of_the_app() {
+        assert_eq!(help_url(true), "https://www.smeagol-kob.com/patty/manual/");
+        assert_eq!(help_url(false), "https://github.com/smememe/patty#readme");
+    }
 
     #[test]
     fn wip_can_only_invoke_its_own_app_commands() {
@@ -3839,7 +3989,6 @@ mod tests {
             "https://github.com/smememe/patty/releases"
         ));
         assert!(is_allowed_external_url("https://github.com/smememe/patty"));
-        assert!(is_allowed_external_url(HELP_URL));
         assert!(!is_allowed_external_url("https://github.com/other/repo"));
         assert!(!is_allowed_external_url(
             "https://github.com/smememe/patty/../../other/repo"
@@ -3863,7 +4012,7 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn the_feedback_link_tells_the_versions_only() {
+    fn the_feedback_link_tells_the_versions_and_the_language_only() {
         let url = tauri::Url::parse(&feedback_url()).unwrap();
         assert_eq!(url.host_str(), Some("smememe.github.io"));
         let told: Vec<_> = url.query_pairs().into_owned().collect();
@@ -3871,7 +4020,8 @@ mod tests {
             told,
             [
                 ("v".into(), env!("CARGO_PKG_VERSION").into()),
-                ("os".into(), system_name())
+                ("os".into(), system_name()),
+                ("lang".into(), i18n::current().into())
             ]
         );
         #[cfg(target_os = "macos")]

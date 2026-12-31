@@ -24,7 +24,7 @@ import {
   layoutSealPages, buildSealExportFilenames, buildSealPageSvg, buildSealPages,
 } from './js/seals.js';
 import { watchModals } from './js/modal-focus.js';
-import { startTutorial, tutorialSteps } from './js/tutorial.js';
+import { openFirstDevice, withColors } from './js/first-device.js';
 import { copyProfileBindings, copySources, findProfileForApp, menuPasteRefusal, usesMenu } from './js/profile-source.js';
 import { readVolume, soundPlayer } from './js/sounds.js';
 import { firmwareNotice, staysClosed } from './js/firmware-notice.js';
@@ -35,19 +35,21 @@ import { stepper } from './js/stepper.js';
 import { fitsLongPress, hasLongPress, hasSide, sideToTake, REFUSAL_HOLD_MS, SIDE_HOLD_MS, SIDE_SETTLE_MS, sideRefusal, swapSides, withLongPress } from './js/long-drop.js';
 import { MASTER_FIRST, MASTER_NONE, masterEditor, masterSets } from './js/master.js';
 import { inPreset, ownerOfKey, presetFields, usedPreset } from './js/preset.js';
+import { lang, tr } from './js/i18n.js';
+import { inOrder } from './js/language.js';
 /** What runs the screen: told when a profile changes, which it otherwise sees at the next minute. */
 
 const tauri = window.__TAURI__;
 const LAYOUT_IDS = ['fm1', 'smc-pad-pocket'];
 const LOG_MAX = 60;
 const KNOB_FLASH_MS = 180;
-const KIND_NAMES = { button: 'ボタン', knob: 'ノブ', key: '鍵盤', pad: 'パッド' };
+const KIND_NAMES = { button: tr('ボタン'), knob: tr('ノブ'), key: tr('鍵盤'), pad: tr('パッド') };
 
 // ---------- backend (Tauri, or an in-memory stand-in when the page is opened in a browser) ----------
 
 function applyBindingBatch(config, updates, profileId = 'common') {
   const profile = config.profiles.find(p => p.id === profileId);
-  if (!profile) throw new Error('プロファイルが見つかりません');
+  if (!profile) throw new Error(tr('プロファイルが見つかりません'));
   const batch = structuredClone(updates);
   const bindings = { ...profile.bindings, ...batch };
   for (const [key, binding] of Object.entries(batch)) {
@@ -64,6 +66,7 @@ const backend = tauri ? {
   setProfiles: profiles => tauri.core.invoke('set_profiles', { profiles }),
   setDevices: devices => tauri.core.invoke('set_devices', { devices }),
   getAppSettings: () => tauri.core.invoke('get_app_settings'),
+  setLanguage: language => tauri.core.invoke('set_language', { language }),
   setAutostart: on => tauri.core.invoke('set_autostart', { on }),
   setShowInDock: on => tauri.core.invoke('set_show_in_dock', { on }),
   showAbout: () => tauri.core.invoke('show_about'),
@@ -141,17 +144,18 @@ const backend = tauri ? {
     setBindings: async (updates, profileId) => applyBindingBatch(config, updates, profileId),
     setProfiles: async profiles => { config.profiles = profiles; return structuredClone(config); },
     setDevices: async devices => { config.devices = devices; return structuredClone(config); },
-    getAppSettings: async () => ({ deviceUnits: true, autostart: mockAutostart, showInDock: !!config.showInDock, isMacos: true, isJisKeyboard: (await navigator.keyboard?.getLayoutMap?.())?.get('BracketLeft') === '@', version: '1.3.0' }),
+    getAppSettings: async () => ({ deviceUnits: true, autostart: mockAutostart, showInDock: !!config.showInDock, isMacos: true, isJisKeyboard: (await navigator.keyboard?.getLayoutMap?.())?.get('BracketLeft') === '@', version: '1.3.1', language: document.documentElement.lang, systemLanguage: navigator.language.startsWith('ja') ? 'ja' : 'en' }),
+    setLanguage: async language => { location.search = `?lang=${language}`; },
     setAutostart: async on => { mockAutostart = !!on; return mockAutostart; },
     setShowInDock: async on => { config.showInDock = !!on; return structuredClone(config); },
     setWipAccountName: async name => { config.wipAccountName = name; return structuredClone(config); },
     setMasterSwitch: async what => { config.masterSwitch = what; return structuredClone(config); },
     setLongPressMs: async ms => { config.longPressMs = ms; return structuredClone(config); },
-    checkUpdate: async () => ({ current: '1.3.0', latest: 'v1.3.0', hasUpdate: false, url: 'https://github.com/smememe/patty/releases' }),
+    checkUpdate: async () => ({ current: '1.3.1', latest: 'v1.3.1', hasUpdate: false, url: 'https://github.com/smememe/patty/releases' }),
     openReleaseUrl: async url => { window.open(url, '_blank', 'noopener'); },
     wipPictureKept: async () => false,
     accessibility: async prompt => { if (prompt) mockTrusted = true; return mockTrusted; },
-    ports: async () => [],
+    ports: async () => new URLSearchParams(location.search).getAll('plugged').map(name => ({ id: name, name })),
     mousePosition: async () => ({ x: 640, y: 400, display: { x: 0, y: 0, w: 1920, h: 1080 } }),
     showMain: async () => {},
     tryAction: async () => { remindPermissionIfNeeded(); throw new Error('ブラウザ表示では実行できません'); },
@@ -301,7 +305,7 @@ const profiles = () => state.config?.profiles ?? [];
 const profile = () => profiles().find(p => p.id === state.profile) ?? profiles()[0];
 const isCommonProfile = () => state.profile === 'common';
 /** The common profile applies everywhere, so it is shown under the computer's name; the stored name is left alone. */
-const commonProfileLabel = () => '標準';
+const commonProfileLabel = () => tr('標準');
 const profileLabel = p => (!p || p.id === 'common' ? commonProfileLabel() : p.name);
 /** App profiles first; the common one stays in the background at the end. */
 const profilesForDisplay = () => [...profiles().filter(p => p.id !== 'common'), ...profiles().filter(p => p.id === 'common')];
@@ -347,7 +351,8 @@ function displayText(key) {
 
 // ---------- menus and messages ----------
 
-/** A Material 3 style menu under `anchor`. items: {label, icon (image URL) or iconSvg (markup), action, checked, disabled}, {label, children} (submenu to the right) or {divider}. `quoted` puts a name in 「」 before the label. `small` is for the menu of a control that is small itself, `wide` for one with a long item. */
+const NAME_HERE = '\0';
+/** A Material 3 style menu under `anchor`. items: {label, icon (image URL) or iconSvg (markup), action, checked, disabled}, {label, children} (submenu to the right) or {divider}. `quoted` is a name that goes where the label has `NAME_HERE`. `small` is for the menu of a control that is small itself, `wide` for one with a long item. */
 function openMenu(anchor, items, { small = false, wide = false } = {}) {
   stopRecording();
   const menu = $('#menu');
@@ -465,7 +470,8 @@ function openMenu(anchor, items, { small = false, wide = false } = {}) {
       name.className = 'quoted-name';
       name.textContent = it.quoted;
       txt.classList.add('has-quoted');
-      txt.append('「', name, `」${it.label}`);
+      const [before, after] = it.label.split(NAME_HERE);
+      txt.append(before, name, after);
     } else {
       txt.textContent = it.label;
     }
@@ -538,7 +544,7 @@ addEventListener('scroll', placeToast, { passive: true });
 function toast(message, { done = false } = {}) {
   const t = $('#toast');
   // Without the name an Error made here puts before its text.
-  if (typeof message === 'string') t.textContent = message.replace(/(^|。)Error: /, '$1');
+  if (typeof message === 'string') t.textContent = message.replace(/(^|。|\. )Error: /, '$1');
   else showButtonSentence(t, message);
   t.classList.toggle('is-done', done);
   t.hidden = false;
@@ -668,7 +674,7 @@ function refresh({ preserveComposingInspector = false, keepTyped = true } = {}) 
   if (preserveComposingInspector && prevShownId === state.shownId) renderInspectorWhenIdle();
   else renderInspector({ keepTyped });
   renderBanner();
-  tutorial?.redrawn();
+  firstDevice?.update();
 }
 
 let openDeviceMenuFor = null;
@@ -684,7 +690,7 @@ function renderTabs() {
     b.type = 'button';
     b.className = 'seg-main';
     b.setAttribute('aria-pressed', String(active));
-    b.title = on ? '接続中' : '未接続';
+    b.title = on ? tr('接続中') : tr('未接続');
     b.innerHTML = '<span class="dot"></span><span class="label"></span>';
     b.querySelector('.label').textContent = inst.name;
     b.addEventListener('click', () => {
@@ -700,8 +706,8 @@ function renderTabs() {
     more.id = `device-more-${inst.id}`;
     more.className = 'seg-more';
     more.setAttribute('aria-haspopup', 'menu');
-    more.setAttribute('aria-label', `${inst.name}のメニュー`);
-    more.title = `${inst.name}の名前変更・削除`;
+    more.setAttribute('aria-label', tr`${inst.name}のメニュー`);
+    more.title = tr`${inst.name}の名前変更・削除`;
     more.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18" cy="12" r="1.7"/></svg>';
     more.addEventListener('click', e => {
       e.stopPropagation();
@@ -756,10 +762,11 @@ function addLcdButton(svg, layout) {
   const rim = SCREEN_RIM, size = place.w - rim, x = place.x + rim / 2, y = place.y + rim / 2;
   const box = { x, y, width: size, height: size };
   const name = make('text', { class: 'name', x: x + size / 2, y: y - rim - 5.5, 'text-anchor': 'middle' });
-  const settings = make('tspan', { class: 'lcd-name-ja', dx: 1.5 });
-  settings.textContent = '設定';
+  // Beside kanji a small gap is enough. Latin letters follow the names of the knobs: capitals, one weight.
+  const settings = make('tspan', lang === 'ja' ? { class: 'lcd-name-ja', dx: 1.5 } : { dx: 4 });
+  settings.textContent = tr('設定').toUpperCase();
   name.append('DISPLAY', settings);
-  const g = make('g', { class: lcd.open ? 'lcd-button selected' : 'lcd-button', role: 'button', tabindex: '0', 'aria-label': 'ディスプレイ設定' });
+  const g = make('g', { class: lcd.open ? 'lcd-button selected' : 'lcd-button', role: 'button', tabindex: '0', 'aria-label': tr('ディスプレイ設定') });
   g.append(make('rect', { class: 'lcd-hit', x: x - rim, y: y - rim, width: size + 2 * rim, height: size + 2 * rim, rx: place.r + rim / 2 }), make('rect', { ...box, fill: '#000' }));
   const { picture } = lcd;
   if (picture) g.append(make('image', { ...box, href: picture }));
@@ -810,7 +817,7 @@ async function setupLcd() {
     else if (picture) document.querySelector('.lcd-button image')?.setAttribute('href', picture);
     if (others && !visibilityChanged && state.selectedControl === MASTER) renderInspector();
   }
-  const update = () => read().catch(e => log(`ディスプレイを表示できませんでした: ${e}`, 'error'));
+  const update = () => read().catch(e => log(tr`ディスプレイを表示できませんでした: ${e}`, 'error'));
   await tauri.event.listen('lcd-status', update);
   await tauri.event.listen('lcd-picture', update);
   await read();
@@ -932,7 +939,7 @@ function showButtonSentence(node, { button, text }) {
   }));
 }
 
-const SIDE_NAMES = { tap: '短押し', long: '長押し' };
+const SIDE_NAMES = { tap: tr('短押し'), long: tr('長押し') };
 
 /** The two sides of the button `control`, drawn over it: the tap above, the long press below. `usable`: those that can be marked; the others are empty or, on the button it is dragged to, cannot take it. `ring`: of the button, whose line goes around the side that is marked. `taken`: it is the button that is dragged. */
 function buttonHalves(control, { usable, ring, taken = false }) {
@@ -960,7 +967,7 @@ function buttonHalves(control, { usable, ring, taken = false }) {
       return g;
     }
     const text = make('text', { x: x + w / 2, y: (edge + mid) / 2, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': Math.min(16, w / 5, h / 3) });
-    text.textContent = usable.includes(side) ? SIDE_NAMES[side] : '空';
+    text.textContent = usable.includes(side) ? SIDE_NAMES[side] : tr('空');
     g.append(text);
     return g;
   };
@@ -1059,7 +1066,7 @@ function setupSwapDrag(svg, inst, layout) {
     const pointer = dragPointer;
     clearDrag();
     try { svg.releasePointerCapture(pointer); } catch { /* ignore */ }
-    if (why) askConfirm('ここには設定できません', why, '閉じる', { okOnly: true, unprompted: true });
+    if (why) askConfirm(tr('ここには設定できません'), why, tr('閉じる'), { okOnly: true, unprompted: true });
   };
 
   /** Marks the side it would go into. */
@@ -1328,10 +1335,10 @@ async function runUndo(way) {
     const done = await putBindingsBack(entry, values);
     // Nowhere to put it back: it is dropped without a word.
     if (!done) { undo.clear(); return; }
-    toast(way === 'undo' ? '元に戻しました' : 'やり直しました', { done: true });
+    toast(way === 'undo' ? tr('元に戻しました') : tr('やり直しました'), { done: true });
   } catch (e) {
     undo.clear();
-    toast(`${way === 'undo' ? '元に戻せませんでした' : 'やり直せませんでした'}: ${e}`);
+    toast(`${way === 'undo' ? tr('元に戻せませんでした') : tr('やり直せませんでした')}: ${e}`);
   } finally {
     undoRunning = false;
   }
@@ -1387,17 +1394,17 @@ async function swapControls(inst, a, b) {
       }
     });
     if (swapped) {
-      log(`${a.label}と${b.label}を入れ替えました`, 'info');
+      log(tr`${a.label}と${b.label}を入れ替えました`, 'info');
     }
   } catch (e) {
-    toast(`入れ替えられませんでした: ${e}`);
+    toast(tr`入れ替えられませんでした: ${e}`);
   } finally {
     endMutation();
     refresh();
   }
 }
 
-const NO_LONGER_FITS = 'ボタンの内容が変わりました。もう一度お試しください';
+const NO_LONGER_FITS = tr('ボタンの内容が変わりました。もう一度お試しください');
 
 /** Swaps one side ('tap' or 'long') of button `a` with one of `b`. */
 async function swapControlSides(inst, a, sideA, b, sideB) {
@@ -1422,9 +1429,9 @@ async function swapControlSides(inst, a, sideA, b, sideB) {
       if (state.profile === profileId) swapDrafts(pairs);
       recordBindingUndo(profileId, before, updates, pairs);
     });
-    log(`${a.label}の${SIDE_NAMES[sideA]}と${b.label}の${SIDE_NAMES[sideB]}を入れ替えました`, 'info');
+    log(tr`${a.label}の${SIDE_NAMES[sideA]}と${b.label}の${SIDE_NAMES[sideB]}を入れ替えました`, 'info');
   } catch (e) {
-    toast(`入れ替えられませんでした: ${e instanceof Error ? e.message : e}`);
+    toast(tr`入れ替えられませんでした: ${e instanceof Error ? e.message : e}`);
   } finally {
     endMutation();
     refresh();
@@ -1449,9 +1456,9 @@ async function pasteIntoLongPress(inst, ctrl, copied) {
       markPasted(`${key}|longPress`, updates[key].longPressDraft ?? updates[key].longPress);
       recordBindingUndo(profileId, before, updates);
     });
-    log(`${ctrl.label}の長押しに貼り付けました`, 'info');
+    log(tr`${ctrl.label}の長押しに貼り付けました`, 'info');
   } catch (e) {
-    toast(`長押しに貼り付けられませんでした: ${e instanceof Error ? e.message : e}`);
+    toast(tr`長押しに貼り付けられませんでした: ${e instanceof Error ? e.message : e}`);
   } finally {
     endMutation();
     refresh();
@@ -1481,7 +1488,7 @@ function openControlContextMenu(x, y, inst, ctrl) {
 
   const items = [
     {
-      label: 'コピー',
+      label: tr('コピー'),
       disabled: !keys.some(k => bindingOf(k) && !isBindingEmpty(forElsewhere(bindingOf(k)))),
       action: async () => {
         // What was just taken out or set is still on its way to what is read here.
@@ -1495,11 +1502,11 @@ function openControlContextMenu(x, y, inst, ctrl) {
         if (Object.values(data).every(isBindingEmpty)) return;
         const from = p.id === 'common' ? null : { app: p.app ?? p.name, name: profileLabel(p) };
         state.clipboard = { isKnob, data, from };
-        log(`${ctrl.label}をコピーしました`, 'info');
+        log(tr`${ctrl.label}をコピーしました`, 'info');
       },
     },
     {
-      label: '貼り付け',
+      label: tr('貼り付け'),
       disabled: !canPaste,
       action: async () => {
         if (!state.clipboard) return;
@@ -1522,9 +1529,9 @@ function openControlContextMenu(x, y, inst, ctrl) {
             }
             recordBindingUndo(profileId, before, updates);
           });
-          log(`${ctrl.label}に貼り付けました`, 'info');
+          log(tr`${ctrl.label}に貼り付けました`, 'info');
         } catch (e) {
-          toast(`貼り付けられませんでした: ${e}`);
+          toast(tr`貼り付けられませんでした: ${e}`);
         } finally {
           endMutation();
           refresh();
@@ -1532,7 +1539,7 @@ function openControlContextMenu(x, y, inst, ctrl) {
       },
     },
     {
-      label: '長押しに貼り付け',
+      label: tr('長押しに貼り付け'),
       disabled: isKnob || !fitsLongPress(copiedTap, bindingOf(keys[0])),
       action: () => {
         const no = refusal([copiedTap], true);
@@ -1542,7 +1549,7 @@ function openControlContextMenu(x, y, inst, ctrl) {
     },
     { divider: true },
     {
-      label: 'すべてクリア',
+      label: tr('すべてクリア'),
       disabled: !hasBinding,
       action: async () => {
         stopRecording();
@@ -1551,9 +1558,9 @@ function openControlContextMenu(x, y, inst, ctrl) {
           const b = isKnob ? null : bindingOf(keys[0]);
           const marked = b?.icon || b?.iconImage ? b : { icon: b?.longIcon, iconImage: b?.longIconImage };
           const ok = await askConfirm(
-            'すべてクリア',
-            { button: { name: ctrl.label, icon: marked?.icon, iconImage: marked?.iconImage }, text: 'の設定をすべてクリアしますか？' },
-            'すべてクリア',
+            tr('すべてクリア'),
+            { button: { name: ctrl.label, icon: marked?.icon, iconImage: marked?.iconImage }, text: tr('の設定をすべてクリアしますか？') },
+            tr('すべてクリア'),
             // It can be taken back with ⌘Z, so the button that goes on is the main one.
             { skippable: true, okIsMain: true },
           );
@@ -1573,7 +1580,7 @@ function openControlContextMenu(x, y, inst, ctrl) {
             await saveBindingBatch(profileId, updates);
             recordBindingUndo(profileId, before, updates);
           });
-          log(`${ctrl.label}の設定をすべてクリアしました`, 'info');
+          log(tr`${ctrl.label}の設定をすべてクリアしました`, 'info');
         } catch (e) {
           toast(String(e));
         } finally {
@@ -1616,7 +1623,7 @@ function transferPreferences() {
   };
 }
 
-const soundFailed = err => log(`効果音を再生できませんでした: ${err}`, 'error');
+const soundFailed = err => log(tr`効果音を再生できませんでした: ${err}`, 'error');
 let soundVolume = 50;
 const setVolume = volume => {
   soundVolume = volume;
@@ -1639,14 +1646,14 @@ window.addEventListener('blur', () => sounds.endPreview());
 
 /** Classifies a control into its physical section on the unit (for grouping in the left list). */
 function controlSection(c) {
-  if (c.kind === 'knob') return { id: 'knobs', label: 'ノブ', color: 'var(--md-on-surface-variant)' };
+  if (c.kind === 'knob') return { id: 'knobs', label: tr('ノブ'), color: 'var(--md-on-surface-variant)' };
   if (c.kind === 'button') {
-    if (c.w > c.h * 1.3) return { id: 'left-buttons', label: '上部 左2ボタン', color: 'var(--md-on-surface-variant)' };
-    return { id: 'grid-buttons', label: '上部12ボタン', color: 'var(--md-on-surface-variant)' };
+    if (c.w > c.h * 1.3) return { id: 'left-buttons', label: tr('上部 左2ボタン'), color: 'var(--md-on-surface-variant)' };
+    return { id: 'grid-buttons', label: tr('上部12ボタン'), color: 'var(--md-on-surface-variant)' };
   }
-  if (c.kind === 'key') return { id: 'keys', label: '鍵盤ボタン', color: 'var(--md-on-surface-variant)' };
-  if (c.kind === 'pad') return { id: 'pads', label: 'パッド', color: 'var(--md-on-surface-variant)' };
-  return { id: 'other', label: 'その他', color: 'var(--md-outline)' };
+  if (c.kind === 'key') return { id: 'keys', label: tr('鍵盤ボタン'), color: 'var(--md-on-surface-variant)' };
+  if (c.kind === 'pad') return { id: 'pads', label: tr('パッド'), color: 'var(--md-on-surface-variant)' };
+  return { id: 'other', label: tr('その他'), color: 'var(--md-outline)' };
 }
 
 /** Mini SVG icon for a section header showing the physical cluster shape. */
@@ -1726,7 +1733,7 @@ const knobNameLines = label => {
 };
 
 /** What a button types can be private: once it has a name, the list does not show the text. */
-const listText = (action, title) => (action?.type === 'text' && title ? 'テキスト' : actionText(action));
+const listText = (action, title) => (action?.type === 'text' && title ? tr('テキスト') : actionText(action));
 
 /** One row per assignment of the shown device; a long press goes under the name of its control. */
 function listRows(inst, layout) {
@@ -1748,7 +1755,7 @@ function listRows(inst, layout) {
       const hasLong = !!(b.longPress || b.longLabel || longIcon || longIconImage);
       if (hasTap) rows.push({ control: c, section, suffix, isLong: false, name, title: b.label ?? '', sum: listText(b.press, b.label), long: false, icon, iconImage });
       // A long press goes indented under its tap row; with no tap it stands on its own row.
-      if (hasLong) rows.push({ control: c, section, suffix, isLong: true, name: hasTap ? '長押し' : `${name} 長押し`, title: b.longLabel ?? '', sum: listText(b.longPress, b.longLabel), long: hasTap, parent: name, icon: longIcon, iconImage: longIconImage });
+      if (hasLong) rows.push({ control: c, section, suffix, isLong: true, name: hasTap ? tr('長押し') : tr`${name} 長押し`, title: b.longLabel ?? '', sum: listText(b.longPress, b.longLabel), long: hasTap, parent: name, icon: longIcon, iconImage: longIconImage });
     }
   }
   return rows;
@@ -1764,7 +1771,7 @@ function renderList() {
   if (!layout) {
     const li = document.createElement('li');
     li.className = 'al-empty';
-    li.textContent = inst ? '未設定' : 'デバイスなし';
+    li.textContent = inst ? tr('未設定') : tr('デバイスなし');
     ul.replaceChildren(li);
     return;
   }
@@ -1861,20 +1868,21 @@ function renderList() {
       sum.textContent = r.sum;
       what.append(sum);
     }
-    row.title = `${r.long ? r.parent + ' 長押し' : r.name}: ${[r.title, r.sum].filter(Boolean).join(' / ')}`;
+    row.title = `${r.long ? tr`${r.parent} 長押し` : r.name}: ${[r.title, r.sum].filter(Boolean).join(' / ')}`;
     const isKnob = r.control.kind === 'knob';
     if (r.isLong && !r.long && !isKnob) {
       // Only a long press is set: the name column keeps the control's name.
       const lg = document.createElement('span');
       lg.className = 'al-long';
-      lg.textContent = '長押し';
+      lg.textContent = tr('長押し');
       what.prepend(lg);
     }
     if (isKnob) {
       // Both turns share one knob and one name; each row starts with its direction.
       const dir = document.createElement('span');
       dir.className = 'al-dir';
-      dir.textContent = (r.suffix === ':cw' ? '↻' : '↺') + (r.isLong ? ' 長押し' : '');
+      const turn = r.suffix === ':cw' ? '↻' : '↺';
+      dir.textContent = r.isLong ? tr`${turn} 長押し` : turn;
       row.className = 'al-row turn';
       row.append(dir, what);
       name.replaceChildren(...knobNameLines(r.control.label ?? r.control.id).map(line => {
@@ -1939,7 +1947,7 @@ function setListOpen(open, { remember = true } = {}) {
   // One button in the app bar for both, so nothing covers the list and it is always in the same row.
   const toggle = $('#list-toggle');
   toggle.setAttribute('aria-pressed', String(open));
-  toggle.title = open ? 'アクション一覧を閉じる' : 'アクション一覧を開く';
+  toggle.title = open ? tr('アクション一覧を閉じる') : tr('アクション一覧を開く');
   toggle.setAttribute('aria-label', toggle.title);
   if (remember) prefs.set('listOpen', open);
   renderList();
@@ -2049,7 +2057,6 @@ function renderInspector({ keepTyped = true } = {}) {
     if (n.dir === 'ccw') card.prepend(knobSwapButton(`${owner}/${c.id}:cw`, key));
     box.append(card);
   }
-  if (tutorialSong) box.querySelector('.slot > .action')?.replaceWith(songExample());
 }
 
 /** The picture turns with the knob in the hand. */
@@ -2078,8 +2085,8 @@ async function chooseMasterSwitch(what) {
 function knobSwapButton(cwKey, ccwKey) {
   const btn = document.createElement('button');
   btn.className = 'knob-swap';
-  btn.title = '右に回すと左に回すを入れ替える';
-  btn.setAttribute('aria-label', '右に回すと左に回すを入れ替える');
+  btn.title = tr('右に回すと左に回すを入れ替える');
+  btn.setAttribute('aria-label', tr('右に回すと左に回すを入れ替える'));
   btn.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 3 3 7h3v8h2V7h3L7 3zm10 18 4-4h-3V9h-2v8h-3l4 4z"/></svg>';
   const cw = bindingOf(cwKey), ccw = bindingOf(ccwKey);
   btn.disabled = !cw && !ccw;
@@ -2101,9 +2108,9 @@ function knobSwapButton(cwKey, ccwKey) {
         await saveBindingBatch(profileId, updates);
         recordBindingUndo(profileId, before, updates);
       });
-      log(`${describeKey(cwKey).replace(/ 右$/, '')}の右と左を入れ替えました`, 'info');
+      log(tr`${describeControl(cwKey)}の右と左を入れ替えました`, 'info');
     } catch (e) {
-      toast(`入れ替えられませんでした: ${e}`);
+      toast(tr`入れ替えられませんでした: ${e}`);
     } finally {
       endMutation();
       renderStage();
@@ -2143,7 +2150,7 @@ function slotEditor(key, n, isKnob) {
   };
   const card = document.createElement('section');
   card.className = 'slot';
-  const title = n.dir === 'cw' ? '右に回す' : n.dir === 'ccw' ? '左に回す' : null;
+  const title = n.dir === 'cw' ? tr('右に回す') : n.dir === 'ccw' ? tr('左に回す') : null;
   if (title) {
     const h = document.createElement('div');
     h.className = 'slot-title';
@@ -2227,8 +2234,8 @@ function slotEditor(key, n, isKnob) {
     fold.open = !!b.longPress || !!b.longLabel || !!b.longIcon || !!b.longIconImage || !!b.longHighlight || !!b.longPressDraft || state.drafts.has(`${key}|longPress`) || state.openLong.has(key);
     const summary = document.createElement('summary');
     // Folded, nothing is set yet, so it reads as something to add.
-    summary.innerHTML = '<svg class="long-add" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span class="long-add">長押しも設定</span>'
-      + '<span class="long-set">長押し設定</span>';
+    summary.innerHTML = '<svg class="long-add" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span class="long-add">' + tr('長押しも設定') + '</span>'
+      + '<span class="long-set">' + tr('長押し設定') + '</span>';
     fold.append(summary);
     // Once open it is a heading: the × beside it is what takes the long press away.
     summary.addEventListener('click', e => {
@@ -2297,7 +2304,7 @@ function slotEditor(key, n, isKnob) {
       draft: b.longPressDraft,
       savedDraft: () => latestBindingFor().longPressDraft,
       allowHold: false,
-      disabled: longDisabled ? '短押しのアクションが「入力し続ける」なので、長押しは使えません' : null,
+      disabled: longDisabled ? tr('短押しのアクションが「入力し続ける」なので、長押しは使用できません') : null,
       onChange: (a, dk, canUndo, settled, left) => {
         const next = actionToSave(a, dk ? state.drafts.get(dk) : undefined);
         return saveHere(() => {
@@ -2312,13 +2319,13 @@ function slotEditor(key, n, isKnob) {
     wrap.className = 'long-wrap';
     wrap.append(fold);
     const longDraft = `${key}|longPress`;
-    const clear = iconButton(ICON_CLOSE, '長押しをクリア', async () => {
+    const clear = iconButton(ICON_CLOSE, tr('長押しをクリア'), async () => {
       stopRecording();
       // A title typed just now counts too.
       flushAllTitleFields({ includeComposing: true });
       await enqueueBindingSave.flushAll();
       const saved = hasLongPress(latestBindingFor());
-      if (saved && !await confirmClear('長押しをクリア', '長押しの設定をクリアしますか？')) return;
+      if (saved && !await confirmClear(tr('長押しをクリア'), tr('長押しの設定をクリアしますか？'))) return;
       state.openLong.delete(key);
       if (!saved) { state.drafts.delete(longDraft); renderInspector(); return; }
       await takeOut(scopeKey, () => (
@@ -2352,7 +2359,7 @@ async function takeOut(queueKey, write) {
 /** Asks before something saved is removed, unless the user turned that off. */
 async function confirmClear(title, message) {
   if (!prefs.get('confirmClear', true)) return true;
-  if (!await askConfirm(title, message, 'クリア', { skippable: true, okIsMain: true })) return false;
+  if (!await askConfirm(title, message, tr('クリア'), { skippable: true, okIsMain: true })) return false;
   if ($('#confirm-skip')?.checked) prefs.set('confirmClear', false);
   return true;
 }
@@ -2536,8 +2543,8 @@ function buildHighlightPanel({ color, hasTarget, onPointerDown, onPreview, onSel
 
   const plusWrap = document.createElement('label');
   plusWrap.className = 'hl-plus-btn' + (!hasTarget && !color ? ' is-disabled' : '');
-  plusWrap.title = '色を選択';
-  plusWrap.setAttribute('aria-label', '色を選択');
+  plusWrap.title = tr('色を選択');
+  plusWrap.setAttribute('aria-label', tr('色を選択'));
   plusWrap.addEventListener('mousedown', () => { onPointerDown?.(); });
   const plusGlyph = document.createElement('span');
   plusGlyph.textContent = '+';
@@ -2559,8 +2566,8 @@ function buildHighlightPanel({ color, hasTarget, onPointerDown, onPreview, onSel
   clearBtn.type = 'button';
   clearBtn.className = 'icon-small hl-panel-clear';
   clearBtn.innerHTML = ICON_CLOSE;
-  clearBtn.title = '強調をクリア';
-  clearBtn.setAttribute('aria-label', '強調をクリア');
+  clearBtn.title = tr('強調をクリア');
+  clearBtn.setAttribute('aria-label', tr('強調をクリア'));
   clearBtn.disabled = !color;
   clearBtn.addEventListener('mousedown', e => { e.preventDefault(); onPointerDown?.(); });
   clearBtn.addEventListener('click', () => { onClear(); });
@@ -2609,7 +2616,7 @@ function iconPicker(iconValue, imageId, onSave) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'icon-pick-btn';
-  button.title = 'アイコン';
+  button.title = tr('アイコン');
   let btnImg = null;
   if (currentImgUrl) {
     btnImg = document.createElement('img');
@@ -2634,12 +2641,12 @@ function iconPicker(iconValue, imageId, onSave) {
   const appBtn = document.createElement('button');
   appBtn.type = 'button';
   appBtn.className = 'btn-tonal small-btn';
-  appBtn.textContent = 'アプリケーション';
+  appBtn.textContent = tr('アプリケーション');
 
   const imgBtn = document.createElement('button');
   imgBtn.type = 'button';
   imgBtn.className = 'btn-tonal small-btn';
-  imgBtn.textContent = '画像';
+  imgBtn.textContent = tr('画像');
   imgBtn.addEventListener('click', async () => {
     imgBtn.disabled = true;
     try {
@@ -2658,8 +2665,8 @@ function iconPicker(iconValue, imageId, onSave) {
   const none = document.createElement('button');
   none.type = 'button';
   none.className = 'btn-outline small-btn icon-picker-none';
-  none.textContent = 'なし';
-  none.title = 'アイコンなし';
+  none.textContent = tr('なし');
+  none.title = tr('アイコンなし');
   none.addEventListener('click', () => onSave({ icon: undefined, iconImage: undefined }));
 
   actions.append(appBtn, imgBtn, none);
@@ -2679,7 +2686,7 @@ function iconPicker(iconValue, imageId, onSave) {
     appPanel.replaceChildren();
     const loading = document.createElement('div');
     loading.className = 'icon-picker-status';
-    loading.textContent = '読み込み中…';
+    loading.textContent = tr('読み込み中…');
     appPanel.append(loading);
 
     let apps = [];
@@ -2723,7 +2730,7 @@ function iconPicker(iconValue, imageId, onSave) {
     const fileBtn = document.createElement('button');
     fileBtn.type = 'button';
     fileBtn.className = 'icon-picker-app-row is-file';
-    fileBtn.textContent = 'ファイル…';
+    fileBtn.textContent = tr('ファイル…');
     fileBtn.addEventListener('click', async () => {
       fileBtn.disabled = true;
       try {
@@ -2744,11 +2751,11 @@ function iconPicker(iconValue, imageId, onSave) {
   const search = document.createElement('input');
   search.type = 'search';
   search.className = 'text-input menu-search icon-picker-search';
-  search.placeholder = 'アイコンを検索…';
-  search.setAttribute('aria-label', 'アイコンを検索');
+  search.placeholder = tr('アイコンを検索…');
+  search.setAttribute('aria-label', tr('アイコンを検索'));
   const noMatch = document.createElement('p');
   noMatch.className = 'menu-empty';
-  noMatch.textContent = '一致するアイコンがありません';
+  noMatch.textContent = tr('一致するアイコンがありません');
   noMatch.hidden = true;
   picker.append(search, noMatch);
 
@@ -2757,13 +2764,13 @@ function iconPicker(iconValue, imageId, onSave) {
   const drawIcons = () => ICON_GROUPS.forEach(g => {
     const h = document.createElement('div');
     h.className = 'icon-picker-group';
-    h.textContent = g.label;
+    h.textContent = tr(g.label);
     const grid = document.createElement('div');
     grid.className = 'icon-picker-grid';
     for (const it of g.items) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.title = it.ja;
+      b.title = tr(it.ja);
       b.dataset.icon = it.name;
       if (it.name === current) b.className = 'on';
       b.append(iconSvg(it.name, 18));
@@ -2810,7 +2817,7 @@ function titleField({
   field.className = 'field title-field';
   const lbl = document.createElement('span');
   lbl.className = 'field-label';
-  lbl.textContent = '表示名';
+  lbl.textContent = tr('表示名');
 
   const wrap = document.createElement('div');
   wrap.className = 'title-input-wrap';
@@ -2824,7 +2831,7 @@ function titleField({
   input.disabled = disabled;
 
   // Its room is kept while there is nothing to empty, so that the text does not move.
-  const empty = iconButton(ICON_CLOSE, '表示名とアイコンをクリア', async () => {
+  const empty = iconButton(ICON_CLOSE, tr('表示名とアイコンをクリア'), async () => {
     // What was just typed is saved first, in the field of an action too: left there, the cursor would take ⌘Z.
     leaveTypedField();
     flushPending({ includeComposing: true });
@@ -3245,8 +3252,8 @@ function actionEditor({ key, which, action, savedAction, draft, savedDraft, allo
       const saved = savedAction() ?? savedDraft();
       // Only what is saved asks; an unsaved draft is just dropped.
       if (saved && !await confirmClear(
-        'アクションをクリア',
-        `${which === 'longPress' ? '長押しの' : 'この'}アクションをクリアしますか？`,
+        tr('アクションをクリア'),
+        which === 'longPress' ? tr('長押しのアクションをクリアしますか？') : tr('このアクションをクリアしますか？'),
       )) return;
       // Gone once that is saved, or it would come back from what is there until then.
       const shownDraft = state.drafts.get(draftKey);
@@ -3399,7 +3406,7 @@ async function addOrSwitchAppProfile(appName, displayLabel = null) {
       target = findProfileForApp(profiles(), cleanName);
       if (target) return state.config;
       const source = profiles().find(p => p.id === sourceId);
-      if (sourceId && !source) throw new Error('複製元が見つかりません');
+      if (sourceId && !source) throw new Error(tr('複製元が見つかりません'));
       target = {
         id: makeProfileId(cleanName),
         name: cleanLabel.slice(0, 40),
@@ -3410,7 +3417,7 @@ async function addOrSwitchAppProfile(appName, displayLabel = null) {
       created = true;
       return b.setProfiles([...profiles(), target]);
     })) return;
-    if (created) log(`プロファイル「${target.name}」を追加しました`, 'info');
+    if (created) log(tr`プロファイル「${target.name}」を追加しました`, 'info');
     switchProfile(target.id);
   } catch (e) {
     toast(String(e));
@@ -3513,7 +3520,7 @@ function closeConfirmModal(accepted) {
  * `okOnly` leaves out the cancel button: there is nothing to choose.
  * `okIsMain` makes the OK button the main one, at the right end; otherwise that is the cancel button.
  */
-function askConfirm(title, message, okLabel = '削除する', { skippable = false, okIsMain = false, cancelLabel = 'キャンセル', unprompted = false, okOnly = false } = {}) {
+function askConfirm(title, message, okLabel = tr('削除する'), { skippable = false, okIsMain = false, cancelLabel = tr('キャンセル'), unprompted = false, okOnly = false } = {}) {
   stopRecording();
   const modal = $('#confirm-modal');
   if (!modal) return Promise.resolve(true);
@@ -3548,13 +3555,27 @@ function askConfirm(title, message, okLabel = '削除する', { skippable = fals
   });
 }
 
+/** Asks before Patty restarts. A WIP picture that was not written to a file ends with it: when a button of a device brought
+ * one while this was open, it asks again. */
+async function askRestart(title, message, okLabel) {
+  for (let loses = await backend.wipPictureKept(); ; loses = true) {
+    const ok = await askConfirm(
+      title,
+      loses ? tr`${message}。WIP画像の、書き出していない画像は失われます` : message,
+      okLabel,
+      { okIsMain: true },
+    );
+    if (!ok || loses || !await backend.wipPictureKept()) return ok;
+  }
+}
+
 async function deleteCurrentProfile() {
   if (isCommonProfile()) return;
   const cur = profile();
   if (!cur) return;
   const ok = await askConfirm(
-    'プロファイルを削除',
-    `プロファイル「${cur.name}」を削除しますか？このアプリケーション専用のアクションは元に戻せません`,
+    tr('プロファイルを削除'),
+    tr`プロファイル「${cur.name}」を削除しますか？このアプリケーション専用のアクションは元に戻せません`,
   );
   if (!ok) return;
   try {
@@ -3562,7 +3583,7 @@ async function deleteCurrentProfile() {
     unsavedEdits.forget(key => key.startsWith(`${cur.id}\0`));
     state.profile = 'common';
     state.drafts.clear();
-    log(`プロファイル「${cur.name}」を削除しました`, 'info');
+    log(tr`プロファイル「${cur.name}」を削除しました`, 'info');
     refresh();
   } catch (e) {
     toast(String(e));
@@ -3585,18 +3606,18 @@ async function openAddAppProfileMenu(anchor) {
       const already = !!findProfileForApp(profiles(), app.name);
       const displayName = app.label || app.name;
       items.push({
-        label: already ? `${displayName} (追加済み)` : displayName,
+        label: already ? tr`${displayName} (追加済み)` : displayName,
         icon: app.icon ?? state.appIcons.get(app.name) ?? null,
         checked: already,
         action: () => addOrSwitchAppProfile(app.name, app.label),
       });
     }
   } else {
-    items.push({ label: '(取得できませんでした)', disabled: true });
+    items.push({ label: tr('(取得できませんでした)'), disabled: true });
   }
   items.push({ divider: true });
   items.push({
-    label: 'ほかのアプリケーションを選択…',
+    label: tr('ほかのアプリケーションを選択…'),
     action: async () => {
       try {
         const pickedName = await backend.pickApp?.();
@@ -3622,24 +3643,24 @@ async function openProfileMenu(anchor) {
       action: () => { if (p.id !== state.profile) switchProfile(p.id); }, // it would drop what is half made
     })),
     {
-      label: '+ アプリケーション別のプロファイルを追加…',
+      label: tr('+ アプリケーション別のプロファイルを追加…'),
       action: () => openAddAppProfileMenu(anchor),
     },
   ];
   items.push(
     { divider: true },
     {
-      label: 'チートシートを出力…',
+      label: tr('チートシートを出力…'),
       disabled: instances().length === 0,
       action: () => showPrintModal(true),
     },
   );
   if (!isCommonProfile() && curProf) {
     items.push({
-      label: 'プロファイルの管理',
+      label: tr('プロファイルの管理'),
       children: [{
         quoted: curProf.name,
-        label: 'を削除',
+        label: tr`「${NAME_HERE}」を削除`,
         danger: true,
         action: () => deleteCurrentProfile(),
       }],
@@ -3718,7 +3739,7 @@ function renderSealModal() {
   if (!chipsEl || !previewEl) return;
 
   const paperLabel = $('#print-paper-label');
-  if (paperLabel) paperLabel.textContent = '用紙サイズ';
+  if (paperLabel) paperLabel.textContent = tr('用紙サイズ');
 
   const devicesEl = $('#print-devices');
   if (devicesEl) {
@@ -3742,8 +3763,8 @@ function renderSealModal() {
 
   if (colorChipsEl) {
     const colorOptions = [
-      { id: 'color', label: 'カラー' },
-      { id: 'mono', label: '白黒' },
+      { id: 'color', label: tr('カラー') },
+      { id: 'mono', label: tr('白黒') },
     ];
     colorChipsEl.replaceChildren(...colorOptions.map(opt => {
       const b = document.createElement('button');
@@ -3781,14 +3802,14 @@ function renderSealModal() {
   const pages = layoutSealPages(entries, state.sealPaper, { shape: state.sealShape });
 
   if (metaEl) {
-    const pagesText = pages.length > 0 ? ` / ${pages.length}ページ` : '';
-    metaEl.textContent = `${dims.widthMm}×${dims.heightMm}mm (縦)${pagesText}`;
+    const pagesText = pages.length > 0 ? tr` / ${pages.length}ページ` : '';
+    metaEl.textContent = tr`${dims.widthMm}×${dims.heightMm}mm (縦)${pagesText}`;
   }
 
   if (pages.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'print-empty';
-    empty.textContent = 'アクションがありません';
+    empty.textContent = tr('アクションがありません');
     previewEl.replaceChildren(empty);
   } else {
     const blocks = pages.map((page, idx) => {
@@ -3842,7 +3863,7 @@ function renderPrintModal() {
   }
 
   const paperLabel = $('#print-paper-label');
-  if (paperLabel) paperLabel.textContent = '用紙サイズ';
+  if (paperLabel) paperLabel.textContent = tr('用紙サイズ');
 
   const chipsEl = $('#print-paper-chips');
   const metaEl = $('#print-paper-meta');
@@ -3875,8 +3896,8 @@ function renderPrintModal() {
   }));
 
   if (metaEl) {
-    const orientText = dims.orientation === 'landscape' ? '横' : '縦';
-    const pagesText = entries.length > 1 ? ` / ${entries.length}ページ` : '';
+    const orientText = dims.orientation === 'landscape' ? tr('横') : tr('縦');
+    const pagesText = entries.length > 1 ? tr` / ${entries.length}ページ` : '';
     metaEl.textContent = `${dims.widthMm}×${dims.heightMm}mm (${orientText})${pagesText}`;
   }
 
@@ -3901,7 +3922,7 @@ function renderPrintModal() {
     const colorGroup = document.createElement('div');
     colorGroup.className = 'print-color-group';
     colorGroup.setAttribute('role', 'radiogroup');
-    colorGroup.setAttribute('aria-label', `${devLabel.textContent}の色`);
+    colorGroup.setAttribute('aria-label', tr`${devLabel.textContent}の色`);
     const activeTheme = cheatsheetTheme(activeColor, entry);
 
     const makeSwatch = (theme) => {
@@ -3911,7 +3932,7 @@ function renderPrintModal() {
       btn.className = 'color-swatch' + (theme ? '' : ' is-mono') + (on ? ' on' : '');
       btn.setAttribute('role', 'radio');
       btn.setAttribute('aria-checked', String(on));
-      btn.title = theme?.label ?? '白黒';
+      btn.title = theme?.label ?? tr('白黒');
       btn.setAttribute('aria-label', btn.title);
       if (theme) {
         btn.style.background = `linear-gradient(135deg, ${theme.swatch[0]} 50%, ${theme.swatch[1]} 50%)`;
@@ -3934,7 +3955,7 @@ function renderPrintModal() {
     if (themes.length > 0) {
       const colorLabel = document.createElement('span');
       colorLabel.className = 'print-controls-label';
-      colorLabel.textContent = 'デバイスカラー';
+      colorLabel.textContent = tr('デバイスカラー');
       const swatches = document.createElement('div');
       swatches.className = 'color-swatches';
       swatches.append(...themes.map(makeSwatch));
@@ -4010,7 +4031,7 @@ async function runPrintCheatsheet() {
       landscape: dims.orientation === 'landscape',
     });
   } catch (e) {
-    toast(`印刷を開けませんでした: ${e}`);
+    toast(tr`印刷を開けませんでした: ${e}`);
   }
 }
 
@@ -4046,7 +4067,7 @@ async function runPrintSeals() {
       landscape: false,
     });
   } catch (e) {
-    toast(`印刷を開けませんでした: ${e}`);
+    toast(tr`印刷を開けませんでした: ${e}`);
   }
 }
 
@@ -4076,8 +4097,8 @@ async function exportSealPngs() {
     let saved = 0;
     for (let i = 0; i < files.length; i += 1) {
       const title = pages.length > 1
-        ? `ラベル画像 (${i + 1}/${pages.length}) を保存`
-        : 'ラベル画像を保存';
+        ? tr`ラベル画像 (${i + 1}/${pages.length}) を保存`
+        : tr('ラベル画像を保存');
       const savedPath = await backend.exportCheatsheetPngs(
         [files[i]],
         sanitizeFilePart(profileName, 'profile'),
@@ -4085,12 +4106,12 @@ async function exportSealPngs() {
       );
       if (savedPath) {
         saved += 1;
-        log(`ラベル画像を保存しました (${savedPath})`, 'info');
+        log(tr`ラベル画像を保存しました (${savedPath})`, 'info');
       }
     }
-    if (saved > 0) toast(`ラベル画像を保存しました (${saved}枚)`, { done: true });
+    if (saved > 0) toast(tr`ラベル画像を保存しました (${saved}枚)`, { done: true });
   } catch (e) {
-    toast(`画像を保存できませんでした: ${e}`);
+    toast(tr`画像を保存できませんでした: ${e}`);
   } finally {
     if (exportBtn) {
       exportBtn.disabled = layoutSealPages(sealEntries(), state.sealPaper, { shape: state.sealShape }).length === 0;
@@ -4102,8 +4123,8 @@ function openExportPngMenu(anchor) {
   const entries = cheatsheetEntries();
   if (entries.length === 0) return;
   openMenu(anchor, [
-    { label: 'シート全体', action: () => exportCheatsheetPngs('paper') },
-    { label: 'デバイスのみ', action: () => exportCheatsheetPngs('device') },
+    { label: tr('シート全体'), action: () => exportCheatsheetPngs('paper') },
+    { label: tr('デバイスのみ'), action: () => exportCheatsheetPngs('device') },
   ]);
 }
 
@@ -4161,16 +4182,16 @@ async function exportCheatsheetPngs(mode = 'paper') {
       const savedPath = await backend.exportCheatsheetPngs(
         [files[i]],
         sanitizeFilePart(profileName, 'profile'),
-        `${deviceName}のチートシート画像を保存`,
+        tr`${deviceName}のチートシート画像を保存`,
       );
       if (savedPath) {
         saved += 1;
-        log(`チートシート画像を保存しました (${savedPath})`, 'info');
+        log(tr`チートシート画像を保存しました (${savedPath})`, 'info');
       }
     }
-    if (saved > 0) toast(`チートシート画像を保存しました (${saved}枚)`, { done: true });
+    if (saved > 0) toast(tr`チートシート画像を保存しました (${saved}枚)`, { done: true });
   } catch (e) {
-    toast(`画像を保存できませんでした: ${e}`);
+    toast(tr`画像を保存できませんでした: ${e}`);
   } finally {
     if (exportBtn) exportBtn.disabled = cheatsheetEntries().length === 0;
   }
@@ -4179,7 +4200,7 @@ async function exportCheatsheetPngs(mode = 'paper') {
 function permissionCard() {
   const card = document.createElement('div');
   card.className = 'perm';
-  card.innerHTML = '<p>キーの送信やメニューの実行には、macOSの「アクセシビリティ」の許可が必要です</p><button class="btn-tonal">システム設定を開く</button>';
+  card.innerHTML = `<p>${tr('キーの送信やメニューの実行には、macOSの「アクセシビリティ」の許可が必要です')}</p><button class="btn-tonal">${tr('システム設定を開く')}</button>`;
   card.querySelector('button').addEventListener('click', () => requestPermission());
   return card;
 }
@@ -4220,75 +4241,41 @@ function waitForTrust() {
       trustTimer = null;
       state.trusted = true;
       showPermissionModal(false);
-      tutorial?.permissionChanged();
       renderInspectorWhenIdle();
-      log('「アクセシビリティ」が許可されました', 'info');
+      log(tr('「アクセシビリティ」が許可されました'), 'info');
     }
   }, 1500);
 }
 
-let tutorial = null;
-/** While the tutorial tells of music, the panel shows a song that was chosen. Only a picture: nothing of it is set or saved. */
-let tutorialSong = false;
+let firstDevice = null;
 
-function songExample() {
-  const wrap = document.createElement('div');
-  wrap.className = 'action tutorial-song';
-  wrap.inert = true;
-  const none = () => {};
-  const song = { type: 'music', service: 'spotify', id: '0'.repeat(22), name: 'Now Cooking', artist: 'Buns and Pickles' };
-  wrap.append(typeChips('music', none, none, { allowMusic: true }), actionBody(song, { toast: none, backend: {}, isMacos: state.isMacos, onChange: none, onDraft: none }));
-  return wrap;
-}
+/** Only until it was answered once. The name is that of the tutorial it took the place of: who has seen that has devices already. */
+const wantsFirstDevice = () => !prefs.get('tutorialDone', false);
 
-/** Only until it has been gone through or skipped once. `?tutorial` shows it again in the browser. */
-const wantsTutorial = () => !prefs.get('tutorialDone', false) || (!tauri && new URLSearchParams(location.search).has('tutorial'));
-
-function showTutorial() {
-  const shown = () => instances().find(i => i.id === state.shownId);
-  const deviceMenu = () => $('#device-tabs .seg-tab.active .seg-more');
-  const found = (el, look) => (el ? { el, ...look } : null);
-  const spots = {
-    profile: () => found($('#profile-btn'), { radius: 16 }),
-    colors: () => ($('#menu').hidden ? found(deviceMenu(), { radius: 8 }) : found($('#menu'), { pad: 0, radius: parseFloat(getComputedStyle($('#menu')).borderRadius) })),
-    music: () => found($('#inspector .tutorial-song'), { pad: 6, radius: 8 }),
-  };
-  // Closed while it is shown, whatever was chosen; back to that afterwards.
-  setListOpen(false, { remember: false });
-  tutorial = startTutorial($('#tutorial'), {
-    steps: tutorialSteps({ needsPermission: !state.trusted }),
-    spot: name => spots[name](),
-    enter: step => {
-      if (step !== 'color') return;
-      closeMenu(); // opened again for another device
-      if (deviceMenu()) openDeviceMenuFor?.(deviceMenu(), shown());
-      $('#menu').inert = true; // only to be looked at: the keyboard would get into it
-      tutorialSong = true;
-      renderInspector();
-    },
-    leave: step => {
-      if (step !== 'color') return;
-      closeMenu();
-      $('#menu').inert = false;
-      tutorialSong = false;
-      renderInspector();
-    },
-    permission: { granted: () => state.trusted, ask: () => requestPermission() },
-    done: ({ seen }) => {
-      tutorial = null;
-      setListOpen(!!prefs.get('listOpen', false), { remember: false });
+function showFirstDevice() {
+  firstDevice = openFirstDevice($('#first-device-modal'), {
+    now: () => ({ devices: instances(), layouts: state.layouts, ports: state.ports }),
+    done: async answer => {
+      firstDevice = null;
       prefs.set('tutorialDone', true);
-      if (state.trusted) return;
-      // Seen and put off: asked once more when it is needed, as after 「あとで」.
-      if (seen.has('permission')) state.permDismissed = true;
-      else showPermissionModal(true);
+      if (!state.trusted) showPermissionModal(true);
+      if (!answer) return;
+      try {
+        if (Object.keys(answer.colors).length) await commitConfig(b => b.setDevices(withColors(instances(), answer.colors)));
+      } catch (e) {
+        toast(String(e));
+      }
+      state.shownId = answer.id;
+      state.userPicked = true;
+      state.selectedControl = null;
+      refresh();
     },
   });
 }
 
 function firstControlLabel(layout) {
   const c = layout?.controls?.find(x => !x.inactive && x.kind !== 'knob');
-  return c?.label || '最初のボタン';
+  return c?.label || tr('最初のボタン');
 }
 
 function renderBanner() {
@@ -4297,11 +4284,11 @@ function renderBanner() {
   $('.stage').classList.toggle('is-swapping', state.swapMode);
   for (const id of ['#swap-title', '#swap-done']) $(id).hidden = !state.swapMode;
   if (state.swapMode) { b.hidden = true; return; }
-  b.querySelector('.cancel').textContent = 'キャンセル';
+  b.querySelector('.cancel').textContent = tr('キャンセル');
   if (state.learning) {
     const layout = state.layouts[state.learning];
     b.hidden = false;
-    b.querySelector('.msg').textContent = `追加する${layout.name}の${firstControlLabel(layout)}を押してください`;
+    b.querySelector('.msg').textContent = tr`追加する${layout.name}の${firstControlLabel(layout)}を押してください`;
     b.querySelector('.act').hidden = true;
     return;
   }
@@ -4309,18 +4296,18 @@ function renderBanner() {
   if (again) {
     b.hidden = false;
     b.querySelector('.msg').textContent = state.relearn
-      ? `${firstControlLabel(state.layouts[again.layout])}を押してください`
-      : `${again.name}のノート番号が変わっています`;
-    b.querySelector('.act').textContent = '設定し直す';
+      ? tr`${firstControlLabel(state.layouts[again.layout])}を押してください`
+      : tr`${again.name}のノート番号が変わっています`;
+    b.querySelector('.act').textContent = tr('設定し直す');
     b.querySelector('.act').hidden = Boolean(state.relearn);
     return;
   }
-  b.querySelector('.act').textContent = '追加';
+  b.querySelector('.act').textContent = tr('追加');
   if (state.unmatched) {
     const u = state.unmatched;
     b.hidden = false;
     b.querySelector('.msg').textContent =
-      `${u.layout.name}から、未登録のノート${u.note} (チャンネル${u.channel}) を受信しました。もう1台接続している場合は追加してください`;
+      tr`${u.layout.name}から、未登録のノート${u.note} (チャンネル${u.channel}) を受信しました。もう1台接続している場合は追加してください`;
     b.querySelector('.act').hidden = false;
     return;
   }
@@ -4328,7 +4315,7 @@ function renderBanner() {
   if (notice) {
     b.hidden = false;
     b.querySelector('.msg').textContent = notice.text;
-    b.querySelector('.act').textContent = '説明ページを開く';
+    b.querySelector('.act').textContent = tr('説明ページを開く');
     if (notice.page) {
       const mark = iconSvg('external-link', 14);
       mark.classList.add('opens-out');
@@ -4336,7 +4323,7 @@ function renderBanner() {
       b.querySelector('.act').append(mark);
     }
     b.querySelector('.act').hidden = !notice.page;
-    b.querySelector('.cancel').textContent = '閉じる';
+    b.querySelector('.cancel').textContent = tr('閉じる');
     return;
   }
   b.hidden = true;
@@ -4398,7 +4385,7 @@ async function onMidi(ev) {
     try {
       const next = relearned(relearning, layout, m.channel, m.note);
       if (!await commitConfig(b => b.setDevices(instances().map(i => (i.id === next.id ? { ...i, shift: next.shift, channel: next.channel } : i))))) return;
-      log(`${relearning.name}のノート番号を設定し直しました (${firstControlLabel(layout)} = ノート${m.note})`, 'info');
+      log(tr`${relearning.name}のノート番号を設定し直しました (${firstControlLabel(layout)} = ノート${m.note})`, 'info');
     } catch (e) {
       toast(String(e));
     }
@@ -4411,13 +4398,13 @@ async function onMidi(ev) {
     if (isModelPort(layout, ev.portName)) {
       // The first unit would answer for it.
       if (matchNote(instances(), state.layouts, state.index, ev.portName, m.channel, m.note, unit)?.instance) {
-        toast('追加済みのデバイスと同じノート番号です。ノート番号を変更して再接続してください');
+        toast(tr('追加済みのデバイスと同じノート番号です。ノート番号を変更して再接続してください'));
         return;
       }
       // A unit shifted by a few notes sends this for Pad 1 too, so the same one again is taken.
       if (isOtherControl(layout, m.note) && state.learnRefused !== m.note) {
         state.learnRefused = m.note;
-        toast(`光っている${firstControlLabel(layout)}を押してください`);
+        toast(tr`光っている${firstControlLabel(layout)}を押してください`);
         return;
       }
       const inst = learnInstance(instances(), layout, m.channel, m.note, profiles());
@@ -4425,7 +4412,7 @@ async function onMidi(ev) {
       state.unmatched = null;
       try {
         if (!await commitConfig(b => b.setDevices([...instances(), inst]))) return;
-        log(`${inst.name}を追加しました (${firstControlLabel(layout)} = ノート${m.note})`, 'info');
+        log(tr`${inst.name}を追加しました (${firstControlLabel(layout)} = ノート${m.note})`, 'info');
       } catch (e) {
         toast(String(e));
       }
@@ -4461,7 +4448,7 @@ async function onMidi(ev) {
     state.unmatched = { layout: hit.unmatchedLayout, portName: ev.portName, channel: m.channel, note: m.note };
     renderBanner();
   }
-  if (on) log(`${ev.portName} ch${m.channel} ノート${m.note}`, 'raw');
+  if (on) log(tr`${ev.portName} ch${m.channel} ノート${m.note}`, 'raw');
 }
 
 /**
@@ -4497,7 +4484,7 @@ async function addDevice(layout, unit = null) {
   state.shownId = inst.id;
   state.userPicked = true;
   state.selectedControl = null;
-  log(`${inst.name}を追加しました`, 'info');
+  log(tr`${inst.name}を追加しました`, 'info');
   refresh();
 }
 
@@ -4519,9 +4506,9 @@ async function askToAdd({ newUnit, newKind, unit }) {
     askedToAdd.add(key);
     metDevices.add(metKey(layout, unit));
     const nth = instances().filter(i => i.layout === layout.id).length + 1;
-    const title = `${newUnit ? `${nth}台目の` : ''}${layout.name}が接続されました`;
+    const title = newUnit ? tr`${nth}台目の${layout.name}が接続されました` : tr`${layout.name}が接続されました`;
     // Turned off already, there is nothing left to turn off here.
-    const isAdded = await askConfirm(title, 'このデバイスをPattyに追加しますか？', '追加', { skippable: always, okIsMain: true, unprompted: true });
+    const isAdded = await askConfirm(title, tr('このデバイスをPattyに追加しますか？'), tr('追加'), { skippable: always, okIsMain: true, unprompted: true });
     if (always && $('#confirm-skip')?.checked) prefs.set('confirmAdd', false);
     if (isAdded) {
       await addDevice(layout, layout.match.byUnit ? unit : null);
@@ -4540,10 +4527,10 @@ async function askToAdd({ newUnit, newKind, unit }) {
  */
 /** The settings could not be read. It stays until it was seen. */
 async function tellProblem(problem) {
-  log(`設定ファイルを読み込めませんでした: ${problem}`, 'error');
-  await askConfirm('設定ファイルを読み込めませんでした',
-    '初期設定で起動しました。以前の設定は、設定変更後も「config.json.broken.bak」として残ります。書き出した設定があれば、設定の「読み込む…」から復元できます', '閉じる', { okOnly: true, unprompted: true });
-  if (wantsTutorial()) showTutorial(); // not under the message
+  log(tr`設定ファイルを読み込めませんでした: ${problem}`, 'error');
+  await askConfirm(tr('設定ファイルを読み込めませんでした'),
+    tr('初期設定で起動しました。以前の設定は、設定変更後も「config.json.broken.bak」として残ります。書き出した設定があれば、設定の「読み込む…」から復元できます'), tr('閉じる'), { okOnly: true, unprompted: true });
+  if (wantsFirstDevice()) showFirstDevice(); // not under the message
   askAboutPlugged();
 }
 
@@ -4567,15 +4554,21 @@ function forgetAsking(inst) {
   if (last) askedToAdd.add(askKey(inst.layout, null));
 }
 
+/** The device and the control of a binding, and which way the knob turns. */
 function describeKey(bindingKey) {
+  const name = describeControl(bindingKey);
+  return bindingKey.endsWith(':cw') ? tr`${name} 右` : bindingKey.endsWith(':ccw') ? tr`${name} 左` : name;
+}
+
+function describeControl(bindingKey) {
   // Only the first slash: a control can have one in its name (PLAY/STOP).
   const slash = bindingKey.indexOf('/');
   const [instId] = ownerOfKey(bindingKey);
   const rest = bindingKey.slice(slash + 1);
   const inst = instances().find(i => i.id === instId);
-  const [controlId, dir] = rest.split(':');
+  const [controlId] = rest.split(':');
   const c = inst && state.layouts[inst.layout].controls.find(x => x.id === controlId);
-  return `${inst?.name ?? instId} ▸ ${c?.label ?? controlId}${dir === 'cw' ? ' 右' : dir === 'ccw' ? ' 左' : ''}`;
+  return `${inst?.name ?? instId} ▸ ${c?.label ?? controlId}`;
 }
 
 function bindingForProfile(profileId, key) {
@@ -4586,13 +4579,13 @@ function onFired(ev) {
   remindPermissionIfNeeded();
   const b = bindingForProfile(ev.profile, ev.bindingKey);
   const action = ev.what === 'longPress' ? b?.longPress : b?.press;
-  const what = { press: '', longPress: '長押し ', holdStart: '押し続け開始 ', holdEnd: '押し続け終了 ' }[ev.what] ?? '';
+  const what = { press: '', longPress: tr('長押し '), holdStart: tr('押し続け開始 '), holdEnd: tr('押し続け終了 ') }[ev.what] ?? '';
   const title = ev.what === 'longPress' ? b?.longLabel : b?.label;
   // The log is sent when something goes wrong; what a button types can be private.
-  const did = action?.type === 'text' ? 'テキスト' : actionText(action);
+  const did = action?.type === 'text' ? tr('テキスト') : actionText(action);
   const name = title ? `${title} (${did})` : did;
   if (ev.error) {
-    log(`${describeKey(ev.bindingKey)}: 送信できませんでした — ${ev.error}`, 'error');
+    log(tr`${describeKey(ev.bindingKey)}: 送信できませんでした — ${ev.error}`, 'error');
     if (!ev.quiet) toast(ev.error);
   } else {
     log(`${describeKey(ev.bindingKey)} → ${what}${name}`);
@@ -4621,7 +4614,7 @@ async function setupFloat() {
     loadIcons: async ids => (ids.length ? await backend.getIconImages(ids) : {}),
     sendDevices: (devices, ids) => backend.setFloatDevices(devices, ids),
     sendImage: (...image) => backend.setFloatImage(...image),
-    onError: e => log(`チートシートを表示できませんでした: ${e}`, 'error'),
+    onError: e => log(tr`チートシートを表示できませんでした: ${e}`, 'error'),
     picture: (cfg, device, profileId, icons) => {
       const layout = state.layouts[device.layout];
       if (!layout) return null;
@@ -4665,7 +4658,7 @@ async function setupFloat() {
   const showOpenProfile = () => {
     if (!document.hasFocus() || toldProfile === state.profile) return;
     toldProfile = state.profile;
-    backend.showOpenProfile(state.profile).catch(e => log(`チートシートを表示できませんでした: ${e}`, 'error'));
+    backend.showOpenProfile(state.profile).catch(e => log(tr`チートシートを表示できませんでした: ${e}`, 'error'));
   };
   window.addEventListener('blur', () => { toldProfile = null; });
   window.addEventListener('focus', showOpenProfile);
@@ -4712,6 +4705,9 @@ async function saveEverything() {
   return saved;
 }
 
+/** While the settings are replaced the window stays: this page is what restarts Patty after it. */
+let importing = false;
+
 async function listenForClose() {
   let closing = false;
   /** An edit that never gets through must not keep the window open for good: closing again soon after drops it. */
@@ -4719,6 +4715,10 @@ async function listenForClose() {
   let refusedAt = -Infinity;
   await tauri.event.listen('save-before-close', async () => {
     if (closing) return;
+    if (importing) {
+      await tauri.core.invoke('close_main_refused').catch(() => {});
+      return;
+    }
     closing = true;
     // Saving can take a while: the watch in Rust waits longer once it knows.
     // A half made action goes with the window, as switching buttons drops it.
@@ -4726,12 +4726,18 @@ async function listenForClose() {
     try {
       if (!await saveEverything() && performance.now() - refusedAt > CLOSE_AGAIN_MS) {
         refusedAt = performance.now();
-        throw new Error('設定の変更を保存できませんでした。Pattyのウィンドウを閉じると変更した内容が失われます');
+        throw new Error(tr('設定の変更を保存できませんでした。Pattyのウィンドウを閉じると変更した内容が失われます'));
       }
       document.body.inert = true;
       await flushFloat();
       // A sound that cannot be stopped must not keep the window open.
       await tauri.core.invoke('preview_sound', { id: null }).catch(e => console.warn('preview stop failed:', e));
+      if (importing) {
+        document.body.inert = false;
+        closing = false;
+        await tauri.core.invoke('close_main_refused').catch(() => {});
+        return;
+      }
       await tauri.core.invoke('close_main');
     } catch (e) {
       document.body.inert = false;
@@ -4783,11 +4789,12 @@ async function main() {
     state.userPicked = true;
   }
   state.trusted = await backend.accessibility(false);
+  $('#perm-why').textContent = tr('ボタンを押したときに、ショートカットなどを\nほかのアプリケーションへ送るために使用します');
   $('#perm-later')?.addEventListener('click', () => dismissPermissionModal());
   $('#perm-allow')?.addEventListener('click', () => requestPermission());
   if (!state.trusted) {
-    // The tutorial asks for it in its own words.
-    if (!wantsTutorial()) showPermissionModal(true);
+    // After the first screen, where there is one.
+    if (!wantsFirstDevice()) showPermissionModal(true);
     waitForTrust();
   }
 
@@ -4855,7 +4862,7 @@ async function main() {
     renaming = next;
     modal.hidden = !next;
     if (!next) return;
-    $('#rename-title').textContent = `${next.what}を変更`;
+    $('#rename-title').textContent = tr`${next.what}を変更`;
     $('#rename-label').textContent = next.what;
     input.maxLength = next.max;
     input.value = next.name;
@@ -4869,7 +4876,7 @@ async function main() {
       const shown = await commitConfig(b => now.write(b, name));
       showRenameModal(null);
       if (!shown) return;
-      log(`${now.what}を「${name}」に変更しました`, 'info');
+      log(tr`${now.what}を「${name}」に変更しました`, 'info');
       refresh();
     } catch (e) {
       toast(String(e));
@@ -4908,20 +4915,20 @@ async function main() {
       menuItems.push({ divider: true });
     }
     menuItems.push(
-      { label: `「${inst.name}」の名前を変更…`, action: () => showRenameModal({
-        what: 'デバイス名', name: inst.name, max: 16,
+      { label: tr`「${inst.name}」の名前を変更…`, action: () => showRenameModal({
+        what: tr('デバイス名'), name: inst.name, max: 16,
         write: (b, name) => b.setDevices(instances().map(i => (i.id === inst.id ? { ...i, name } : i))),
       }) },
       { divider: true },
       {
-        label: `「${inst.name}」を削除`,
+        label: tr`「${inst.name}」を削除`,
         danger: true,
         disabled: !canDelete,
         action: async () => {
           stopRecording();
           const ok = await askConfirm(
-            'デバイスを削除',
-            `デバイス「${inst.name}」を削除しますか？`,
+            tr('デバイスを削除'),
+            tr`デバイス「${inst.name}」を削除しますか？`,
           );
           if (!ok) return;
           try {
@@ -4933,7 +4940,7 @@ async function main() {
             }
             // One added later may get the same id.
             for (const key of [...state.drafts.keys()]) if (ownerOfKey(key)[0] === inst.id) state.drafts.delete(key);
-            log(`デバイス「${inst.name}」を削除しました`, 'info');
+            log(tr`デバイス「${inst.name}」を削除しました`, 'info');
             refresh();
           } catch (err) {
             toast(String(err));
@@ -4970,6 +4977,16 @@ async function main() {
     prefs.set('showLog', visible);
   };
 
+  const showLanguages = ({ language, systemLanguage }) => {
+    $('#settings-language').replaceChildren(...inOrder(systemLanguage).map(({ id, name }) => {
+      const label = document.createElement('label'), radio = document.createElement('input'), chip = document.createElement('span');
+      Object.assign(radio, { className: 'chip-radio', type: 'radio', name: 'language', value: id, checked: id === language });
+      Object.assign(chip, { className: 'chip-filter', textContent: name, lang: id });
+      label.append(radio, chip);
+      return label;
+    }));
+  };
+
   const syncSettingsModal = async () => {
     const ms = state.config?.longPressMs ?? 350;
     const secInput = $('#long-press-sec');
@@ -4993,6 +5010,7 @@ async function main() {
         if (cbDock) cbDock.checked = !!s.showInDock;
         const verEl = $('#settings-version');
         if (verEl && s.version) verEl.textContent = `Patty v${s.version}`;
+        showLanguages(s);
       }
     } catch {
       /* ignore */
@@ -5006,7 +5024,7 @@ async function main() {
       $('#settings-led').hidden = !mode;
       for (const radio of document.querySelectorAll('[name="led-mode"]')) radio.checked = radio.value === mode;
     } catch (e) {
-      log(`LEDライトの状態を取得できませんでした: ${e}`, 'error');
+      log(tr`LEDライトの状態を取得できませんでした: ${e}`, 'error');
     }
   };
   tauri?.event.listen('led-status', syncLeds);
@@ -5016,19 +5034,33 @@ async function main() {
     try {
       $('#settings-firmware').textContent = (tauri && await tauri.core.invoke('fm1_firmware')) || '—';
     } catch (e) {
-      log(`ファームウェアのバージョンを取得できませんでした: ${e}`, 'error');
+      log(tr`ファームウェアのバージョンを取得できませんでした: ${e}`, 'error');
     }
   };
   tauri?.event.listen('lcd-status', syncFirmware);
   // One after another: at the same time the device could end up with one and the file with another.
   let ledSaved = Promise.resolve();
-  $('.led-modes').addEventListener('change', e => {
+  $('#settings-language').addEventListener('change', async e => {
+    const language = e.target.value;
+    try {
+      const message = tr('Pattyを再起動します');
+      if (await askRestart(tr('言語を変更しますか？'), message, tr('再起動'))) {
+        if (!await saveEverything()) throw new Error(tr('保存できていない変更があります'));
+        await backend.setLanguage(language);
+        return;
+      }
+    } catch (err) {
+      toast(tr`言語を変更できませんでした: ${err}`);
+    }
+    syncSettingsModal();
+  });
+  $('#settings-led .led-modes').addEventListener('change', e => {
     const mode = e.target.value;
     ledSaved = ledSaved.then(async () => {
       try {
         await tauri?.core.invoke('set_led_mode', { mode });
       } catch (err) {
-        toast(`LEDライトを保存できませんでした: ${err}`);
+        toast(tr`LEDライトを保存できませんでした: ${err}`);
       }
     });
   });
@@ -5084,7 +5116,7 @@ async function main() {
     if (secInput) secInput.value = String(Number((clamped / 1000).toFixed(2)));
     try {
       if (!await commitConfig(b => b.setLongPressMs(clamped))) return;
-      log(`長押しの判定時間を${(clamped / 1000).toFixed(2)}秒に変更しました`, 'info');
+      log(tr`長押しの判定時間を${(clamped / 1000).toFixed(2)}秒に変更しました`, 'info');
     } catch (e) {
       toast(String(e));
       syncSettingsModal();
@@ -5139,9 +5171,9 @@ async function main() {
   });
   $('#settings-export')?.addEventListener('click', async () => {
     try {
-      if (!await saveEverything()) throw new Error('保存できていない変更があるため、書き出せませんでした');
+      if (!await saveEverything()) throw new Error(tr('保存できていない変更があるため、書き出せませんでした'));
       const path = await backend.exportConfig?.();
-      if (path) log(`設定を書き出しました (${path})`, 'info');
+      if (path) log(tr`設定を書き出しました (${path})`, 'info');
     } catch (e) {
       toast(String(e));
     }
@@ -5151,18 +5183,12 @@ async function main() {
       if (!await backend.pickImportConfig?.()) return;
       const { problem } = await backend.getConfig();
       const message = problem
-        ? 'すべての設定を置き換え、Pattyを再起動します。起動時に読み込めなかった設定ファイルは「config.json.broken.bak」として残ります'
-        : 'すべての設定を置き換え、Pattyを再起動します。現在の設定はbackupsフォルダに残ります';
-      // Patty restarts: a WIP picture that was not written to a file ends with it.
-      const loses = await backend.wipPictureKept();
-      if (!await askConfirm(
-        '設定を読み込みますか？',
-        loses ? `${message.replace(/。?$/, '。')}WIP画像の、書き出していない画像は失われます` : message,
-        '読み込む',
-        { okIsMain: true },
-      )) return;
+        ? tr('すべての設定を置き換え、Pattyを再起動します。起動時に読み込めなかった設定ファイルは「config.json.broken.bak」として残ります')
+        : tr('すべての設定を置き換え、Pattyを再起動します。現在の設定はbackupsフォルダに残ります');
+      if (!await askRestart(tr('設定を読み込みますか？'), message, tr('読み込む'))) return;
+      importing = true;
       // They belong in the backup.
-      if (!await saveEverything()) throw new Error('保存できていない変更があります');
+      if (!await saveEverything()) throw new Error(tr('保存できていない変更があります'));
       await stopFloat();
       const next = await backend.importConfig().catch(e => {
         resumeFloat();
@@ -5178,7 +5204,8 @@ async function main() {
       }
       await tauri.core.invoke('restart_after_import');
     } catch (e) {
-      toast(String(e).startsWith('読み込めませんでした。') ? String(e) : `読み込めませんでした。${e}。保存先を確認してください`);
+      importing = false;
+      toast(String(e).startsWith(tr('読み込めませんでした。')) ? String(e) : tr`読み込めませんでした。${e}。保存先を確認してください`);
     }
   });
   $('#settings-help').addEventListener('click', async () => {
@@ -5197,12 +5224,12 @@ async function main() {
     if (!statusEl) return;
     btn.disabled = true;
     statusEl.className = 'settings-update-status';
-    statusEl.textContent = '最新バージョンを確認中…';
+    statusEl.textContent = tr('最新バージョンを確認中…');
     statusEl.hidden = false;
     try {
       const info = await backend.checkUpdate();
       showUpdateInfo(info);
-      if (!info.hasUpdate) statusEl.textContent = `Pattyは現在最新バージョンです (v${info.current})`;
+      if (!info.hasUpdate) statusEl.textContent = tr`Pattyは現在最新バージョンです (v${info.current})`;
     } catch (err) {
       statusEl.className = 'settings-update-status error';
       statusEl.textContent = String(err);
@@ -5226,6 +5253,7 @@ async function main() {
       if (pModal && !pModal.hidden) { showPrintModal(false); return; }
       const sModal = $('#settings-modal');
       if (sModal && !sModal.hidden) { showSettingsModal(false); return; }
+      if (firstDevice) { firstDevice.later(); return; }
       const modal = $('#perm-modal');
       if (modal && !modal.hidden) { dismissPermissionModal(); return; }
       if (state.swapMode && !typesText(e.target)) {
@@ -5257,7 +5285,7 @@ async function main() {
     state.isMacos = isMacos;
     setIsMacos(isMacos);
     const settingsBtn = $('#settings-btn');
-    if (settingsBtn) settingsBtn.title = isMacos ? '設定 (⌘,)' : '設定 (Ctrl+,)';
+    if (settingsBtn) settingsBtn.title = isMacos ? tr('設定 (⌘,)') : tr('設定 (Ctrl+,)');
     // Mac app only: the page draws the title bar behind the window's own buttons. Windows keeps the native one.
     const ownTitlebar = isMacos && Boolean(tauri);
     $('#titlebar').hidden = !ownTitlebar;
@@ -5285,10 +5313,10 @@ async function main() {
   state.ports = await backend.ports();
   refresh();
   if (view.problem) tellProblem(view.problem);
-  else if (wantsTutorial()) showTutorial();
+  else if (wantsFirstDevice()) showFirstDevice();
   reportPageStep('drawn');
   if (!tauri) {
-    log('Pattyの外で開いているため、MIDIは受け取れません (設定は保存されません)', 'info');
+    log(tr('Pattyの外で開いているため、MIDIは受け取れません (設定は保存されません)'), 'info');
     return;
   }
   drawn = true;
@@ -5375,9 +5403,9 @@ async function main() {
     document.querySelector('.lcd-button')?.classList.toggle('selected', open);
     coverFor('lcd', open);
   });
-  await setupLcd().catch(e => log(`ディスプレイの準備ができませんでした: ${e}`, 'error'));
+  await setupLcd().catch(e => log(tr`ディスプレイの準備ができませんでした: ${e}`, 'error'));
   await openSettingsFromTray();
-  log(`設定ファイル: ${state.configPath}`, 'info');
+  log(tr`設定ファイル: ${state.configPath}`, 'info');
 }
 
 /** The last answer that had a newer version. */
@@ -5387,7 +5415,7 @@ let updates = null;
 /** Asks before a restart when a WIP picture that was not written to a file is still there: it ends with the app. */
 async function mayLosePicture() {
   if (!await backend.wipPictureKept()) return true;
-  return askConfirm('書き出していない画像', 'WIP画像に、書き出していない画像があります。Pattyを再起動すると画像は失われます', '再起動');
+  return askConfirm(tr('書き出していない画像'), tr('WIP画像に、書き出していない画像があります。Pattyを再起動すると画像は失われます'), tr('再起動'));
 }
 
 function theUpdateWindow() {
@@ -5423,16 +5451,16 @@ function showUpdateInfo(info) {
   const found = Boolean(info.hasUpdate && info.latest);
   const btn = $('#settings-btn');
   btn?.classList.toggle('has-update', found);
-  btn?.setAttribute('aria-label', found ? '設定 (最新バージョンがあります)' : '設定');
+  btn?.setAttribute('aria-label', found ? tr('設定 (最新バージョンがあります)') : tr('設定'));
   const statusEl = $('#settings-update-status');
   if (!found || !statusEl) return;
   newest = info;
   const msg = document.createElement('span');
-  msg.textContent = `最新バージョン ${info.latest}`;
+  msg.textContent = tr`最新バージョン ${info.latest}`;
   const openBtn = document.createElement('button');
   openBtn.type = 'button';
   openBtn.className = 'btn-tonal small-btn';
-  openBtn.textContent = '最新バージョンに更新';
+  openBtn.textContent = tr('最新バージョンに更新');
   openBtn.addEventListener('click', openUpdateWindow);
   statusEl.className = 'settings-update-status has-update';
   statusEl.replaceChildren(msg, openBtn);
@@ -5447,7 +5475,7 @@ function reportPageStep(step) {
 main().catch(e => {
   reportPageStep('drawn');
   console.error(e);
-  const msg = '起動できませんでした: ' + (e?.message ?? String(e));
+  const msg = tr`起動できませんでした: ${e?.message ?? String(e)}`;
   log(msg, 'error');
   toast(msg);
   const logbox = $('#logbox');

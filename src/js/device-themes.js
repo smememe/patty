@@ -1,6 +1,8 @@
 // Device body & key colour themes for the on-screen board (task 56).
 // Cheat sheets can use them too; actual-size seals do not.
 
+import { tr } from './i18n.js';
+
 export function darkenHex(hex, factor) {
   const m = /^#([0-9a-fA-F]{6})$/.exec(String(hex ?? '').trim());
   if (!m) return '#555555';
@@ -71,7 +73,7 @@ export const DEVICE_THEMES = {
     makeTheme({
       ...FM1_COMMON,
       id: 'orange-orange',
-      label: 'オレンジ×オレンジ',
+      label: tr('オレンジ×オレンジ'),
       body: '#FF6A2B',
       panel: '#E24A12',
       key: '#FF9965',
@@ -86,7 +88,7 @@ export const DEVICE_THEMES = {
     makeTheme({
       ...FM1_COMMON,
       id: 'pink-purple',
-      label: 'ピンク×紫',
+      label: tr('ピンク×紫'),
       body: '#EA9EDC',
       panel: '#A470D5',
       key: '#CE9FED',
@@ -101,7 +103,7 @@ export const DEVICE_THEMES = {
     makeTheme({
       ...FM1_COMMON,
       id: 'white-blue',
-      label: '白×青',
+      label: tr('白×青'),
       body: '#F0E8DD',
       panel: '#4C7090',
       key: '#7C99BB',
@@ -115,7 +117,7 @@ export const DEVICE_THEMES = {
     makeTheme({
       ...FM1_COMMON,
       id: 'white-mint',
-      label: '白×ミント',
+      label: tr('白×ミント'),
       body: '#F0E8DD',
       panel: '#3FC79A',
       key: '#7CE3BF',
@@ -130,7 +132,7 @@ export const DEVICE_THEMES = {
     makeTheme({
       ...FM1_COMMON,
       id: 'white-purple',
-      label: '白×紫',
+      label: tr('白×紫'),
       body: '#F0E8DD',
       panel: '#A470D5',
       key: '#CE9FED',
@@ -145,7 +147,7 @@ export const DEVICE_THEMES = {
     makeTheme({
       ...FM1_COMMON,
       id: 'white-black',
-      label: '白×黒',
+      label: tr('白×黒'),
       body: '#F0E8DD',
       panel: '#6A625E',
       key: '#564E4B',
@@ -161,7 +163,7 @@ export const DEVICE_THEMES = {
     makeTheme({
       ...FM1_COMMON,
       id: 'black-mint',
-      label: '黒×ミント',
+      label: tr('黒×ミント'),
       body: '#6E6662',
       panel: '#3FC79A',
       key: '#7CE3BF',
@@ -175,7 +177,7 @@ export const DEVICE_THEMES = {
     makeTheme({
       ...FM1_COMMON,
       id: 'black-black',
-      label: '黒×黒',
+      label: tr('黒×黒'),
       body: '#6E6662',
       panel: '#544D4A',
       key: '#3A3533',
@@ -193,7 +195,7 @@ export const DEVICE_THEMES = {
     makeTheme({
       ...SMC_COMMON,
       id: 'white-white',
-      label: '白×白',
+      label: tr('白×白'),
       body: '#FDFDFA',
       key: '#FFFFFE',
       taken: '#776F69',
@@ -212,7 +214,7 @@ export const DEVICE_THEMES = {
     makeTheme({
       ...SMC_COMMON,
       id: 'black-black',
-      label: '黒×黒',
+      label: tr('黒×黒'),
       body: '#4A4542',
       key: '#7A726D',
       taken: '#2A2624',
@@ -229,7 +231,7 @@ export const DEVICE_THEMES = {
     makeTheme({
       ...SMC_COMMON,
       id: 'black-white',
-      label: '黒×白',
+      label: tr('黒×白'),
       body: '#4A4542',
       key: '#FFFFFF',
       taken: '#776F69',
