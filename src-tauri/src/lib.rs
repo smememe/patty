@@ -14,6 +14,7 @@ use transfer::Preferences;
 mod keymap;
 mod layouts;
 mod lcd;
+mod login;
 mod master;
 mod memo;
 mod menus;
@@ -1130,8 +1131,7 @@ fn open_main_from_tray(app: &tauri::AppHandle) {
 
 #[tauri::command]
 fn get_app_settings(app: tauri::AppHandle, shared: State<'_, Arc<Shared>>) -> AppSettings {
-    use tauri_plugin_autostart::ManagerExt;
-    let autostart = app.autolaunch().is_enabled().unwrap_or(false);
+    let autostart = login::is_on(&app);
     let show_in_dock = shared
         .rt
         .lock()
@@ -1265,20 +1265,12 @@ fn set_language(app: tauri::AppHandle, language: String) -> Result<(), String> {
 
 #[tauri::command]
 fn set_autostart(app: tauri::AppHandle, on: bool) -> Result<bool, String> {
-    use tauri_plugin_autostart::ManagerExt;
-    let manager = app.autolaunch();
-    let res = if on {
-        manager.enable()
-    } else {
-        manager.disable()
-    };
-    if let Err(e) = res {
+    if let Err(e) = login::set(&app, on) {
         let msg = tf!("ログイン時の起動を切り替えられませんでした: {e}"; e = e);
         eprintln!("Patty: {msg}");
         return Err(msg);
     }
-    let next_enabled = manager.is_enabled().unwrap_or(on);
-    Ok(next_enabled)
+    Ok(login::is_on(&app))
 }
 
 #[tauri::command]
@@ -3539,11 +3531,9 @@ pub fn run() {
         .manage(PickedImport::default());
     #[cfg(target_os = "windows")]
     let builder = builder.plugin(tauri_plugin_notification::init());
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_autostart::Builder::new().build());
     let app = builder
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
-        ))
         .menu(build_menu)
         .on_menu_event(|app, event| handle_menu_event(app, event.id().0.as_str()))
         .manage(tauri::async_runtime::Mutex::new(()))
@@ -3601,6 +3591,15 @@ pub fn run() {
                 );
             }
             init_diag_log(dir.join("patty.log"));
+            #[cfg(target_os = "macos")]
+            match login::replace_old_agent() {
+                Ok(true) => diag_log("login_item replaced the launch agent"),
+                Ok(false) => {}
+                Err(e) => {
+                    eprintln!("Patty: ログイン時の起動を登録し直せませんでした: {e}");
+                    diag_log(&format!("login_item failed: {e}"));
+                }
+            }
             let _ = WIP_APP.set(app.handle().clone());
             #[cfg(target_os = "macos")]
             quit::watch_quit_events(app.handle());
